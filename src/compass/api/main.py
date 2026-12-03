@@ -15,6 +15,7 @@ from compass import __version__
 from compass.api.along_route_search import router as along_route_search_router
 from compass.api.auth import (
     ApiAuthenticationError,
+    ApiAuthorizationError,
     require_api_user,
 )
 from compass.api.auth import (
@@ -36,8 +37,10 @@ from compass.logging import configure_logging
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import RoutingProvider
 from compass.search.dependencies import close_destination_search_runtime
+from compass.security.middleware import AdmissionMiddleware
+from compass.security.oidc import OidcUnavailableError
 
-configure_logging(get_settings().log_level)
+configure_logging(get_settings().log_level, production=get_settings().environment == "production")
 validation_logger = logging.getLogger("compass.api.validation")
 
 
@@ -57,7 +60,11 @@ app = FastAPI(
     version=__version__,
     description="CNG-aware navigation API foundations for Italy.",
     lifespan=lifespan,
+    docs_url=None if get_settings().environment == "production" else "/docs",
+    redoc_url=None if get_settings().environment == "production" else "/redoc",
+    openapi_url=None if get_settings().environment == "production" else "/openapi.json",
 )
+app.add_middleware(AdmissionMiddleware)
 protected_api_dependencies = [Depends(require_api_user)]
 protected_api_responses = {
     401: {
@@ -71,8 +78,11 @@ app.include_router(
     responses=protected_api_responses,
 )
 app.include_router(auth_router)
-app.include_router(offline_assets_router, dependencies=protected_api_dependencies,
-                   responses=protected_api_responses)
+app.include_router(
+    offline_assets_router,
+    dependencies=protected_api_dependencies,
+    responses=protected_api_responses,
+)
 app.include_router(
     routes_router,
     dependencies=protected_api_dependencies,
@@ -111,23 +121,12 @@ app.include_router(
 
 
 @app.exception_handler(RequestValidationError)
-async def request_validation_error(
-    request: Request, error: RequestValidationError
-) -> JSONResponse:
-    # Do not log payload values: route geometry, coordinates and search text may
-    # contain sensitive data. Field locations and validation categories are enough
-    # to diagnose an Android/backend contract mismatch.
-    failures = [
-        {
-            "field": ".".join(str(item) for item in detail.get("loc", ())),
-            "type": str(detail.get("type", "unknown")),
-        }
-        for detail in error.errors()[:12]
-    ]
+async def request_validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+    # Unknown JSON field names and concrete path parameters can themselves contain secrets.
     validation_logger.warning(
-        "request validation failed path=%s failures=%s",
-        request.url.path,
-        failures,
+        "request validation failed route=%s count=%d",
+        getattr(request.scope.get("route"), "path", "unknown"),
+        len(error.errors()),
     )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -141,11 +140,29 @@ async def api_authentication_error(
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        headers={"WWW-Authenticate": 'Basic realm="Compass API", charset="UTF-8"'},
+        headers={
+            "WWW-Authenticate": (
+                "Bearer"
+                if get_settings().auth_mode == "oidc"
+                else 'Basic realm="Compass API", charset="UTF-8"'
+            )
+        },
         content={
             "code": "invalid_credentials",
             "message": "Valid Compass API credentials are required.",
         },
+    )
+
+
+@app.exception_handler(ApiAuthorizationError)
+async def api_authorization_error(_request: Request, _error: ApiAuthorizationError) -> JSONResponse:
+    return JSONResponse({"code": "forbidden", "message": "Insufficient privileges."}, 403)
+
+
+@app.exception_handler(OidcUnavailableError)
+async def oidc_unavailable(_request: Request, _error: OidcUnavailableError) -> JSONResponse:
+    return JSONResponse(
+        {"code": "identity_unavailable", "message": "Identity service unavailable."}, 503
     )
 
 

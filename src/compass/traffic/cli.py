@@ -748,7 +748,7 @@ def _failed_runtime_health(
         ),
         valhalla_tileset_version=settings.traffic_valhalla_tileset_version,
         message=(
-            "traffic provider update failed; Valhalla remains available and "
+            "traffic provider refresh failed; Valhalla remains available and "
             f"expired traffic was reset ({type(error).__name__})"
         ),
     )

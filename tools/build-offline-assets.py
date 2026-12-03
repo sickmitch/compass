@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import http.client
 import importlib.util
 import json
 import os
@@ -14,7 +15,6 @@ import shutil
 import subprocess
 import tempfile
 import time
-import urllib.request
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -149,6 +149,23 @@ def build_graph(folder: Path) -> None:
         raise RuntimeError("Offline graph build did not produce valhalla_tiles.tar")
 
 
+def _router_probe(path: str, *, payload: dict | None = None, timeout: int) -> dict:
+    # Contact only the validation process launched in this container. HTTPConnection
+    # sends directly to the given socket address and never follows Location headers.
+    conn = http.client.HTTPConnection("127.0.0.1", 8002, timeout=timeout)
+    try:
+        if payload is None:
+            conn.request("GET", path)
+        else:
+            conn.request("POST", path, json.dumps(payload), {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise OSError(f"Offline validation router returned HTTP {response.status}")
+        return json.load(response) if payload is not None else {}
+    finally:
+        conn.close()
+
+
 def probe_graph(folder: Path, regions: list[dict]) -> None:
     config = folder / "valhalla.json"
     with (folder / "probe.log").open("w+") as log:
@@ -161,8 +178,8 @@ def probe_graph(folder: Path, regions: list[dict]) -> None:
                 if process.poll() is not None:
                     raise RuntimeError("Offline validation router exited; inspect job logs")
                 try:
-                    with urllib.request.urlopen("http://127.0.0.1:8002/status", timeout=5):
-                        break
+                    _router_probe("/status", timeout=5)
+                    break
                 except OSError:
                     if time.monotonic() >= deadline:
                         raise TimeoutError("Offline validation router not ready") from None
@@ -175,13 +192,7 @@ def probe_graph(folder: Path, regions: list[dict]) -> None:
                     "locations": [{"lat": lat, "lon": lon} for lat, lon in points],
                     "costing": "auto",
                 }
-                request = urllib.request.Request(
-                    "http://127.0.0.1:8002/route",
-                    data=json.dumps(payload).encode(),
-                    headers={"Content-Type": "application/json"},
-                )
-                with urllib.request.urlopen(request, timeout=120) as response:
-                    result = json.load(response)
+                result = _router_probe("/route", payload=payload, timeout=120)
                 if result.get("trip", {}).get("status") != 0:
                     raise RuntimeError("Offline graph route validation failed")
         except BaseException:

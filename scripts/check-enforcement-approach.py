@@ -6,9 +6,8 @@ No import, update, paid provider call or database write is performed.
 import base64
 import json
 import os
-import urllib.error
-import urllib.request
 
+import httpx
 from sqlalchemy import text
 
 from compass.db import SessionLocal
@@ -22,21 +21,24 @@ if os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
 
 
 def check(label, points):
-    request = urllib.request.Request(
+    response = httpx.post(
         "http://127.0.0.1:8000/api/v1/enforcement/approach",
-        data=json.dumps({"points": points}).encode(), headers=headers, method="POST",
+        json={"points": points}, headers=headers, timeout=30,
+        follow_redirects=False, trust_env=False,
     )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            result = json.load(response)
-            alert = result.get("alert")
-            if alert:
-                result["alert"] = {key: alert[key] for key in (
-                    "source_key", "kind", "distance_meters", "speed_limit_kph", "forward",
-                )}
-            print(label, response.status, json.dumps(result), flush=True)
-    except urllib.error.HTTPError as error:
-        print(label, error.code, error.read().decode(), flush=True)
+    if response.is_redirect:
+        print(label, response.status_code, "Unexpected redirect", flush=True)
+        return
+    if response.is_success:
+        result = response.json()
+        alert = result.get("alert")
+        if alert:
+            result["alert"] = {key: alert[key] for key in (
+                "source_key", "kind", "distance_meters", "speed_limit_kph", "forward",
+            )}
+        print(label, response.status_code, json.dumps(result), flush=True)
+    else:
+        print(label, response.status_code, response.text, flush=True)
 
 
 def point_at(shape, along):

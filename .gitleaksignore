@@ -1,0 +1,3 @@
+# Two historical patches with an empty TOMTOM_API_KEY immediately before the concurrency setting.
+24d5f72e96946b5f274d8c51731b706b55fe3af0:docs/traffic.md:generic-api-key:132
+113ff1f67e0112067d6caea3c8b53b3d70a5830e:docs/traffic.md:generic-api-key:131

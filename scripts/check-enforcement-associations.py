@@ -2,11 +2,9 @@
 import base64
 import json
 import os
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import Counter
 
+import httpx
 from sqlalchemy import text
 
 from compass.db import SessionLocal
@@ -34,19 +32,19 @@ with SessionLocal() as session:
 print("source_geometry", json.dumps(dict(geometry)))
 print("stored_states", json.dumps([dict(row) for row in counts]))
 for key in keys:
-    request = urllib.request.Request(
-        "http://127.0.0.1:8000/api/v1/enforcement/association?" +
-        urllib.parse.urlencode({"source_key": key}), headers=headers,
+    response = httpx.get(
+        "http://127.0.0.1:8000/api/v1/enforcement/association",
+        params={"source_key": key}, headers=headers, timeout=15,
+        follow_redirects=False, trust_env=False,
     )
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            result = json.load(response)
-            evidence = result.pop("evidence", {})
-            result["edge_count"] = len(evidence.get("edge_ids", []))
-            result["length_meters"] = evidence.get("length_meters")
-            print(response.status, json.dumps(result))
-    except urllib.error.HTTPError as error:
-        print(error.code, error.read().decode())
+    if response.is_success:
+        result = response.json()
+        evidence = result.pop("evidence", {})
+        result["edge_count"] = len(evidence.get("edge_ids", []))
+        result["length_meters"] = evidence.get("length_meters")
+        print(response.status_code, json.dumps(result))
+    else:
+        print(response.status_code, "Unexpected redirect" if response.is_redirect else response.text)
 
 # Test the bounded client package around a known control, without another OSM download.
 if keys:
@@ -56,26 +54,27 @@ if keys:
             FROM enforcement_controls WHERE source_key=:key AND active
         """), {"key": keys[0]}).mappings().one_or_none()
     if center:
-        request = urllib.request.Request(
-            "http://127.0.0.1:8000/api/v1/enforcement/map-package?" +
-            urllib.parse.urlencode({**dict(center), "radius_meters": 2000}), headers=headers,
+        response = httpx.get(
+            "http://127.0.0.1:8000/api/v1/enforcement/map-package",
+            params={**dict(center), "radius_meters": 2000}, headers=headers, timeout=20,
+            follow_redirects=False, trust_env=False,
         )
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                package = json.load(response)
-                controls = package["controls"]
-                print("map_package", response.status, json.dumps({
-                    "graph_identity": package["graph_identity"],
-                    "count": len(controls), "truncated": package["truncated"],
-                    "states": dict(Counter(c["association_state"] for c in controls)),
-                    "any_alert_eligible": any(c["alert_eligible"] for c in controls),
-                    "matched_sample": [{
-                        "source_key": c["source_key"],
-                        "physical_control_key": c["physical_control_key"],
-                        "forward": c["directed_path"]["forward"],
-                        "edge_ids": c["directed_path"]["edge_ids"][:5],
-                        "length_meters": c["directed_path"]["length_meters"],
-                    } for c in controls if c["directed_path"] is not None][:5],
-                }))
-        except urllib.error.HTTPError as error:
-            print("map_package", error.code, error.read().decode())
+        if response.is_success:
+            package = response.json()
+            controls = package["controls"]
+            print("map_package", response.status_code, json.dumps({
+                "graph_identity": package["graph_identity"],
+                "count": len(controls), "truncated": package["truncated"],
+                "states": dict(Counter(c["association_state"] for c in controls)),
+                "any_alert_eligible": any(c["alert_eligible"] for c in controls),
+                "matched_sample": [{
+                    "source_key": c["source_key"],
+                    "physical_control_key": c["physical_control_key"],
+                    "forward": c["directed_path"]["forward"],
+                    "edge_ids": c["directed_path"]["edge_ids"][:5],
+                    "length_meters": c["directed_path"]["length_meters"],
+                } for c in controls if c["directed_path"] is not None][:5],
+            }))
+        else:
+            print("map_package", response.status_code,
+                  "Unexpected redirect" if response.is_redirect else response.text)

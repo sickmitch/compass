@@ -732,6 +732,8 @@ def test_selection_is_bound_to_current_route_and_double_resolve_is_idempotent() 
             route_fingerprint=found.route_fingerprint,
             provider_ref="place-a",
         )
+        with pytest.raises(StaleDestinationSelectionError):
+            await service.resolve(**(arguments | {"owner": "second-account"}), route=route)
         first = await service.resolve(**arguments, route=route)
         second = await service.resolve(**arguments, route=route)
         with pytest.raises(StaleDestinationSelectionError):

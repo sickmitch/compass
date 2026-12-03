@@ -541,11 +541,9 @@ The script:
    route returns to its baseline path and duration tolerance;
 10. restores the original `traffic.tar` and performs one final safety restart.
 
-Outputs are written to `/tmp/compass-traffic-synthetic-*.json`. The important final artifact is:
-
-```text
-/tmp/compass-traffic-synthetic-summary.json
-```
+Each run creates a private directory under the system temporary directory and prints its path as
+`Diagnostic files`. Open `compass-traffic-synthetic-summary.json` in that directory for the result.
+The directory stays available for inspection until the operator removes it.
 
 The check passes only if the summary contains:
 

@@ -6689,6 +6689,13 @@
       },
       "ValidationError": {
         "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
           "loc": {
             "items": {
               "anyOf": [
@@ -6921,6 +6928,10 @@
       }
     },
     "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      },
       "OptionalHTTPBasic": {
         "scheme": "basic",
         "type": "http"
@@ -6962,6 +6973,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Check Authentication",
@@ -7038,6 +7052,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Corridor Candidates",
@@ -7114,6 +7131,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Detour Candidates",
@@ -7190,6 +7210,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Predictive Candidates",
@@ -7266,6 +7289,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Ranked Candidates",
@@ -7363,6 +7389,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Station Detail",
@@ -7409,6 +7438,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Data Freshness",
@@ -7446,6 +7478,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Destination Metrics",
@@ -7552,6 +7587,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Destination Resolve",
@@ -7648,6 +7686,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Destination Suggest",
@@ -7730,6 +7771,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Inventory",
@@ -7786,6 +7830,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Enforcement Approach",
@@ -7844,6 +7891,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Association Evidence",
@@ -7926,6 +7976,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Map Package",
@@ -7982,6 +8035,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Road Context",
@@ -8038,6 +8094,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Catalog",
@@ -8122,6 +8181,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Download",
@@ -8230,6 +8292,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Place Search",
@@ -8326,6 +8391,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Search Along Route",
@@ -8362,6 +8430,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Along Route Metrics",
@@ -8418,6 +8489,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Resolve Along Route",
@@ -8494,6 +8568,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Base Route",
@@ -8590,6 +8667,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Route With Cng Itinerary",
@@ -8686,6 +8766,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Route With Cng Stop",
@@ -8762,6 +8845,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Route With Intermediate Stop",
@@ -8838,6 +8924,9 @@
         "security": [
           {
             "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
           }
         ],
         "summary": "Route With Intermediate Stops",

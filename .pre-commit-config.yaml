@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: compass-private-config
+        name: Reject private environment files and non-placeholder secrets
+        entry: python3 scripts/security-secrets.py --staged
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: compass-gitleaks
+        name: Gitleaks staged secret scan (install pinned scanner first)
+        entry: .security-tools/gitleaks git --staged --redact=100 --no-banner --exit-code=1
+        language: system
+        pass_filenames: false
+        always_run: true

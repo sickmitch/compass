@@ -54,16 +54,11 @@ Edit `.env` so:
 - `HTTP_USER_AGENT` includes a meaningful application/operator contact;
 - no secret is committed back to Git.
 
-## External API access and authentication
+## Local development authentication
 
-The Compose API port remains bound to `127.0.0.1:8000` by default. If the operator's ingress runs on
-the same host, route its HTTPS virtual host to that loopback address. Set
-`API_BIND_ADDRESS=0.0.0.0` only when the chosen ingress must reach the published port through another
-interface, and restrict that port with the host firewall. Compass does not create DNS records,
-certificates or ingress rules.
+Internet deployments use the production Compose overlay and individual OIDC identities. Follow the [public deployment runbook](../SECURITY_DEPLOYMENT.md) before configuring ingress.
 
-Before exposing the service, create dedicated mobile credentials in the server's uncommitted
-`.env`. A hexadecimal password avoids Compose interpolation surprises:
+The following commands apply to isolated development. The published port defaults to loopback. Basic authentication defaults to enabled and requires credentials in the private development `.env`. An isolated development instance can explicitly set `API_AUTH_ENABLED=false`. Keep that instance unreachable through external Docker networks and reverse proxies. Generate a local password:
 
 ```bash
 openssl rand -hex 32

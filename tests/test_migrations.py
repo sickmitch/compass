@@ -7,7 +7,7 @@ from compass.config import get_settings
 def test_offline_migration_accepts_percent_in_database_password(monkeypatch, capsys) -> None:
     monkeypatch.setenv(
         "DATABASE_URL",
-        "postgresql+psycopg://compass:sicKm17cH93%@db:5432/compass",
+        "postgresql+psycopg://compass:fixture-with-percent%@db:5432/compass",
     )
     get_settings.cache_clear()
     try:

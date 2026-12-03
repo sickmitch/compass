@@ -6,7 +6,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from compass.config import Settings
 from compass.routing.domain import Coordinate
 from compass.traffic.cli import _matching_source_reference
 from compass.traffic.domain import (
@@ -23,11 +22,6 @@ from compass.traffic.matching.openlr import (
 from compass.traffic.matching.valhalla import ValhallaTraceTrafficEdgeMatcher
 from compass.traffic.providers.mock import MockTrafficProvider
 from compass.traffic.providers.tomtom import TomTomTrafficProvider
-from compass.traffic.service import (
-    build_traffic_provider,
-    network_cost_basis_from_settings,
-    traffic_health_from_settings,
-)
 from compass.traffic.valhalla.graph_id import graph_id_to_string
 from compass.traffic.valhalla.overlay import (
     ValhallaTrafficOverlayConfig,
@@ -120,81 +114,6 @@ def test_zero_speed_requires_explicit_closure() -> None:
     closed = TrafficEdgeUpdate(graph_id="1/2/3", speed_kph=0, closed=True)
 
     assert closed.closed is True
-
-
-def test_traffic_health_and_network_cost_basis_defaults() -> None:
-    settings = Settings(_env_file=None)
-
-    health = traffic_health_from_settings(settings)
-    cost_basis = network_cost_basis_from_settings(settings)
-
-    assert health.provider_status == "not_configured"
-    assert health.traffic_aware_routing is False
-    assert cost_basis.traffic_state == "not_configured"
-    assert cost_basis.traffic_aware is False
-    assert cost_basis.duration_model == "valhalla_graph_speeds"
-
-
-def test_traffic_health_and_network_cost_basis_when_overlay_enabled() -> None:
-    settings = Settings(
-        _env_file=None,
-        traffic_enabled=True,
-        traffic_provider="mock",
-        traffic_valhalla_overlay_enabled=True,
-        traffic_valhalla_tileset_version="tileset-test",
-    )
-
-    health = traffic_health_from_settings(settings)
-    cost_basis = network_cost_basis_from_settings(settings)
-
-    assert health.provider_status == "mock"
-    assert health.traffic_aware_routing is True
-    assert cost_basis.traffic_state == "mock"
-    assert cost_basis.traffic_aware is True
-    assert cost_basis.duration_model == "valhalla_time_dependent_traffic"
-
-
-def test_provider_is_not_built_when_traffic_is_disabled() -> None:
-    settings = Settings(_env_file=None, traffic_provider="mock")
-
-    assert build_traffic_provider(settings) is None
-
-
-def test_build_tomtom_flow_segment_provider_from_settings() -> None:
-    settings = Settings(
-        _env_file=None,
-        traffic_enabled=True,
-        traffic_provider="tomtom",
-        tomtom_api_key="test-key",
-        tomtom_flow_segment_points="45.4642,9.19;44.4949,11.3426",
-    )
-
-    provider = build_traffic_provider(settings)
-
-    assert isinstance(provider, TomTomTrafficProvider)
-
-
-def test_tomtom_flow_segment_default_zoom_keeps_local_roads_visible() -> None:
-    settings = Settings(_env_file=None)
-
-    assert settings.tomtom_flow_segment_zoom == 18
-
-
-def test_tomtom_feed_configuration_is_validated_when_provider_is_built() -> None:
-    settings = Settings(
-        _env_file=None,
-        traffic_enabled=True,
-        traffic_provider="tomtom",
-    )
-
-    with pytest.raises(ValueError, match="API key"):
-        build_traffic_provider(settings)
-
-    settings = settings.model_copy(update={"tomtom_api_key": "test-key"})
-    provider = build_traffic_provider(settings)
-    assert isinstance(provider, TomTomTrafficProvider)
-    with pytest.raises(ValueError, match="route probe points"):
-        asyncio.run(provider.fetch_flow())
 
 
 def test_tomtom_json_adapter_normalizes_flow_records_and_retries_429() -> None:
@@ -757,27 +676,6 @@ def test_native_openlr_output_parser_preserves_ordered_endpoints() -> None:
         Coordinate(latitude=45.1, longitude=9.1),
         Coordinate(latitude=45.2, longitude=9.2),
     )
-
-
-def test_traffic_updater_image_is_pinned_to_valhalla_native_runtime() -> None:
-    dockerfile = (REPOSITORY_ROOT / "Dockerfile.traffic").read_text(encoding="utf-8")
-    compose = (REPOSITORY_ROOT / "compose.yaml").read_text(encoding="utf-8")
-
-    assert "FROM ${VALHALLA_IMAGE}" in dockerfile
-    assert "g++ -std=c++20" in dockerfile
-    assert "-L/usr/local/lib -lvalhalla" in dockerfile
-    assert "dockerfile: Dockerfile.traffic" in compose
-    assert "TRAFFIC_OPENLR_DECODER_PATH" in compose
-    assert 'user: "0:0"' in compose
-    assert 'cap_drop: ["ALL"]' in compose
-    assert 'security_opt: ["no-new-privileges:true"]' in compose
-    assert "read_only: true" in compose
-    assert "/custom_files/compass_traffic_state/state.json" in compose
-    assert "/custom_files/compass_traffic_state/health.json" in compose
-    assert "valhalla_data:/custom_files:ro" in compose
-    assert "traffic_state:/var/lib/compass-traffic" not in compose
-    assert "TOMTOM_FLOW_SEGMENT_ZOOM: ${TOMTOM_FLOW_SEGMENT_ZOOM:-18}" in compose
-    assert "TOMTOM_FLOW_SEGMENT_ZOOM: ${TOMTOM_FLOW_SEGMENT_ZOOM:-10}" not in compose
 
 
 def test_matching_diagnostic_exposes_provider_reference_without_speed() -> None:

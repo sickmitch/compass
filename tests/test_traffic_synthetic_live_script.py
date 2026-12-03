@@ -43,7 +43,6 @@ def test_selects_route_edges_whose_tiles_exist_in_traffic_extract(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = _load_script_module()
-    monkeypatch.setattr(module, "TMP_DIR", tmp_path)
     monkeypatch.setattr(
         module,
         "_valhalla_post",
@@ -57,7 +56,7 @@ def test_selects_route_edges_whose_tiles_exist_in_traffic_extract(
     )
     monkeypatch.setattr(module, "_traffic_tar_tile_keys", lambda: {(0, 3017)})
 
-    assert module._select_writable_graph_ids("encoded-shape", edge_count=2) == [
+    assert module._select_writable_graph_ids("encoded-shape", tmp_path, edge_count=2) == [
         "0/3017/30",
         "0/3017/10",
     ]
@@ -85,3 +84,14 @@ def test_live_proof_routes_after_set_and_reset_without_restart() -> None:
     assert "traffic_after = _route" in hot_update
     assert '"reset"' in hot_reset
     assert "traffic_reset = _route" in hot_reset
+
+def test_diagnostic_directory_is_unique_and_private(tmp_path, monkeypatch):
+    module = _load_script_module()
+    monkeypatch.setattr(module.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("TRAFFIC_SYNTHETIC_ORIGIN", "invalid-test-coordinate")
+    for _ in range(2):
+        with pytest.raises(ValueError):
+            module.main()
+    directories = list(tmp_path.iterdir())
+    assert len(directories) == 2
+    assert all(path.is_dir() and path.stat().st_mode & 0o777 == 0o700 for path in directories)

@@ -21,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.compass.cng.auth.RequestAccount
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.DEFAULT_CNG_REFUEL_DWELL_SECONDS
@@ -47,8 +48,19 @@ internal suspend fun <T> okhttp3.Call.decodeCancellable(decode: (okhttp3.Respons
         })
     }
 
+private const val MAX_API_RESPONSE_BYTES = 16L * 1024 * 1024
+
+private fun okhttp3.Response.readApiBody(limit: Long): String {
+    val source = body.source()
+    if (source.request(limit + 1)) {
+        throw ApiClientException.InvalidResponse(IllegalArgumentException("Response too large"))
+    }
+    return source.readUtf8()
+}
+
 internal fun ServerConnection.authenticatedRequest(): Request.Builder = Request.Builder().apply {
-    if (hasCredentials) header("Authorization", Credentials.basic(username, password, Charsets.UTF_8))
+    if (oidcSubject != null) tag(RequestAccount::class.java, RequestAccount(oidcSubject))
+    else if (hasCredentials) header("Authorization", Credentials.basic(username, password, Charsets.UTF_8))
 }
 
 class CompassApiClient(
@@ -122,8 +134,14 @@ class CompassApiClient(
             client = enforcementHttpClient, maxBytes = 64_000L,
         )
 
-    suspend fun isBackendReady(): Boolean =
+    suspend fun isBackendReady(): Boolean = if (connectionProvider().oidcSubject != null) {
+        get<AuthProbe>(resolve("api/v1/auth/check"), maxBytes = 4096).authenticated
+    } else {
         get<HealthResponseDto>(resolve("health/ready"), maxBytes = 16_384).status == "ok"
+    }
+
+    @Serializable
+    private data class AuthProbe(val authenticated: Boolean, @SerialName("auth_enabled") val enabled: Boolean)
 
     suspend fun getBackendSystemInfo(): ApiBackendSystemInfo {
         val health = get<HealthResponseDto>(resolve("health/live"))
@@ -454,7 +472,7 @@ class CompassApiClient(
         url: HttpUrl,
         requestJson: String,
         client: OkHttpClient = httpClient,
-        maxBytes: Long? = null,
+        maxBytes: Long = MAX_API_RESPONSE_BYTES,
     ): ResponseDto = withContext(Dispatchers.IO) {
         val endpoint = url.encodedPath
         val observesRouting = endpoint.contains("/api/v1/routes") || endpoint.contains("/api/v1/cng")
@@ -472,10 +490,7 @@ class CompassApiClient(
         try {
             client.newCall(request).decodeCancellable { response ->
                 if (observesRouting) routingAvailability(response.code < 500)
-                if (maxBytes != null && response.body.source().request(maxBytes + 1)) {
-                    throw ApiClientException.InvalidResponse(IllegalArgumentException("Response too large"))
-                }
-                val body = response.body.string()
+                val body = response.readApiBody(maxBytes)
                 eventLogger(
                     "request completed: method=POST endpoint=$endpoint status=${response.code} " +
                         "duration_ms=${elapsedMillis(startedAtNanos)}",
@@ -485,7 +500,6 @@ class CompassApiClient(
                         .getOrNull()
                     eventLogger(
                         "request rejected: method=POST endpoint=$endpoint status=${response.code} " +
-                            "code=${error?.code ?: "http_${response.code}"} " +
                             "duration_ms=${elapsedMillis(startedAtNanos)}",
                     )
                     throw ApiClientException.Http(
@@ -542,7 +556,7 @@ class CompassApiClient(
     }
 
     private suspend inline fun <reified ResponseDto> get(
-        url: HttpUrl, maxBytes: Long? = null, client: OkHttpClient = httpClient,
+        url: HttpUrl, maxBytes: Long = MAX_API_RESPONSE_BYTES, client: OkHttpClient = httpClient,
     ): ResponseDto =
         withContext(Dispatchers.IO) {
             val endpoint = url.encodedPath
@@ -551,11 +565,7 @@ class CompassApiClient(
             eventLogger("request started: method=GET endpoint=$endpoint")
             try {
                 client.newCall(request).decodeCancellable { response ->
-                    val body = if (maxBytes == null) response.body.string() else {
-                        val source = response.body.source()
-                        require(!source.request(maxBytes + 1)) { "Response exceeds byte limit" }
-                        source.readUtf8()
-                    }
+                    val body = response.readApiBody(maxBytes)
                     eventLogger(
                         "request completed: method=GET endpoint=$endpoint status=${response.code} " +
                             "duration_ms=${elapsedMillis(startedAtNanos)}",

@@ -2678,6 +2678,10 @@ private fun ServerConnectionContent(
     onSave: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    if (BuildConfig.COMPASS_OIDC_ENABLED) {
+        org.compass.cng.auth.OidcConnectionContent(onContinue = onSave)
+        return
+    }
     val usesHttp = baseUrl.trim().startsWith("http://", ignoreCase = true)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -2752,7 +2756,7 @@ private fun ServerConnectionContent(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        if (usesHttp) {
+        if (usesHttp && BuildConfig.DEBUG) {
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(

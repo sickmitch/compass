@@ -36,15 +36,20 @@ def run(*args: str, env: dict[str, str] | None = None, capture: bool = True) -> 
 
 
 def compose(*args: str, capture: bool | None = None) -> str:
+    # Explicit operator-selected files; sibling jobs must inherit production hardening.
+    filenames = os.environ.get("COMPASS_COMPOSE_FILES", "compose.yaml").split(",")
+    env_file = os.environ.get("COMPASS_ENV_FILE", ".env")
+    if any(Path(name).name != name or not name for name in [*filenames, env_file]):
+        raise ValueError("Compose configuration names must be repository-local filenames")
+    config_args = tuple(part for name in filenames for part in ("-f", str(ROOT / name)))
     return run(
         "docker",
         "compose",
         "--project-directory",
         os.environ.get("COMPASS_HOST_REPOSITORY", str(ROOT)),
         "--env-file",
-        str(ROOT / ".env"),
-        "-f",
-        str(ROOT / "compose.yaml"),
+        str(ROOT / env_file),
+        *config_args,
         "--profile",
         "routing",
         "--profile",
@@ -347,9 +352,13 @@ def discover_host_repository() -> str:
     mounts = json.loads(
         run("docker", "inspect", "--format", "{{json .Mounts}}", os.environ["HOSTNAME"])
     )
-    return next(
-        m["Source"] for m in mounts if m["Destination"] == str(ROOT) and m["Type"] == "bind"
-    )
+    for mount in mounts:
+        if mount["Type"] == "bind":
+            if mount["Destination"] == str(ROOT / "compose.yaml"):
+                return str(Path(mount["Source"]).parent)
+            if mount["Destination"] == str(ROOT):
+                return mount["Source"]
+    raise RuntimeError("Cannot locate the deployment repository from scheduler bind mounts")
 
 
 def serve() -> None:

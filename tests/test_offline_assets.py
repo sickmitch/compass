@@ -148,7 +148,6 @@ def test_actual_region_configuration_has_complete_italy_and_five_packages():
 
 @pytest.mark.parametrize("route_ok", [True, False])
 def test_native_probe_checks_routes_and_always_stops_router(tmp_path, monkeypatch, route_ok):
-    import io
     from types import SimpleNamespace
 
     stopped, requests = [], []
@@ -159,13 +158,14 @@ def test_native_probe_checks_routes_and_always_stops_router(tmp_path, monkeypatc
     )
     monkeypatch.setattr(module.subprocess, "Popen", lambda *args, **kw: process)
 
-    def urlopen(request, timeout):
-        if isinstance(request, str):
-            return io.BytesIO(b"{}")
-        requests.append(json.loads(request.data))
-        return io.BytesIO(json.dumps({"trip": {"status": 0 if route_ok else 1}}).encode())
+    def probe(path, *, timeout, payload=None):
+        if path == "/status":
+            return {}
+        assert path == "/route"
+        requests.append(payload)
+        return {"trip": {"status": 0 if route_ok else 1}}
 
-    monkeypatch.setattr(module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(module, "_router_probe", probe)
     regions = json.loads(Path("tools/offline-italia-regions.json").read_text())
     if route_ok:
         module.probe_graph(tmp_path, regions)
@@ -233,3 +233,18 @@ def test_prune_only_ignores_legacy_retention_setting_and_does_not_build(tmp_path
     assert list(tmp_path.glob("set-*.json")) == [tmp_path / "set-21112026.json"]
     assert len(list(tmp_path.glob("*_*.zip"))) == 5
     assert module.read_set(tmp_path, "21112026") == latest
+
+
+
+def test_offline_router_redirect_is_rejected(monkeypatch):
+    from unittest.mock import Mock
+
+    conn = Mock()
+    conn.getresponse.return_value.status = 302
+    constructor = Mock(return_value=conn)
+    monkeypatch.setattr(module.http.client, "HTTPConnection", constructor)
+    with pytest.raises(OSError, match="HTTP 302"):
+        module._router_probe("/route", payload={"costing": "auto"}, timeout=2)
+    constructor.assert_called_once_with("127.0.0.1", 8002, timeout=2)
+    conn.request.assert_called_once()
+    conn.close.assert_called_once()

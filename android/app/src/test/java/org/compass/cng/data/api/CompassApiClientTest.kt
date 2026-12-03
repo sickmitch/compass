@@ -86,6 +86,20 @@ class CompassApiClientTest {
     }
 
     @Test
+    fun oidcAvailabilityUsesAuthenticatedNonAdministrativeEndpoint() = runTest {
+        val connection = ServerConnection.create(
+            server.url("/").toString(), allowInsecureHttp = true, oidcSubject = "subject-a",
+        )
+        val api = CompassApiClient({ connection }, OkHttpClient(), json)
+        server.enqueue(MockResponse().setBody("""{"authenticated":true,"auth_enabled":true}"""))
+        assertTrue(api.isBackendReady())
+        assertEquals("/api/v1/auth/check", server.takeRequest().path)
+        server.enqueue(MockResponse().setChunkedBody("x".repeat(4097), 1024))
+        val failure = runCatching { api.isBackendReady() }.exceptionOrNull()
+        assertTrue(failure is ApiClientException.InvalidResponse)
+    }
+
+    @Test
     fun postsPedestrianCostingForWalkingRoute() = runTest {
         server.enqueue(successResponse(SUCCESS_RESPONSE))
         val client = client()

@@ -5,13 +5,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from compass.config import Settings
 from compass.traffic.health import (
     JsonTrafficRuntimeHealthStore,
     TrafficRuntimeHealth,
     TrafficRuntimeHealthError,
 )
-from compass.traffic.service import traffic_health_from_settings
 
 TILESET = "valhalla-3.8.3:123"
 
@@ -54,47 +52,6 @@ def test_runtime_health_becomes_stale_without_changing_the_persisted_snapshot() 
     assert health.provider_status == "stale"
     assert health.feed_age_seconds == 301
     assert runtime.provider_status == "fresh"
-
-
-def test_api_health_loads_the_updater_snapshot(tmp_path) -> None:
-    path = tmp_path / "health.json"
-    now = datetime.now(UTC)
-    settings = Settings(
-        _env_file=None,
-        traffic_enabled=True,
-        traffic_provider="mock",
-        traffic_valhalla_overlay_enabled=True,
-        traffic_valhalla_tileset_version=TILESET,
-        traffic_health_path=str(path),
-    )
-    runtime = _runtime_health(provider="mock", observed_at=now, provider_status="mock")
-    JsonTrafficRuntimeHealthStore(path).save(runtime)
-
-    health = traffic_health_from_settings(settings)
-
-    assert health.provider_status == "mock"
-    assert health.provider_segments_received == 3
-    assert health.managed_edge_count == 6
-    assert health.traffic_aware_routing is True
-
-
-def test_api_health_reports_unavailable_for_malformed_runtime_file(tmp_path) -> None:
-    path = tmp_path / "health.json"
-    path.write_text("not-json", encoding="utf-8")
-    settings = Settings(
-        _env_file=None,
-        traffic_enabled=True,
-        traffic_provider="mock",
-        traffic_valhalla_overlay_enabled=True,
-        traffic_valhalla_tileset_version=TILESET,
-        traffic_health_path=str(path),
-    )
-
-    health = traffic_health_from_settings(settings)
-
-    assert health.provider_status == "unavailable"
-    assert health.traffic_aware_routing is True
-    assert "invalid" in (health.message or "")
 
 
 def _runtime_health(

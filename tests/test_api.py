@@ -204,7 +204,7 @@ def test_openapi_documents_basic_authentication_without_protecting_health() -> N
         "scheme": "basic",
     }
     route_operation = schema["paths"]["/api/v1/routes"]["post"]
-    assert route_operation["security"] == [{"OptionalHTTPBasic": []}]
+    assert route_operation["security"] == [{"OptionalHTTPBasic": []}, {"HTTPBearer": []}]
     assert "401" in route_operation["responses"]
     assert "security" not in schema["paths"]["/health/live"]["get"]
 

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from compass.api.auth import AuthenticatedApiUser, require_api_user
+from compass.api.auth import AuthenticatedApiUser, require_admin_user, require_api_user
 from compass.api.contracts import ErrorResponse, StrictModel, error_response
 from compass.config import Settings, get_api_settings
 from compass.routing.domain import Coordinate
@@ -320,6 +320,7 @@ async def destination_resolve(
 
 @router.get(
     "/destinations/metrics",
+    dependencies=[Depends(require_admin_user)],
     response_model=DestinationSearchMetricsResponse,
 )
 async def destination_metrics(

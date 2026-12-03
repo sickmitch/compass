@@ -92,6 +92,24 @@ fun String.asBuildConfigString(): String =
 val compassApiBaseUrl = providers.gradleProperty("COMPASS_API_BASE_URL")
     .orElse("http://10.0.2.2:8000/")
     .get()
+val compassOidcIssuer = providers.gradleProperty("COMPASS_OIDC_ISSUER").orElse("").get().trimEnd('/')
+val compassOidcClientId = providers.gradleProperty("COMPASS_OIDC_CLIENT_ID").orElse("").get()
+val compassOidcEnabled = compassOidcIssuer.isNotEmpty() && compassOidcClientId.isNotEmpty()
+require(compassOidcIssuer.isEmpty() == compassOidcClientId.isEmpty()) {
+    "Configure both COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID"
+}
+if (compassOidcEnabled) {
+    for (endpoint in listOf(compassOidcIssuer, compassApiBaseUrl)) {
+        val uri = URI(endpoint)
+        require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
+            uri.query == null && uri.fragment == null) { "OIDC and API require HTTPS URLs" }
+    }
+}
+val validatePublicAuthentication = tasks.register("validatePublicAuthentication") {
+    val configured = compassOidcEnabled
+    doLast { check(configured) { "Release requires COMPASS_OIDC_ISSUER, COMPASS_OIDC_CLIENT_ID and HTTPS API" } }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(validatePublicAuthentication) }
 val legacyCompassMapStyleUrl = providers.gradleProperty("COMPASS_MAP_STYLE_URL")
 val compassMapDayStyleUrl = providers.gradleProperty("COMPASS_MAP_DAY_STYLE_URL")
     .orElse(legacyCompassMapStyleUrl)
@@ -139,6 +157,10 @@ android {
         versionCode = 110
         versionName = "0.28.64"
 
+        manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.oauth"
+        buildConfigField("String", "COMPASS_OIDC_ISSUER", compassOidcIssuer.asBuildConfigString())
+        buildConfigField("String", "COMPASS_OIDC_CLIENT_ID", compassOidcClientId.asBuildConfigString())
+        buildConfigField("boolean", "COMPASS_OIDC_ENABLED", compassOidcEnabled.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "COMPASS_API_BASE_URL", compassApiBaseUrl.asBuildConfigString())
         buildConfigField(
@@ -163,6 +185,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.debug.oauth"
         }
         release {
             isMinifyEnabled = false
@@ -205,6 +228,7 @@ val sherpaAar = tasks.register<FetchSherpaAar>("fetchSherpaAar") {
 }
 
 dependencies {
+    implementation("net.openid:appauth:0.11.1")
     implementation("io.github.rallista:valhalla-mobile:0.6.6")
     implementation(files(sherpaAar.flatMap { it.archive }))
     val composeBom = platform("androidx.compose:compose-bom:2026.08.00")

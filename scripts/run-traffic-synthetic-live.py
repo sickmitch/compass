@@ -5,12 +5,12 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-TMP_DIR = Path("/tmp")
 TRAFFIC_TAR = "/custom_files/traffic.tar"
 BACKUP_TAR = f"/custom_files/traffic.tar.compass-synthetic-backup-{os.getpid()}"
 GRAPH_ID_TILE_MASK = 0x1FFFFF8
@@ -25,9 +25,11 @@ class RouteResult:
 
 
 def main() -> int:
+    diagnostic_dir = Path(tempfile.mkdtemp(prefix="compass-traffic-proof-"))
+    print(f"Diagnostic files: {diagnostic_dir}", flush=True)
     graph_ids: list[str] = []
     backup_created = False
-    summary_path = TMP_DIR / "compass-traffic-synthetic-summary.json"
+    summary_path = diagnostic_dir / "compass-traffic-synthetic-summary.json"
     try:
         origin = _coordinate_from_env("TRAFFIC_SYNTHETIC_ORIGIN", "45.4642,9.1900")
         destination = _coordinate_from_env(
@@ -59,18 +61,18 @@ def main() -> int:
         _compose(["build", "valhalla-traffic-tool"])
 
         print("[3/10] Requesting baseline route without date_time")
-        static_before = _route(origin, destination, traffic_aware=False)
-        _write_json(TMP_DIR / "compass-traffic-synthetic-static-before.json", static_before)
+        static_before = _route(origin, destination, diagnostic_dir, traffic_aware=False)
+        _write_json(diagnostic_dir / "compass-traffic-synthetic-static-before.json", static_before)
         print(f"static_before_seconds={static_before.duration_seconds:.3f}")
 
         print("[4/10] Requesting baseline route with current traffic enabled")
-        traffic_before = _route(origin, destination, traffic_aware=True)
-        _write_json(TMP_DIR / "compass-traffic-synthetic-current-before.json", traffic_before)
+        traffic_before = _route(origin, destination, diagnostic_dir, traffic_aware=True)
+        _write_json(diagnostic_dir / "compass-traffic-synthetic-current-before.json", traffic_before)
         print(f"current_before_seconds={traffic_before.duration_seconds:.3f}")
 
         print("[5/10] Extracting directed GraphIds from the baseline Valhalla route")
-        graph_ids = _select_writable_graph_ids(traffic_before.shape, edge_count=edge_count)
-        graph_ids_path = TMP_DIR / "compass-traffic-synthetic-graph-ids.json"
+        graph_ids = _select_writable_graph_ids(traffic_before.shape, diagnostic_dir, edge_count=edge_count)
+        graph_ids_path = diagnostic_dir / "compass-traffic-synthetic-graph-ids.json"
         _write_json(graph_ids_path, {"graph_ids": graph_ids})
         print(f"selected_graph_ids={json.dumps(graph_ids)}")
 
@@ -94,10 +96,10 @@ def main() -> int:
             )
 
         print("[7/10] Re-routing without restarting Valhalla")
-        static_after = _route(origin, destination, traffic_aware=False)
-        traffic_after = _route(origin, destination, traffic_aware=True)
-        _write_json(TMP_DIR / "compass-traffic-synthetic-static-after.json", static_after)
-        _write_json(TMP_DIR / "compass-traffic-synthetic-current-after.json", traffic_after)
+        static_after = _route(origin, destination, diagnostic_dir, traffic_aware=False)
+        traffic_after = _route(origin, destination, diagnostic_dir, traffic_aware=True)
+        _write_json(diagnostic_dir / "compass-traffic-synthetic-static-after.json", static_after)
+        _write_json(diagnostic_dir / "compass-traffic-synthetic-current-after.json", traffic_after)
 
         current_delta = traffic_after.duration_seconds - traffic_before.duration_seconds
         static_delta = static_after.duration_seconds - static_before.duration_seconds
@@ -115,9 +117,9 @@ def main() -> int:
                     graph_id,
                 ]
             )
-        traffic_reset = _route(origin, destination, traffic_aware=True)
+        traffic_reset = _route(origin, destination, diagnostic_dir, traffic_aware=True)
         _write_json(
-            TMP_DIR / "compass-traffic-synthetic-current-reset.json",
+            diagnostic_dir / "compass-traffic-synthetic-current-reset.json",
             traffic_reset,
         )
         reset_delta = traffic_reset.duration_seconds - traffic_before.duration_seconds
@@ -202,6 +204,7 @@ def _coordinate_from_env(name: str, default: str) -> tuple[float, float]:
 def _route(
     origin: tuple[float, float],
     destination: tuple[float, float],
+    diagnostic_dir: Path,
     *,
     traffic_aware: bool,
 ) -> RouteResult:
@@ -230,7 +233,7 @@ def _route(
         }
     response = _valhalla_post("route", payload)
     _write_json(
-        TMP_DIR
+        diagnostic_dir
         / f"compass-traffic-synthetic-route-{'current' if traffic_aware else 'static'}.json",
         response,
     )
@@ -244,7 +247,7 @@ def _route(
     )
 
 
-def _select_writable_graph_ids(shape: str, *, edge_count: int) -> list[str]:
+def _select_writable_graph_ids(shape: str, diagnostic_dir: Path, *, edge_count: int) -> list[str]:
     payload = {
         "encoded_polyline": shape,
         "shape_match": "edge_walk",
@@ -262,7 +265,7 @@ def _select_writable_graph_ids(shape: str, *, edge_count: int) -> list[str]:
         },
     }
     response = _valhalla_post("trace_attributes", payload)
-    trace_path = TMP_DIR / "compass-traffic-synthetic-trace-attributes.json"
+    trace_path = diagnostic_dir / "compass-traffic-synthetic-trace-attributes.json"
     _write_json(trace_path, response)
     edges = response.get("edges")
     if not isinstance(edges, list):
@@ -300,7 +303,7 @@ def _select_writable_graph_ids(shape: str, *, edge_count: int) -> list[str]:
             break
 
     _write_json(
-        TMP_DIR / "compass-traffic-synthetic-graph-id-candidates.json",
+        diagnostic_dir / "compass-traffic-synthetic-graph-id-candidates.json",
         {
             "selected_graph_ids": graph_ids,
             "rejected_missing_traffic_tiles": rejected_missing_tiles,
@@ -311,14 +314,14 @@ def _select_writable_graph_ids(shape: str, *, edge_count: int) -> list[str]:
     if not graph_ids:
         traffic_members = _traffic_tar_members_sample()
         _write_json(
-            TMP_DIR / "compass-traffic-synthetic-traffic-members-sample.json",
+            diagnostic_dir / "compass-traffic-synthetic-traffic-members-sample.json",
             {"members": traffic_members},
         )
         raise RuntimeError(
             "trace_attributes exposed route GraphIds, but none of the inspected candidates "
             "exists in the current traffic.tar. Inspect "
-            "/tmp/compass-traffic-synthetic-graph-id-candidates.json and "
-            "/tmp/compass-traffic-synthetic-traffic-members-sample.json."
+            f"{diagnostic_dir}/compass-traffic-synthetic-graph-id-candidates.json and "
+            f"{diagnostic_dir}/compass-traffic-synthetic-traffic-members-sample.json."
         )
     return graph_ids
 

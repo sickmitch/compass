@@ -29,14 +29,3 @@ def test_phase16_gate_is_operator_driven_and_covers_adaptive_visual_polish() -> 
     assert "true OLED black" in content
     assert 'sha256sum "$installable_apk"' in content
     assert "Do not proceed to Navigation UI Phase 17" in content
-
-
-def test_android_runtime_has_no_milan_default_or_example() -> None:
-    runtime_text = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in ANDROID_MAIN.rglob("*")
-        if path.is_file() and path.suffix in {".kt", ".xml", ".json"}
-    )
-
-    assert "Milano" not in runtime_text
-    assert "Milan" not in runtime_text

@@ -30,7 +30,11 @@ class AppContainer(context: Context) {
     val plannerEventLogger: (String) -> Unit = { event ->
         Log.i(COMPASS_PLANNER_LOG_TAG, event)
     }
+    val oidcSession = org.compass.cng.auth.OidcSession(context)
     private val httpClient = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .addInterceptor(oidcSession.interceptor())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
@@ -42,7 +46,7 @@ class AppContainer(context: Context) {
         explicitNulls = true
     }
 
-    val serverConnectionRepository = SharedPreferencesServerConnectionRepository(
+    private val savedServerConnectionRepository = SharedPreferencesServerConnectionRepository(
         context = context,
         defaultConnection = ServerConnection.create(
             baseUrl = BuildConfig.COMPASS_API_BASE_URL,
@@ -52,6 +56,21 @@ class AppContainer(context: Context) {
             ),
         ),
     )
+
+    val serverConnectionRepository = object : org.compass.cng.domain.server.ServerConnectionRepository {
+        override fun load(): ServerConnection = if (oidcSession.enabled) {
+            ServerConnection.create(BuildConfig.COMPASS_API_BASE_URL, oidcSubject = oidcSession.subject())
+        } else savedServerConnectionRepository.load()
+
+        override fun save(connection: ServerConnection): ServerConnection {
+            if (oidcSession.enabled) {
+                require(connection.baseUrl.trimEnd('/') == BuildConfig.COMPASS_API_BASE_URL.trimEnd('/'))
+                return load()
+            }
+            require(BuildConfig.DEBUG || connection.usesHttps)
+            return savedServerConnectionRepository.save(connection)
+        }
+    }
 
     val offlineAssets = org.compass.cng.offline.OfflineAssetManager(context.applicationContext,
         offlineRouting, serverConnectionRepository::load, org.compass.cng.offline.OfflineAssetClient(httpClient))
@@ -67,7 +86,7 @@ class AppContainer(context: Context) {
         owner = {
             val connection = serverConnectionRepository.load()
             org.compass.cng.enforcement.EnforcementRepository.ownerKey(
-                connection.baseUrl, connection.username,
+                connection.baseUrl, connection.accountKey,
             )
         },
         fetch = apiClient::getEnforcementPackage,
@@ -99,7 +118,7 @@ class AppContainer(context: Context) {
         fetch = apiClient::checkEnforcementApproach,
         owner = {
             val connection = serverConnectionRepository.load()
-            org.compass.cng.enforcement.EnforcementRepository.ownerKey(connection.baseUrl, connection.username)
+            org.compass.cng.enforcement.EnforcementRepository.ownerKey(connection.baseUrl, connection.accountKey)
         },
         navigation = { navigationSession.state.value },
         scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() +

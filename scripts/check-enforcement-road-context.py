@@ -1,9 +1,8 @@
 """Run inside the API container; queries only the local Compass API and Valhalla."""
 import base64
-import json
 import os
-import urllib.error
-import urllib.request
+
+import httpx
 
 headers = {"Content-Type": "application/json"}
 if os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
@@ -14,15 +13,15 @@ if os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
 
 
 def check(label, points):
-    request = urllib.request.Request(
+    response = httpx.post(
         "http://127.0.0.1:8000/api/v1/enforcement/road-context",
-        data=json.dumps({"points": points}).encode(), headers=headers, method="POST",
+        json={"points": points}, headers=headers, timeout=20,
+        follow_redirects=False, trust_env=False,
     )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            print(label, response.status, response.read().decode())
-    except urllib.error.HTTPError as error:
-        print(label, error.code, error.read().decode())
+    if response.is_redirect:
+        print(label, response.status_code, "Unexpected redirect", flush=True)
+        return
+    print(label, response.status_code, response.text)
 
 
 # Synthetic connectivity probe near an imported camera; not a recorded driving trace.

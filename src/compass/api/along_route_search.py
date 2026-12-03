@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from compass.api.auth import AuthenticatedApiUser, require_api_user
+from compass.api.auth import AuthenticatedApiUser, require_admin_user, require_api_user
 from compass.api.contracts import ErrorResponse, StrictModel, error_response
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import Coordinate, RoutingProvider
@@ -295,7 +295,8 @@ async def resolve_along_route(
     )
 
 
-@router.get("/metrics", response_model=AlongRouteMetricsResponse)
+@router.get("/metrics", response_model=AlongRouteMetricsResponse,
+            dependencies=[Depends(require_admin_user)])
 async def along_route_metrics(
     service: Annotated[AlongRouteSearchService, Depends(get_along_route_search_service)],
 ) -> AlongRouteMetricsResponse:

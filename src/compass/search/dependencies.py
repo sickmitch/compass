@@ -19,6 +19,7 @@ from compass.search.google_places import (
     GooglePlacesNewSearchProvider,
 )
 from compass.search.nominatim import NominatimPlaceSearchProvider
+from compass.security.limits import account_provider_request
 
 
 class DisabledPlaceSearchProvider:
@@ -32,7 +33,7 @@ async def get_place_search_provider(
     if settings.geocoding_provider == "none":
         yield DisabledPlaceSearchProvider()
         return
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(event_hooks={"request": [account_provider_request]}) as client:
         nominatim = NominatimPlaceSearchProvider(
             base_url=settings.nominatim_url,
             timeout_seconds=settings.geocoding_timeout_seconds,
@@ -91,7 +92,7 @@ class DestinationSearchRuntime:
             return
         if providers != ("google_places_new",) or not settings.google_places_enabled:
             raise ValueError("only google_places_new may be active during Google testing")
-        self.client = httpx.AsyncClient()
+        self.client = httpx.AsyncClient(event_hooks={"request": [account_provider_request]})
         google = GooglePlacesNewDestinationProvider(
             base_url=settings.google_places_url,
             api_key=settings.google_places_api_key.get_secret_value(),

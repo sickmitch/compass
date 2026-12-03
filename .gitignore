@@ -1,6 +1,17 @@
 .env
 .env.*
 !.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+.security-tools/
+.security-reports/
 .venv/
 __pycache__/
 *.py[cod]

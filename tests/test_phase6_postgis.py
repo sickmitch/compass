@@ -73,7 +73,9 @@ class _RoutingProvider:
         self.matrix_requests.append(request)
         if request.sources == (self.route_request.origin,):
             return MatrixResult(
-                costs=(tuple(MatrixCost(100_000, 3_600) for _ in request.targets),),
+                # The last outward target is the direct route used as the detour baseline.
+                costs=(tuple(MatrixCost(100_000, 3_600) for _ in request.targets[:-1])
+                       + (MatrixCost(210_000, 7_200),),),
                 provider="valhalla",
                 algorithm="fixture",
             )

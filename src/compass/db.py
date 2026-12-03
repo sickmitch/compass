@@ -8,7 +8,15 @@ from compass.config import get_settings
 
 
 def create_database_engine(database_url: str | None = None) -> Engine:
-    return create_engine(database_url or get_settings().database_url, pool_pre_ping=True)
+    settings = get_settings()
+    options = {}
+    if settings.environment == "production":
+        options = {"connect_args": {
+            "connect_timeout": 5,
+            "options": "-c statement_timeout=15000 -c lock_timeout=3000",
+        }, "pool_size": 8, "max_overflow": 0, "pool_timeout": 3}
+    return create_engine(database_url or settings.database_url, pool_pre_ping=True,
+                         hide_parameters=True, **options)
 
 
 engine = create_database_engine()

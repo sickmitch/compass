@@ -26,6 +26,7 @@ are distinct constraints.
 | Guide | Purpose |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Component boundaries and data flow |
+| [Public deployment](SECURITY_DEPLOYMENT.md) / [Security audit](SECURITY_AUDIT.md) | OIDC, restricted database roles, staging checks and release blockers |
 | [Deployment](docs/deployment.md) | Docker setup, data imports, graph operations and diagnostics |
 | [Scheduled updates](docs/scheduled-updates.md) | Stable map storage; maps then velox/Tutor nightly from 03:00; CNG hourly 07:00–20:00; offline ZIPs Sunday 01:00, Europe/Rome |
 | [API](docs/api.md) / [OpenAPI](docs/openapi.json) | Requests, responses, units and errors |

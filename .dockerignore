@@ -1,5 +1,16 @@
 .git
 .env
+.env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+.security-tools
+.security-reports
 .venv
 __pycache__
 .pytest_cache

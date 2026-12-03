@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import String, bindparam, text
 from sqlalchemy.orm import Session
 
 from compass.candidates.domain import CandidateQueryResult, SpatialCandidate
@@ -28,11 +28,6 @@ class PostgisCandidateRepository:
             )
         ).one()
 
-        exclusion_clause = (
-            "    AND s.mimit_station_id NOT IN :excluded_mimit_station_ids "
-            if excluded_mimit_station_ids
-            else ""
-        )
         candidate_query = text(
             "WITH route AS ("
             "  SELECT ST_GeomFromText(:route_wkt, 4326) AS geometry"
@@ -48,8 +43,8 @@ class PostgisCandidateRepository:
             "  FROM stations AS s CROSS JOIN route "
             "  WHERE s.is_active "
             "    AND s.location IS NOT NULL "
-            + exclusion_clause
-            + "    AND ST_DWithin(s.location, route.geometry::geography, :radius_meters)"
+            "    AND s.mimit_station_id NOT IN :excluded_mimit_station_ids "
+            "    AND ST_DWithin(s.location, route.geometry::geography, :radius_meters)"
             "), counted AS ("
             "  SELECT candidates.*, count(*) OVER () AS corridor_candidate_count "
             "  FROM candidates"
@@ -62,12 +57,12 @@ class PostgisCandidateRepository:
             "route_wkt": route_wkt,
             "radius_meters": radius_meters,
             "candidate_limit": limit,
+            "excluded_mimit_station_ids": excluded_mimit_station_ids,
         }
-        if excluded_mimit_station_ids:
-            candidate_query = candidate_query.bindparams(
-                bindparam("excluded_mimit_station_ids", expanding=True)
-            )
-            parameters["excluded_mimit_station_ids"] = excluded_mimit_station_ids
+        # SQLAlchemy expands an empty sequence to the dialect's empty set expression.
+        candidate_query = candidate_query.bindparams(
+            bindparam("excluded_mimit_station_ids", expanding=True, type_=String())
+        )
         rows = self.session.execute(
             candidate_query,
             parameters,

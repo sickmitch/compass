@@ -7,9 +7,11 @@ class ServerConnection private constructor(
     val username: String,
     val password: String,
     val allowInsecureHttp: Boolean,
+    val oidcSubject: String?,
 ) {
     val usesHttps: Boolean get() = baseUrl.startsWith("https://", ignoreCase = true)
-    val hasCredentials: Boolean get() = username.isNotEmpty() && password.isNotEmpty()
+    val hasCredentials: Boolean get() = oidcSubject != null || (username.isNotEmpty() && password.isNotEmpty())
+    val accountKey: String get() = oidcSubject ?: username
 
     companion object {
         fun create(
@@ -18,6 +20,7 @@ class ServerConnection private constructor(
             password: String = "",
             allowInsecureHttp: Boolean = false,
             requireCredentials: Boolean = false,
+            oidcSubject: String? = null,
         ): ServerConnection {
             val trimmedUrl = baseUrl.trim()
             val parsed = runCatching { URI(trimmedUrl) }.getOrNull()
@@ -59,6 +62,7 @@ class ServerConnection private constructor(
                 username = cleanUsername,
                 password = password,
                 allowInsecureHttp = allowInsecureHttp,
+                oidcSubject = oidcSubject,
             )
         }
     }

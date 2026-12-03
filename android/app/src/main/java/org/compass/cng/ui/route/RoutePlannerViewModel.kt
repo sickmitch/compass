@@ -2515,10 +2515,10 @@ class RoutePlannerViewModel(
                 username = state.serverUsernameInput,
                 password = state.serverPasswordInput,
                 allowInsecureHttp = state.serverAllowInsecureHttp,
-                requireCredentials = true,
+                requireCredentials = !BuildConfig.COMPASS_OIDC_ENABLED,
             )
-            serverConnectionRepository.save(connection)
-            mutableUiState.value = state.withServerConnection(connection).copy(
+            val saved = serverConnectionRepository.save(connection)
+            mutableUiState.value = state.withServerConnection(saved).copy(
                 stage = serverReturnStage,
                 message = null,
             )

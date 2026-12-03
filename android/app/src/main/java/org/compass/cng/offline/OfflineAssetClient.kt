@@ -13,7 +13,7 @@ import org.compass.cng.data.api.decodeCancellable
 import org.compass.cng.domain.server.ServerConnection
 
 internal fun offlineOwner(connection: ServerConnection): String = MessageDigest.getInstance("SHA-256")
-    .digest("${connection.baseUrl}\n${connection.username}".toByteArray()).joinToString("") { "%02x".format(it) }
+    .digest("${connection.baseUrl}\n${connection.accountKey}".toByteArray()).joinToString("") { "%02x".format(it) }
 
 class OfflineAssetClient(client: OkHttpClient) {
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)

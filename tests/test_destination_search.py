@@ -462,6 +462,10 @@ def test_service_reuses_token_coalesces_details_and_strips_map_text() -> None:
         session = str(uuid4())
         request = _request(session=session)
         suggestions = await service.suggest("driver", request)
+        with pytest.raises(StaleDestinationSelectionError):
+            await service.resolve(owner="second-account", session_id=session, revision=1,
+                                  provider="google_places_new", provider_ref="id")
+        assert not provider.resolve_calls
         first, second = await asyncio.gather(
             service.resolve(
                 owner="driver",
