@@ -213,7 +213,7 @@ it only when rollback is intended. It fails clearly when no previous generation 
 
 ## Compose integration and privileges
 
-The scheduler mounts the repository at `/workspace` and the Docker socket. It discovers
+The scheduler mounts the Compose file, private .env and two Valhalla scripts individually and read-only under `/workspace`. It also mounts the Docker socket. It discovers
 the host repository path through its own container mounts so sibling Compose jobs resolve
 bind mounts correctly even when the project moves to a different host directory. Keep the
 standard container hostname (Docker container ID); do not override it. The Compose file

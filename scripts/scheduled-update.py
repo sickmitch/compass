@@ -36,20 +36,15 @@ def run(*args: str, env: dict[str, str] | None = None, capture: bool = True) -> 
 
 
 def compose(*args: str, capture: bool | None = None) -> str:
-    # Explicit operator-selected files; sibling jobs must inherit production hardening.
-    filenames = os.environ.get("COMPASS_COMPOSE_FILES", "compose.yaml").split(",")
-    env_file = os.environ.get("COMPASS_ENV_FILE", ".env")
-    if any(Path(name).name != name or not name for name in [*filenames, env_file]):
-        raise ValueError("Compose configuration names must be repository-local filenames")
-    config_args = tuple(part for name in filenames for part in ("-f", str(ROOT / name)))
     return run(
         "docker",
         "compose",
         "--project-directory",
         os.environ.get("COMPASS_HOST_REPOSITORY", str(ROOT)),
         "--env-file",
-        str(ROOT / env_file),
-        *config_args,
+        str(ROOT / ".env"),
+        "-f",
+        str(ROOT / "compose.yaml"),
         "--profile",
         "routing",
         "--profile",

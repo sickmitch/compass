@@ -16,84 +16,9 @@ is supplied ([Compose implementation](https://github.com/docker/compose/blob/v2.
 This allows concurrent CNG/enforcement jobs; the candidate map container already uses its own
 explicit temporary name. `container_name` applies to containers created with `compose up`.
 
-After syncing in `~/docker/compass`, with the existing `.env` and no active maintenance job:
+## Configuration and cutover
 
-```bash
-git pull --ff-only
-docker compose --profile routing config --quiet
-docker compose --profile routing up -d
-docker compose --profile routing ps -a
-```
-
-Compose recreates services whose names changed, causing a brief interruption. No image build,
-volume deletion or new import is needed. Expect the persistent containers to use the declared
-names and become healthy. If not, return `docker compose --profile routing ps -a` and
-`docker compose logs --tail 80 api valhalla scheduled-updates`. Local validation covers
-Compose configuration and scheduler unit tests; live recreation is an operator check.
-
-## Prerequisites
-
-- Linux host with Docker Engine and the Compose plugin;
-- outbound HTTPS access to `www.mimit.gov.it`, the configured Overpass endpoint, `ghcr.io` and the
-  configured Valhalla PBF host;
-- this repository synchronized onto the test server;
-- no public reverse proxy is required.
-
-For a first installation only, create configuration from the repository root. On an existing
-installation preserve `.env` and compare it with `.env.example`:
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` so:
-
-- `POSTGRES_PASSWORD` is a non-default test-server secret;
-- the password in `DATABASE_URL` represents the same password (URL-encode reserved characters;
-  for example, a literal `%` is `%25` in the URL);
-- `HTTP_USER_AGENT` includes a meaningful application/operator contact;
-- no secret is committed back to Git.
-
-## Local development authentication
-
-Internet deployments use the production Compose overlay and individual OIDC identities. Follow the [public deployment runbook](../SECURITY_DEPLOYMENT.md) before configuring ingress.
-
-The following commands apply to isolated development. The published port defaults to loopback. Basic authentication defaults to enabled and requires credentials in the private development `.env`. An isolated development instance can explicitly set `API_AUTH_ENABLED=false`. Keep that instance unreachable through external Docker networks and reverse proxies. Generate a local password:
-
-```bash
-openssl rand -hex 32
-```
-
-```dotenv
-API_AUTH_ENABLED=true
-API_AUTH_USERNAME=compass-mobile
-API_AUTH_PASSWORD=<generated-value>
-API_BIND_ADDRESS=127.0.0.1
-API_PORT=8000
-```
-
-Rebuild and recreate the API, then verify the boundary locally. Enter the password interactively so
-it is not returned in diagnostics:
-
-```bash
-docker compose build api
-docker compose up -d api
-curl --fail --silent --show-error http://127.0.0.1:8000/health/live
-curl --silent --output /tmp/compass-auth-missing.json \
-  --write-out '%{http_code}\n' http://127.0.0.1:8000/api/v1/auth/check
-read -r -p 'Compass API username: ' COMPASS_CHECK_USER
-read -r -s -p 'Compass API password: ' COMPASS_CHECK_PASSWORD
-printf '\n'
-curl --fail --silent --show-error \
-  --user "$COMPASS_CHECK_USER:$COMPASS_CHECK_PASSWORD" \
-  http://127.0.0.1:8000/api/v1/auth/check
-unset COMPASS_CHECK_USER COMPASS_CHECK_PASSWORD
-```
-
-The unauthenticated request must print `401`; the authenticated response must contain
-`"authenticated":true` and never contains the password. HTTPS termination belongs at the operator's
-ingress. HTTP is supported for constrained/private deployments, but Basic credentials are then sent
-without transport encryption and the Android app requires an explicit warning acknowledgement.
+Use the single Compose deployment and private project-root `.env`. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API listens on port 8000 on the proxy network. Only the ingress publishes HTTPS.
 
 ## Automatic updates
 
@@ -110,7 +35,10 @@ and start the `routing` profile with Compose; no host timers are needed.
 ```bash
 docker compose config --quiet
 docker compose build api
-docker compose up -d db migrate api
+docker compose up -d db
+docker compose --profile jobs run --rm migrate
+# Apply the documented role grants before starting a fresh API.
+docker compose up -d api
 docker compose logs --no-color migrate
 docker compose exec -T api alembic current
 docker compose --profile jobs run --rm etl mimit
@@ -291,9 +219,7 @@ The command reports only whether the key exists, never its value. The expected a
 
 ## Acceptance and diagnostic output
 
-Validate liveness, readiness and an authenticated route before device testing. For the
-route command above set `COMPASS_CHECK_USER` to the configured API username; curl prompts
-for its password. The API image need not contain curl: use Python urllib for internal
+Validate liveness, readiness and an authenticated route before device testing. Use the OIDC curl configuration described in the public deployment guide. The API image need not contain curl: use Python urllib for internal
 connectivity inspection as shown above. Do not send credentials in returned artifacts.
 
 If an invariant fails, return the failing request/response with secrets removed, job

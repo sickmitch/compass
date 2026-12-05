@@ -2,20 +2,11 @@
 
 ## Release gate
 
-Start with an isolated staging host and database copy. Keep the public ingress closed until the identity provider, Android release, database permissions, scheduler, backup restore and proxy checks below have passed. The operator approves each schema, account, credential and production change. Run commands from the repository root on the target host. Preserve the currently deployed image digests, settings and graph identifier in protected operator storage before rollout.
+Run from the synchronized deployment checkout. Before cutover, preserve the current image identifiers, configuration and a verified backup in protected storage. Keep public ingress closed while replacing the previous API. The FP4 login was confirmed with the debug callback; accept the signed release separately.
 
 ## Compose and ingress
 
-Use the two Compose files together. The base file requires Basic credentials by default. Operators may explicitly enable anonymous operation on an isolated development instance. Use a Compose version that accepts `!reset` and `!override`. Render quietly because the expanded YAML contains credentials.
-
-```sh
-umask 077
-test -e .env.production || install -m 600 deploy/security/public.env.example .env.production
-dc() { docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml --profile routing "$@"; }
-dc config -q
-docker info --format '{{json .SecurityOptions}}'
-docker network inspect proxy compass-backend --format '{{.Name}} {{range .Containers}}{{.Name}} {{end}}'
-```
+Use one project, one `compose.yaml` and a private `.env` in the project root. For the existing installation back up both old private files outside the checkout, merge their values manually and set mode 0600. For a fresh install use `install -m 600 .env.example .env` only if .env does not already exist. Remove old shell aliases/functions or exported Compose options pointing to an overlay, another project name or a second env file. Run `docker compose config -q`; expanded configuration contains passwords.
 
 Populate the private file using the deployment secret manager. Configure distinct database DSNs with URL-encoded passwords, an independent high-entropy admission HMAC key shared across replicas, exact API host names (include 127.0.0.1 for the container probe), HTTPS issuer and JWKS on the same trusted origin and the provider settings needed in this deployment. Allow browser origins only if required. Set provider-side quotas and billing alerts on a production-only Google key restricted to Places API (New) and the server egress IPs. Inventory any older TomTom credentials separately.
 
@@ -25,11 +16,35 @@ Bound ingress request bodies to the application cap (default 2 MiB), headers to 
 
 The scheduler has no network and uses its Unix socket for local Compose jobs. It can still control **every container and every file accessible to the daemon account**. Use a dedicated rootless daemon/account for Compass with a filesystem and network trust boundary appropriate to that privilege. Verify `COMPASS_DOCKER_SOCKET` is the socket path on that daemon's host. Recreate the scheduler after changing any individually mounted configuration file or upgrading the socket. The API has no socket mount. [Docker rootless deployment](https://docs.docker.com/engine/security/rootless/)
 
-## Database rollout
+## Cutover of an existing installation
 
-Existing databases keep their accounts and ownership when Compose environment variables change. Inspect current ownership and privileges on a staging copy first. Use operator-controlled accounts for bootstrap/extension installation and backup. Create separate logins `compass_migrate`, `compass_runtime` and `compass_etl` with unique passwords through an interactive administration channel. Each should have NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS and no inherited elevated memberships. Keep PostGIS installed by the DBA. Give the migration role CREATE/USAGE on the dedicated application schema and ownership of the application tables and sequences required for Alembic. Plan an explicit transfer on existing databases. Check effective PUBLIC grants in upgraded clusters, especially CREATE on schema public. Keep the restricted roles out of all database and schema owner roles.
+1. Preserve the existing database name, owner and password, the three role DSNs, admission HMAC key, Google/provider settings, map settings and rootless socket. Keep the existing Compose project name `compass`. Copy the issuer, certs URL, audience and Android client ID from the working OIDC configuration. Set `SECURITY_ALLOWED_HOSTS` to the final API hostname and `127.0.0.1`. Retire shared Basic credentials and API port overrides. Store the superseded env outside the deployment directory.
+2. Build the signed Android release for the final HTTPS origin and issuer. Register the exact release callback in Keycloak. Close the old public API and test ingress routes during cutover. Stop the retired test container explicitly if it exists. Avoid removing unrelated containers.
+3. On the existing production DB, already reported at revision 0006, check revision against repository head. If they differ, review the migration and backup before applying it. Schedule recreation outside active ETL/build jobs. Keep DB and router running.
 
-With the staging operator's approval, after validating a backup restore and confirming the private credentials:
+```sh
+cd ~/docker/compass
+dc() { docker compose --env-file .env -f compose.yaml --profile routing "$@"; }
+dc config -q && dc build api scheduled-updates
+dc --profile jobs run --rm --no-deps migrate alembic heads
+dc --profile jobs run --rm --no-deps migrate alembic current
+# After confirming revisions match and ingress is closed:
+if docker container inspect compass-api-oidc-test >/dev/null 2>&1; then
+  docker stop compass-api-oidc-test && docker rm compass-api-oidc-test
+fi
+dc up -d --no-deps --force-recreate --wait --wait-timeout 180 api scheduled-updates
+dc ps
+```
+
+The targeted cutover assumes healthy running DB and Valhalla containers. If they still run the old base configuration, confirm their current named volumes and backup, then during the maintenance window apply the full long-running stack with `dc up -d --wait --wait-timeout 180`. Check the effective limits, mounts and service health. Keep one-shot jobs in their profiles.
+
+Connect the ingress connector to the existing proxy network. Route the exact final host to `http://compass-api:8000` on that network. Remove the old host-port 8100 target. Check liveness and unauthenticated rejection before enabling general access. Complete the authenticated checks below from the ingress path. Roll back with ingress closed if they fail.
+
+## Database provisioning
+
+Existing databases keep their accounts and ownership when Compose environment variables change. Inspect current ownership and privileges before making changes. Use operator-controlled accounts for bootstrap/extension installation and backup. Create separate logins `compass_migrate`, `compass_runtime` and `compass_etl` with unique passwords through an interactive administration channel. Each should have NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION and NOBYPASSRLS and no inherited elevated memberships. Keep PostGIS installed by the DBA. Give the migration role CREATE/USAGE on the dedicated application schema and ownership of the application tables and sequences required for Alembic. Plan an explicit transfer on existing databases. Check effective PUBLIC grants in upgraded clusters, especially CREATE on schema public. Keep the restricted roles out of all database and schema owner roles.
+
+With the database operator's approval, after validating a backup restore and confirming the private credentials:
 
 ```sh
 dc build api scheduled-updates
@@ -46,40 +61,27 @@ SELECT has_schema_privilege('compass_runtime', 'public', 'CREATE') AS can_create
 SQL
 ```
 
-Expect two restricted logins with all listed flags false. Expect the four privileges in order to be false, false, false, true. The grants file adds permissions; audit existing grants and group memberships independently. Rerun grants after an approved migration adds necessary tables. The API and ETL do not automatically run migrations under this overlay.
+Expect two restricted logins with all listed flags false. Expect the four privileges in order to be false, false, false, true. The grants file adds permissions; audit existing grants and group memberships independently. Rerun grants after an approved migration adds necessary tables. The API and ETL do not automatically run migrations at startup.
 
 ## Identity provider and Android
 
-In the staging realm configure a public Android client, authorization code flow, required PKCE S256, exact redirect and post-logout URI `org.compass.cng.oauth:/callback`. Disable password grants, implicit grant and service accounts for the Android client. Configure an audience mapper for `compass-api`, RS256 signing, issuer matching the published HTTPS realm URL, authorized party equal to the Android client ID, client scope `compass:access` and client role `compass-user` under `resource_access.compass-api.roles`. Give authorized operators the additional `compass-admin` role. Set access-token lifetime to at most five minutes by default. Enable refresh-token rotation and a bounded session lifetime. Test revocation by terminating the individual IdP session, checking refresh refusal and checking expiry of previously issued access tokens. JWT validation permits existing sessions to use already issued access tokens until expiry plus clock skew. Keep host time synchronized. Rehearse rotation of realm signing keys with an overlap covering access-token lifetime and verifier cache.
+In the deployment realm configure a public Android client, authorization code flow, required PKCE S256, exact redirect and post-logout URI `org.compass.cng.oauth:/callback`. Disable password grants, implicit grant and service accounts for the Android client. Configure an audience mapper for `compass-api`, RS256 signing, issuer matching the published HTTPS realm URL, authorized party equal to the Android client ID, client scope `compass:access` and client role `compass-user` under `resource_access.compass-api.roles`. Give authorized operators the additional `compass-admin` role. Set access-token lifetime to at most five minutes by default. Enable refresh-token rotation and a bounded session lifetime. Test revocation by terminating the individual IdP session, checking refresh refusal and checking expiry of previously issued access tokens. JWT validation permits existing sessions to use already issued access tokens until expiry plus clock skew. Keep host time synchronized. Rehearse rotation of realm signing keys with an overlap covering access-token lifetime and verifier cache.
 
-For a debug APK the application ID is `org.compass.cng.debug`. Register the exact redirect URI `org.compass.cng.debug.oauth:/callback` on the test client selected at build time. Register the same URI for post-logout redirects when testing logout. Keep debug redirects scoped to the test client. On the phone, open Compass and tap **Accedi con il browser**. Opening the protected API directly in the browser returns 401 before login. If discovery fails, open the configured issuer followed by `/.well-known/openid-configuration` on the phone and verify that it returns JSON with the exact configured issuer.
+Build a release APK with Gradle properties COMPASS_API_BASE_URL, COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID matching the final deployment. Sign it using the established production identity. The release package ID differs from the debug APK tested on the FP4 and requires its own login. After acceptance remove the debug redirect from the production client. Verify login, refresh, logout, routing, destination search and an offline download through the final origin.
 
-Build the client against the public **staging** HTTPS API and matching issuer, using the project Gradle properties COMPASS_API_BASE_URL, COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID. Distribute the release through a trusted channel with the expected Android signing certificate. Test interactive login, refresh after expiry, logout/relogin, revoked refresh, Basic rejection, token absence on external requests, authorized routing, search, offline downloads and navigation recovery on a device. Distribute the compatible client before switching public ingress. Keep any required legacy Basic instance privately isolated during migration.
+## Acceptance and diagnostics
 
-## Temporary OIDC check through Pangolin
-
-From the repository root with the production `dc` function defined above, run
-`dc --profile oidc-test up -d --no-deps api-test`. Set the Pangolin target to
-`http://<docker-host-private-IP>:8100` and include the resource hostname in
-`SECURITY_ALLOWED_HOSTS`. The test service binds all IPv4 interfaces by default.
-Set `COMPASS_TEST_BIND_ADDRESS` in `.env.production` to select one host interface.
-Check the mapping with `dc --profile oidc-test port api-test 8000`. After testing,
-remove the test service with `dc --profile oidc-test rm -sf api-test`.
-
-## Staging acceptance and diagnostics
-
-Start API, router and scheduler only after the isolated database is prepared and a valid graph has been provisioned. Use a low-privilege test identity for navigation and a separate admin account. Keep the test tokens in mode-600 curl config files supplied by the operator, with an Authorization header only. Define COMPASS_TEST_ORIGIN as the approved HTTPS staging origin without a trailing slash.
+Start API, router and scheduler only after the database is prepared and a valid graph has been provisioned. Use a low-privilege test identity for navigation and a separate admin account. Keep the test tokens in mode-600 curl config files supplied by the operator, with an Authorization header only. Define COMPASS_API_ORIGIN as the final HTTPS API origin without a trailing slash.
 
 ```sh
-dc up -d --wait --wait-timeout 180 valhalla api scheduled-updates
 dc ps
 dc exec -T scheduled-updates python3 /opt/compass/scheduled-update.py map-status
-curl -sS -o /dev/null -w '%{http_code}\n' "$COMPASS_TEST_ORIGIN/health/live"
-curl -sS -o /dev/null -w '%{http_code}\n' "$COMPASS_TEST_ORIGIN/api/v1/auth/check"
-curl -sS -o /dev/null -w '%{http_code}\n' "$COMPASS_TEST_ORIGIN/openapi.json"
-curl -sS --config "$COMPASS_USER_CURL_CONFIG" -o /dev/null -w '%{http_code}\n' "$COMPASS_TEST_ORIGIN/api/v1/auth/check"
-curl -sS --config "$COMPASS_USER_CURL_CONFIG" -o /dev/null -w '%{http_code}\n' "$COMPASS_TEST_ORIGIN/health/ready"
-curl -sS --config "$COMPASS_ADMIN_CURL_CONFIG" -o /dev/null -w '%{http_code}\n' "$COMPASS_TEST_ORIGIN/health/ready"
+curl -sS -o /dev/null -w '%{http_code}\n' "$COMPASS_API_ORIGIN/health/live"
+curl -sS -o /dev/null -w '%{http_code}\n' "$COMPASS_API_ORIGIN/api/v1/auth/check"
+curl -sS -o /dev/null -w '%{http_code}\n' "$COMPASS_API_ORIGIN/openapi.json"
+curl -sS --config "$COMPASS_USER_CURL_CONFIG" -o /dev/null -w '%{http_code}\n' "$COMPASS_API_ORIGIN/api/v1/auth/check"
+curl -sS --config "$COMPASS_USER_CURL_CONFIG" -o /dev/null -w '%{http_code}\n' "$COMPASS_API_ORIGIN/health/ready"
+curl -sS --config "$COMPASS_ADMIN_CURL_CONFIG" -o /dev/null -w '%{http_code}\n' "$COMPASS_API_ORIGIN/health/ready"
 ```
 
 Expect a confirmed map generation and HTTP 200, 401, 404, 200, 403, 200 respectively when dependencies are healthy. Verify TLS certificate and exact host at the actual ingress. Confirm external clients cannot connect directly to 8000, 8002, 5432 or the Docker API, and no additional router exposes diagnostics. Check actual attachment, port binding and container restrictions with:
@@ -91,7 +93,7 @@ docker inspect compass-api compass-db compass-valhalla compass-scheduled-updates
 dc logs --since 10m --tail 40 api valhalla scheduled-updates
 ```
 
-Review diagnostics locally. Return status codes, health, runtime version and sanitized error categories only. In staging confirm an authorized Android client can calculate a route, find a destination and CNG candidate, retrieve an offline package and resume navigation. Verify two identities while budgets are shared across API processes; size budgets with representative navigation and offline downloads. Monitor 401/403/429/503 counts and aggregate provider usage. Exercise a full scheduled staging job and rollback of a candidate graph before switching ingress.
+Review diagnostics locally. Return status codes, health, runtime version and sanitized error categories only. Confirm an authorized Android client can calculate a route, find a destination and CNG candidate, retrieve an offline package and resume navigation. Verify two identities while budgets are shared across API processes; size budgets with representative navigation and offline downloads. Monitor 401/403/429/503 counts and aggregate provider usage. Verify the next scheduled job and retain the previous graph for rollback.
 
 ## Secret incident and rollback
 
@@ -103,7 +105,7 @@ For rollback, close public ingress first. Stop the affected API/scheduler, prese
 
 ## Repository-local deployment checks
 
-On 29 November 2026 Docker Compose 5.8.0 rendered all profiles of both the development file and the merged production overlay with template values. The Compose, scheduler and private-configuration tests passed (66 tests). The resolved production services had zero host-published ports. The configuration check used the CLI without starting containers.
+Validate all profiles with `docker compose --env-file .env.example --profile "*" config -q`. Run the repository Compose boundary tests to check the resolved authentication, service networks, mounts and published ports without starting services.
 
 In an isolated local PostGIS database, the restricted migration login applied revisions 0001 through 0006 after a DBA installed PostGIS. The grants script completed. The four privileges listed above returned false, false, false, true. The ETL login imported MIMIT and OSM fixtures and normalized them; the runtime login read the two expected CNG corridor candidates and wrote admission metadata. This exercised newly provisioned roles. Existing operator databases can have different inherited privileges.
 

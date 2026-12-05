@@ -6,8 +6,8 @@ services:
     image: postgis/postgis:16-3.5
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-compass}
-      POSTGRES_USER: ${POSTGRES_USER:-compass}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-compass-local-only}
+      POSTGRES_USER: ${POSTGRES_OWNER:?Set the existing database owner}
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?Set the database owner password}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -19,19 +19,28 @@ services:
     restart: unless-stopped
     networks:
       - compass-backend
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 2.0
 
   migrate:
+    profiles: ["jobs"]
     container_name: compass-migrate
     image: ${COMPASS_IMAGE:-compass-app:0.1.0}
     command: ["alembic", "upgrade", "head"]
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://compass:compass-local-only@db:5432/compass}
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set a migration-owner DSN}
     depends_on:
       db:
         condition: service_healthy
     restart: "no"
     networks:
       - compass-backend
+    read_only: true
+    tmpfs: ["/tmp:size=32m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   api:
     container_name: compass-api
@@ -39,12 +48,28 @@ services:
     build:
       context: .
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://compass:compass-local-only@db:5432/compass}
+      ENVIRONMENT: production
+      AUTH_MODE: oidc
+      API_AUTH_ENABLED: "true"
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set a least-privilege runtime DSN}
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set the verified HTTPS realm issuer}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:?Set the trusted HTTPS realm certs endpoint}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-compass-api}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-compass-android}
+      SECURITY_LIMITS_ENABLED: "true"
+      SECURITY_IDENTITY_KEY: ${SECURITY_IDENTITY_KEY:?Set a random shared admission HMAC key}
+      SECURITY_ALLOWED_HOSTS: ${SECURITY_ALLOWED_HOSTS:?Set exact API host names}
+      SECURITY_TRUSTED_PROXIES: ${SECURITY_TRUSTED_PROXIES:-}
+      SECURITY_CORS_ORIGINS: ${SECURITY_CORS_ORIGINS:-}
+      SECURITY_GOOGLE_DAILY_BUDGET: ${SECURITY_GOOGLE_DAILY_BUDGET:-10000}
+      SECURITY_RATE_PER_MINUTE: ${SECURITY_RATE_PER_MINUTE:-180}
+      SECURITY_IP_PER_MINUTE: ${SECURITY_IP_PER_MINUTE:-300}
+      SECURITY_GLOBAL_PER_MINUTE: ${SECURITY_GLOBAL_PER_MINUTE:-3000}
+      SECURITY_ROUTING_PER_MINUTE: ${SECURITY_ROUTING_PER_MINUTE:-60}
+      SECURITY_SEARCH_PER_MINUTE: ${SECURITY_SEARCH_PER_MINUTE:-30}
+      SECURITY_CONCURRENCY: ${SECURITY_CONCURRENCY:-8}
+      SECURITY_USER_CONCURRENCY: ${SECURITY_USER_CONCURRENCY:-2}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      ENVIRONMENT: ${ENVIRONMENT:-development}
-      API_AUTH_ENABLED: ${API_AUTH_ENABLED:-true}
-      API_AUTH_USERNAME: ${API_AUTH_USERNAME:-}
-      API_AUTH_PASSWORD: ${API_AUTH_PASSWORD:-}
       HTTP_USER_AGENT: ${HTTP_USER_AGENT:-compass-cng/0.1.0}
       VALHALLA_URL: ${VALHALLA_URL:-http://valhalla:8002}
       VALHALLA_CONNECT_TIMEOUT_SECONDS: ${VALHALLA_CONNECT_TIMEOUT_SECONDS:-5}
@@ -52,7 +77,6 @@ services:
       VALHALLA_ROUTE_LANGUAGE: ${VALHALLA_ROUTE_LANGUAGE:-it-IT}
       VALHALLA_MATRIX_BATCH_SIZE: ${VALHALLA_MATRIX_BATCH_SIZE:-40}
       VALHALLA_SPEED_LIMITS_ENABLED: ${VALHALLA_SPEED_LIMITS_ENABLED:-true}
-      # Legacy destination adapters remain packaged but are disabled in the Google test path.
       GEOCODING_PROVIDER: ${GEOCODING_PROVIDER:-none}
       DESTINATION_SEARCH_PROVIDERS: ${DESTINATION_SEARCH_PROVIDERS:-google_places_new}
       GOOGLE_PLACES_ENABLED: ${GOOGLE_PLACES_ENABLED:-true}
@@ -106,8 +130,6 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
     healthcheck:
       test:
         [
@@ -127,12 +149,19 @@ services:
         read_only: true
         bind:
           create_host_path: true
-    ports:
-      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     restart: unless-stopped
     networks:
       - compass-backend
       - proxy
+    command: ["uvicorn", "compass.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--no-access-log", "--no-server-header", "--limit-concurrency", "128", "--timeout-keep-alive", "5"]
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
 
   valhalla-tiles:
     container_name: compass-valhalla-tiles
@@ -198,6 +227,14 @@ services:
     restart: unless-stopped
     networks:
       - compass-backend
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 3g
+    cpus: 2.0
 
   offline-assets:
     container_name: compass-offline-assets
@@ -238,17 +275,26 @@ services:
       context: .
       dockerfile: deploy/scheduler/Dockerfile
     environment:
+      HOME: /tmp
+      DOCKER_CONFIG: /tmp/docker
       DOCKER_HOST: unix:///var/run/docker.sock
       COMPASS_DOCKER_SOCKET: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}
       COMPASS_MAP_PROBE_LOCATIONS: ${COMPASS_MAP_PROBE_LOCATIONS:-[{"lat":45.4642,"lon":9.1900},{"lat":45.4857,"lon":9.2045}]}
     volumes:
-      # Compose sibling jobs need the daemon and this deployment's configuration.
       - type: bind
         source: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}
         target: /var/run/docker.sock
         bind:
           create_host_path: false
-      - .:/workspace
+      - ./compose.yaml:/workspace/compose.yaml:ro
+      - type: bind
+        source: ./.env
+        target: /workspace/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./tools/valhalla-datasets.py:/workspace/tools/valhalla-datasets.py:ro
+      - ./tools/configure-valhalla-runtime.py:/workspace/tools/configure-valhalla-runtime.py:ro
       - scheduled_update_state:/state
     depends_on:
       db:
@@ -262,8 +308,15 @@ services:
       retries: 3
       start_period: 30s
     restart: unless-stopped
-    networks:
-      - compass-backend
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+
   etl:
     container_name: compass-etl
     profiles: ["jobs"]
@@ -271,7 +324,7 @@ services:
     entrypoint: ["compass-etl"]
     environment:
       VALHALLA_URL: ${VALHALLA_URL:-http://valhalla:8002}
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://compass:compass-local-only@db:5432/compass}
+      DATABASE_URL: ${ETL_DATABASE_URL:?Set a dedicated ETL DSN}
       HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-180}
       HTTP_USER_AGENT: ${HTTP_USER_AGENT:-compass-cng/0.1.0}
       MIMIT_STATIONS_URL: ${MIMIT_STATIONS_URL:-https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv}
@@ -288,11 +341,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
     restart: "no"
     networks:
       - compass-backend
+    read_only: true
+    tmpfs: ["/tmp:size=256m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 1g
+    cpus: 2.0
 
 volumes:
   offline_build_data:

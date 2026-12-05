@@ -16,13 +16,12 @@ it is not silent. Interrupted downloads can be retried after reopening the app.
 ## Publishing
 
 1. Increase Android versionName/versionCode for a new release.
-2. Build with the existing signing identity. Preserve the debug keystore when moving
-   build machines if distributing the debug application ID; a different certificate
-   cannot update an installed application in place.
-3. Successful assembly copies a suffix-free versioned APK into `dist` and updates
-   `dist/last.txt`. Do not advertise a version that has not been built successfully.
+2. Assemble the release with the final API and OIDC properties. Sign using the established release identity and verify with Android Build Tools `apksigner verify --print-certs`. An unsigned APK requires signing before distribution.
+3. For an externally signed build, copy the verified release APK to the versioned filename in `dist` and update `last.txt` only after verification. For a Gradle-signed release, invoke `:app:publishReleaseCompassApk` explicitly. Debug assembly never publishes an update.
 4. Publish the APK and pointer together to the main branch; if publication is separate,
    make the APK available before updating the pointer.
+
+The first production OIDC release is 0.28.65. The old 0.28.64 artifact used the debug application ID and its update pointer was retired. Publish the release pointer when the production-signed APK is available. Android installs this release alongside the debug app with separate private data.
 
 ## Device acceptance
 

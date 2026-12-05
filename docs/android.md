@@ -58,36 +58,11 @@ cd android
 ./gradlew --no-daemon lintDebug assembleDebug
 ```
 
-Assembly publishes `dist/compass-<version>.apk` and replaces `dist/last.txt` after a
-successful copy. The internal debug build output name is not the distributed name.
-Installation scripts have been retired: existing installations use the
-[automatic update workflow](client-updates.md). First installation still requires the
-operator to open the published APK on the device and approve Android's installer.
+Publish the signed release using the [Android distribution procedure](client-updates.md).
 
 ## Backend and map configuration
 
-The debug build defaults to the emulator host alias:
-
-```text
-COMPASS_API_BASE_URL=http://10.0.2.2:8000/
-```
-
-This value is only the first-launch default. If no authenticated profile exists, Compass opens the
-server form automatically. Enter the externally reachable endpoint and the backend's
-`API_AUTH_USERNAME`/`API_AUTH_PASSWORD`, then choose `Salva e connetti`. The same form opens after a
-connection or authentication error. The endpoint may include a reverse-proxy path and its trailing
-slash is added automatically. Credentials embedded in the URL, query strings and fragments are
-rejected.
-
-Override it at build time; the trailing slash is mandatory:
-
-```bash
-cd android
-./gradlew --no-daemon \
--PCOMPASS_API_BASE_URL=https://compass.example.test/ \
-assembleDebug
-cd ..
-```
+Set COMPASS_API_BASE_URL (final HTTPS API with trailing slash), COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID when building the production release. The compiled client opens the system browser to sign in to Keycloak. See [production deployment](../SECURITY_DEPLOYMENT.md) for callback registration and device acceptance.
 
 The app defaults to the bundled `asset://compass-day.json` and `asset://compass-night.json` styles.
 They reference keyless OpenFreeMap/OpenMapTiles data and fonts. A deployment can replace either

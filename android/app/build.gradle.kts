@@ -74,15 +74,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-androidComponents.onVariants { variant ->
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
     val capitalized = variant.name.replaceFirstChar { it.uppercase() }
-    val publishApk = tasks.register<PublishCompassApk>("publish${capitalized}CompassApk") {
+    tasks.register<PublishCompassApk>("publish${capitalized}CompassApk") {
         apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
         distributionDirectory.set(rootProject.layout.projectDirectory.dir("../dist"))
         outputs.upToDateWhen { false }
-    }
-    tasks.matching { it.name == "assemble$capitalized" }.configureEach {
-        finalizedBy(publishApk)
     }
 }
 
@@ -154,8 +151,8 @@ android {
         applicationId = "org.compass.cng"
         minSdk = 26
         targetSdk = 37
-        versionCode = 110
-        versionName = "0.28.64"
+        versionCode = 111
+        versionName = "0.28.65"
 
         manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.oauth"
         buildConfigField("String", "COMPASS_OIDC_ISSUER", compassOidcIssuer.asBuildConfigString())

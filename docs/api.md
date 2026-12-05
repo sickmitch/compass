@@ -35,19 +35,7 @@ count, stale-response discards and successful resolutions without query, Place I
 
 ## Authentication
 
-When `API_AUTH_ENABLED=true`, every `/api/v1` resource requires HTTP Basic authentication. Send the
-configured username and password on every request; use HTTPS so those credentials and route data are
-encrypted in transit. Missing or incorrect credentials return HTTP `401` with code
-`invalid_credentials` and a `WWW-Authenticate: Basic` challenge.
-
-```http
-GET /api/v1/auth/check
-Authorization: Basic <credentials>
-```
-
-The check response confirms whether authentication is enabled without echoing either credential.
-`/health/live` and `/health/ready` remain unauthenticated so Docker and a reverse proxy can monitor
-the service. Their payloads contain operational status only.
+Send a Keycloak access token as `Authorization: Bearer <access-token>` over HTTPS. The backend validates issuer, signature, audience, client, scope and roles. Use `GET /api/v1/auth/check` to verify an authorized session. Missing or invalid credentials produce 401. Insufficient privileges produce 403. Liveness is public; readiness requires an administrator.
 
 ## Place search
 

@@ -128,7 +128,7 @@ jobs:
       - name: Scan the configured PostGIS and Valhalla images
         if: always()
         run: |
-          docker compose --env-file deploy/security/public.env.example -f compose.yaml -f compose.production.yaml \
+          docker compose --env-file .env.example -f compose.yaml \
             --profile '*' config --format json | jq -r '[.services.db.image, .services.valhalla.image, .services["offline-assets"].image] | unique[]' > "$RUNNER_TEMP/compass-images"
           status=0
           while IFS= read -r image; do
