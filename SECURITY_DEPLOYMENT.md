@@ -54,6 +54,16 @@ In the staging realm configure a public Android client, authorization code flow,
 
 Build the client against the public **staging** HTTPS API and matching issuer, using the project Gradle properties COMPASS_API_BASE_URL, COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID. Distribute the release through a trusted channel with the expected Android signing certificate. Test interactive login, refresh after expiry, logout/relogin, revoked refresh, Basic rejection, token absence on external requests, authorized routing, search, offline downloads and navigation recovery on a device. Distribute the compatible client before switching public ingress. Keep any required legacy Basic instance privately isolated during migration.
 
+## Temporary OIDC check through Pangolin
+
+From the repository root with the production `dc` function defined above, run
+`dc --profile oidc-test up -d --no-deps api-test`. Set the Pangolin target to
+`http://<docker-host-private-IP>:8100` and include the resource hostname in
+`SECURITY_ALLOWED_HOSTS`. The test service binds all IPv4 interfaces by default.
+Set `COMPASS_TEST_BIND_ADDRESS` in `.env.production` to select one host interface.
+Check the mapping with `dc --profile oidc-test port api-test 8000`. After testing,
+remove the test service with `dc --profile oidc-test rm -sf api-test`.
+
 ## Staging acceptance and diagnostics
 
 Start API, router and scheduler only after the isolated database is prepared and a valid graph has been provisioned. Use a low-privilege test identity for navigation and a separate admin account. Keep the test tokens in mode-600 curl config files supplied by the operator, with an Authorization header only. Define COMPASS_TEST_ORIGIN as the approved HTTPS staging origin without a trailing slash.

@@ -1,7 +1,7 @@
 # Mandatory companion for Internet deployment; base Compose is development-only.
 # docker compose --env-file .env.production -f compose.yaml -f compose.production.yaml ...
 services:
-  api:
+  api: &production-api
     environment:
       ENVIRONMENT: production
       AUTH_MODE: oidc
@@ -40,6 +40,18 @@ services:
     pids_limit: 128
     mem_limit: 1g
     cpus: 2.0
+  api-test:
+    <<: *production-api
+    extends:
+      file: compose.yaml
+      service: api
+    container_name: compass-api-oidc-test
+    profiles: [oidc-test]
+    labels:
+      traefik.enable: "false"
+    ports: !override
+      - "${COMPASS_TEST_BIND_ADDRESS:-0.0.0.0}:8100:8000"
+
   db:
     environment:
       POSTGRES_USER: ${POSTGRES_OWNER:?Set the database owner account}

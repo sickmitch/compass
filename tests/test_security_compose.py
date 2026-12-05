@@ -16,7 +16,13 @@ def test_production_service_boundaries():
         "config", "--format", "json",
     ]
     services = json.loads(subprocess.check_output(args, cwd=root))["services"]
-    assert all(not service.get("ports") for service in services.values())
+    probe = services["api-test"]
+    assert probe["profiles"] == ["oidc-test"]
+    assert probe["labels"]["traefik.enable"] == "false"
+    assert [(p["target"], p["published"]) for p in probe["ports"]] == [(8000, "8100")]
+    for field in ("environment", "healthcheck", "command", "user", "networks", "read_only"):
+        assert probe[field] == services["api"][field]
+    assert all(not service.get("ports") for name, service in services.items() if name != "api-test")
     api = services["api"]
     assert api["environment"]["ENVIRONMENT"] == "production"
     assert api["environment"]["AUTH_MODE"] == "oidc"
