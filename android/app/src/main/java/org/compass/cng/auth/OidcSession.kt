@@ -14,6 +14,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.openid.appauth.AuthorizationException
 import net.openid.appauth.AuthState
 import net.openid.appauth.AuthorizationRequest
 import net.openid.appauth.AuthorizationResponse
@@ -35,6 +36,26 @@ internal data class RequestAccount(val subject: String)
 internal fun withinApi(base: HttpUrl, target: HttpUrl): Boolean =
     base.isHttps && target.isHttps && target.host == base.host && target.port == base.port &&
         target.encodedPath.startsWith(base.encodedPath.trimEnd('/') + "/")
+
+internal open class LoginFailure(message: String) : IOException(message)
+
+internal fun loginMessage(stage: String, oauthError: String?, cause: Throwable?): String {
+    val detail = when {
+        generateSequence(cause) { it.cause }.any { it is javax.net.ssl.SSLException } ->
+            "Verifica il certificato HTTPS di Keycloak."
+        generateSequence(cause) { it.cause }.any { it is java.net.UnknownHostException } ->
+            "Il telefono non riesce a risolvere il nome del server Keycloak."
+        generateSequence(cause) { it.cause }.any { it is java.net.SocketTimeoutException } ->
+            "Keycloak non ha risposto in tempo."
+        oauthError == "invalid_scope" -> "Verifica che il client possa richiedere lo scope compass:access."
+        oauthError in setOf("invalid_client", "unauthorized_client") ->
+            "Verifica l’ID del client pubblico e l’abilitazione del flusso di autorizzazione."
+        oauthError == "invalid_grant" -> "La sessione di accesso è scaduta o è stata rifiutata. Riprova."
+        oauthError == "access_denied" -> "Keycloak ha negato l’accesso."
+        else -> null
+    }
+    return listOfNotNull(stage, detail).joinToString(" ")
+}
 
 class OidcSession(context: Context) {
     val enabled = BuildConfig.COMPASS_OIDC_ENABLED
@@ -80,16 +101,19 @@ class OidcSession(context: Context) {
 
     suspend fun loginIntent(): Intent {
         val config = suspendCancellableCoroutine<AuthorizationServiceConfiguration> { continuation ->
-            AuthorizationServiceConfiguration.fetchFromIssuer(Uri.parse(issuer)) { result, _ ->
+            AuthorizationServiceConfiguration.fetchFromIssuer(Uri.parse(issuer)) { result, failure ->
                 if (result != null) continuation.resume(result)
-                else continuation.resumeWithException(IOException("Accesso indisponibile."))
+                else continuation.resumeWithException(LoginFailure(loginMessage("Impossibile leggere la configurazione del realm Keycloak.", failure?.error, failure)))
             }
         }
-        check(trusted(config))
+        if (!trusted(config)) throw LoginFailure("Issuer o indirizzi HTTPS pubblicati da Keycloak diversi da quelli configurati.")
         val request = AuthorizationRequest.Builder(config, clientId, ResponseTypeValues.CODE, redirect)
-            .setScopes("openid", "compass:access").setPrompt("select_account").build()
+            .setScopes("openid", "compass:access").build()
         check(request.codeVerifierChallengeMethod == "S256")
-        check(preferences.edit().putString("pending", request.state).commit())
+        withContext(Dispatchers.IO) {
+            if (!preferences.edit().putString("pending", request.state).commit())
+                throw LoginFailure("Impossibile salvare la richiesta di accesso sul telefono.")
+        }
         return service.getAuthorizationRequestIntent(request)
     }
 
@@ -97,17 +121,27 @@ class OidcSession(context: Context) {
         suspendCancellableCoroutine { continuation ->
             service.performTokenRequest(request) { response, error ->
                 if (response != null) continuation.resume(response)
-                else continuation.resumeWithException(TokenFailure(error?.error == "invalid_grant"))
+                else continuation.resumeWithException(TokenFailure(error))
             }
         }
 
-    private class TokenFailure(val invalidGrant: Boolean) : IOException("Accesso indisponibile.")
+    private class TokenFailure(error: AuthorizationException?) : LoginFailure(
+        loginMessage("Scambio del codice con Keycloak non riuscito.", error?.error, error)
+    ) {
+        val invalidGrant = error?.error == "invalid_grant"
+    }
 
     suspend fun finishLogin(intent: Intent) = withContext(Dispatchers.IO) {
         lock.withLock {
-            val response = AuthorizationResponse.fromIntent(intent) ?: error("Accesso annullato.")
+            AuthorizationException.fromIntent(intent)?.let { failure ->
+                if (failure == AuthorizationException.GeneralErrors.USER_CANCELED_AUTH_FLOW)
+                    throw LoginFailure("Accesso annullato.")
+                throw LoginFailure(loginMessage("Autorizzazione nel browser non riuscita.", failure.error, failure))
+            }
+            val response = AuthorizationResponse.fromIntent(intent) ?: throw LoginFailure("Risposta di accesso assente.")
             val pending = preferences.getString("pending", null)
-            require(pending != null && pending == response.state && response.request.state == pending)
+            if (pending == null || pending != response.state || response.request.state != pending)
+                throw LoginFailure("La risposta del browser non corrisponde alla richiesta. Ripeti l’accesso.")
             check(preferences.edit().remove("pending").commit())
             require(response.request.clientId == clientId && response.request.redirectUri == redirect &&
                 trusted(response.request.configuration) && response.request.codeVerifierChallengeMethod == "S256")

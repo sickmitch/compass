@@ -9,6 +9,13 @@ import org.junit.Test
 class OidcBoundaryTest {
     private val base = "https://api.example.test/compass/".toHttpUrl()
 
+    @Test fun loginErrorsIdentifyTheStepWithoutDisplayingProviderOrNetworkDetails() {
+        assertTrue(loginMessage("Realm.", null, java.io.IOException(java.net.UnknownHostException("private")))
+            .let { it.startsWith("Realm.") && it.contains("risolvere") && !it.contains("private") })
+        assertTrue(loginMessage("Accesso.", "invalid_scope", null).contains("compass:access"))
+        assertEquals("Accesso.", loginMessage("Accesso.", "private", IllegalArgumentException("private")))
+    }
+
     @Test fun bearerCanOnlyTravelWithinTheConfiguredHttpsOriginAndPath() {
         assertTrue(withinApi(base, base.resolve("api/v1/routes")!!))
         for (url in listOf("https://external.example.test/compass/", "http://api.example.test/compass/",

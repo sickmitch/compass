@@ -37,8 +37,12 @@ fun OidcConnectionContent(onContinue: () -> Unit) {
                 block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (failure: LoginFailure) {
+                message = failure.message.orEmpty()
+            } catch (_: android.content.ActivityNotFoundException) {
+                message = "Nessun browser compatibile disponibile. Abilita un browser e riprova."
             } catch (_: Exception) {
-                message = "Operazione non riuscita. Controlla la connessione e riprova."
+                message = "Impossibile completare la sessione Compass sul telefono."
             } finally {
                 busy = false
             }
@@ -46,9 +50,10 @@ fun OidcConnectionContent(onContinue: () -> Unit) {
     }
     val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val intent = result.data
-        if (result.resultCode == Activity.RESULT_OK && intent != null) {
+        if (intent != null && (result.resultCode == Activity.RESULT_OK ||
+                net.openid.appauth.AuthorizationException.fromIntent(intent) != null)) {
             action { session.finishLogin(intent); onContinue() }
-        }
+        } else message = "Accesso interrotto nel browser."
     }
     val logout = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
