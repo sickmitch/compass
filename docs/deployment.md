@@ -18,7 +18,7 @@ explicit temporary name. `container_name` applies to containers created with `co
 
 ## Configuration and cutover
 
-Use the single Compose deployment and private project-root `.env`. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API listens on port 8000 on the proxy network. Only the ingress publishes HTTPS.
+Use the single Compose deployment and private project-root `.env`. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API also publishes TCP 8000 on the Docker host. It binds to 127.0.0.1 by default. Set API_BIND_ADDRESS in .env to the host’s private address for a connector reaching it over the LAN. Only the ingress publishes HTTPS.
 
 ## Automatic updates
 

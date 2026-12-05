@@ -1,5 +1,6 @@
 """Render the deployment with synthetic settings, without contacting a daemon."""
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -8,16 +9,25 @@ import pytest
 
 
 @pytest.mark.skipif(not shutil.which("docker"), reason="requires Docker Compose CLI")
-def test_production_service_boundaries():
+@pytest.mark.parametrize("bind_address", [None, "192.0.2.10"])
+def test_production_service_boundaries(bind_address):
     root = Path(__file__).resolve().parents[1]
     args = [
         "docker", "compose", "--env-file", ".env.example",
         "-f", "compose.yaml", "--profile", "*",
         "config", "--format", "json",
     ]
-    services = json.loads(subprocess.check_output(args, cwd=root))["services"]
+    env = os.environ.copy()
+    env.pop("API_BIND_ADDRESS", None)
+    if bind_address:
+        env["API_BIND_ADDRESS"] = bind_address
+    services = json.loads(subprocess.check_output(args, cwd=root, env=env))["services"]
     assert "api-test" not in services
-    assert all(not service.get("ports") for service in services.values())
+    assert {name for name, service in services.items() if service.get("ports")} == {"api"}
+    port, = services["api"]["ports"]
+    assert (port["host_ip"], str(port["published"]), port["target"], port["protocol"]) == (
+        bind_address or "127.0.0.1", "8000", 8000, "tcp"
+    )
     api = services["api"]
     assert api["environment"]["ENVIRONMENT"] == "production"
     assert api["environment"]["AUTH_MODE"] == "oidc"

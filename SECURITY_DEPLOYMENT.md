@@ -18,7 +18,7 @@ The scheduler has no network and uses its Unix socket for local Compose jobs. It
 
 ## Cutover of an existing installation
 
-1. Preserve the existing database name, owner and password, the three role DSNs, admission HMAC key, Google/provider settings, map settings and rootless socket. Keep the existing Compose project name `compass`. Copy the issuer, certs URL, audience and Android client ID from the working OIDC configuration. Set `SECURITY_ALLOWED_HOSTS` to the final API hostname and `127.0.0.1`. Retire shared Basic credentials and API port overrides. Store the superseded env outside the deployment directory.
+1. Preserve the existing database name, owner and password, the three role DSNs, admission HMAC key, Google/provider settings, map settings and rootless socket. Keep the existing Compose project name `compass`. Copy the issuer, certs URL, audience and Android client ID from the working OIDC configuration. Set `SECURITY_ALLOWED_HOSTS` to the final API hostname and `127.0.0.1`. Retire shared Basic credentials and obsolete API_PORT overrides. Store the superseded env outside the deployment directory.
 2. Build the signed Android release for the final HTTPS origin and issuer. Register the exact release callback in Keycloak. Close the old public API and test ingress routes during cutover. Stop the retired test container explicitly if it exists. Avoid removing unrelated containers.
 3. On the existing production DB, already reported at revision 0006, check revision against repository head. If they differ, review the migration and backup before applying it. Schedule recreation outside active ETL/build jobs. Keep DB and router running.
 
@@ -38,7 +38,7 @@ dc ps
 
 The targeted cutover assumes healthy running DB and Valhalla containers. If they still run the old base configuration, confirm their current named volumes and backup, then during the maintenance window apply the full long-running stack with `dc up -d --wait --wait-timeout 180`. Check the effective limits, mounts and service health. Keep one-shot jobs in their profiles.
 
-Connect the ingress connector to the existing proxy network. Route the exact final host to `http://compass-api:8000` on that network. Remove the old host-port 8100 target. Check liveness and unauthenticated rejection before enabling general access. Complete the authenticated checks below from the ingress path. Roll back with ingress closed if they fail.
+Connect the ingress connector to the existing proxy network. Route the exact final host to `http://compass-api:8000` on that network. For ingress through the Docker host, set API_BIND_ADDRESS in .env to the private host interface reachable by the connector. Recreate the API and use http://<private-host-IP>:8000 as its upstream. Preserve the final public Host header and restrict TCP 8000 to approved peers. The default 127.0.0.1 binding serves host-local clients. Remove the old host-port 8100 target. Check liveness and unauthenticated rejection before enabling general access. Complete the authenticated checks below from the ingress path. Roll back with ingress closed if they fail.
 
 ## Database provisioning
 

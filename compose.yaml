@@ -44,6 +44,8 @@ services:
 
   api:
     container_name: compass-api
+    ports:
+      - "${API_BIND_ADDRESS:-127.0.0.1}:8000:8000"
     image: ${COMPASS_IMAGE:-compass-app:0.1.0}
     build:
       context: .
