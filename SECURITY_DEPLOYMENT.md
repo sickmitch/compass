@@ -112,3 +112,20 @@ In an isolated local PostGIS database, the restricted migration login applied re
 The private-config scanner returned zero findings on the current Git inputs and all 95 reachable commits. Gitleaks 8.30.1 returned zero after reviewing three current and four historical matches. The exact exceptions in `.gitleaks.toml` and `.gitleaksignore` cover two Android preference identifiers and an empty TomTom example before a concurrency setting in the documentation. Ignored local configuration, off-repository copies and provisioned secrets need a separate operator review.
 
 CI defines read-only secret scanning, Python SAST/dependency audits, unit tests, disposable PostGIS integration and grants checks, an Android release build/JVM test job with synthetic OIDC settings, and Grype scans for the API, scheduler, PostGIS and router/build images. Require these jobs on the protected release branch and review findings for actual reachability and remediation. The local Grype database update succeeded. The release still requires completed image scan reports, Compose runtime smoke tests and evidence from the GitHub-hosted jobs.
+
+### Rebuild the patched Valhalla images
+
+From the checkout root, build both images on the Docker host before enabling routing
+or scheduled offline builds. The server and offline builder retain their respective
+upstream engine versions. The build applies Ubuntu package updates and checks the
+Brotli security revision. Use a fresh build to pick up later package updates.
+
+```bash
+docker compose --env-file .env --profile '*' build --pull --no-cache valhalla offline-assets
+```
+
+For a pre-deployment check, substitute `.env.example`. The build does not start
+services or write routing volumes. To apply an accepted build to the running server
+during maintenance, run `docker compose --env-file .env --profile routing up -d --wait valhalla`
+and check `docker compose --profile routing ps valhalla`. New offline jobs use the
+rebuilt worker image on their next run.

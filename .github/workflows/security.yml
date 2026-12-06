@@ -135,15 +135,26 @@ jobs:
       - name: Scan scheduler image
         if: always()
         run: .security-tools/grype docker:compass-security-scheduler --fail-on high
-      - name: Scan the configured PostGIS and Valhalla images
+      - name: Build and scan both deployed Valhalla images
         if: always()
+        shell: bash
         run: |
-          docker compose --env-file .env.example -f compose.yaml \
-            --profile '*' config --format json | jq -r '[.services.db.image, .services.valhalla.image, .services["offline-assets"].image] | unique[]' > "$RUNNER_TEMP/compass-images"
+          compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
           status=0
-          while IFS= read -r image; do
-            echo "::group::Grype $image"
-            .security-tools/grype "registry:$image" --fail-on high || status=1
+          for service in valhalla offline-assets; do
+            image=$("${compose[@]}" config --format json | jq -er --arg service "$service" '.services[$service].image')
+            echo "::group::Grype $service ($image)"
+            if "${compose[@]}" build --pull "$service"; then
+              .security-tools/grype "docker:$image" --fail-on high || status=1
+            else
+              status=1
+            fi
             echo "::endgroup::"
-          done < "$RUNNER_TEMP/compass-images"
+          done
           exit "$status"
+      - name: Scan the configured PostGIS image
+        if: always()
+        shell: bash
+        run: |
+          image=$(docker compose --env-file .env.example -f compose.yaml config --images db)
+          .security-tools/grype "registry:$image" --fail-on high

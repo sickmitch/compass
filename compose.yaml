@@ -1,5 +1,13 @@
 name: compass
 
+x-valhalla-runtime: &valhalla-runtime
+  image: compass-valhalla:3.8.3-patched
+  pull_policy: never
+  build:
+    context: ./deploy/valhalla
+    args:
+      BASE_IMAGE: ${VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla-scripted:3.8.3@sha256:24ef7955899dececb94e26c6dfb89d64fabfae875f980432694b0261eb6c251b}
+
 services:
   db:
     container_name: compass-db
@@ -168,7 +176,7 @@ services:
   valhalla-tiles:
     container_name: compass-valhalla-tiles
     profiles: ["routing-build"]
-    image: ${VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla-scripted:3.8.3@sha256:24ef7955899dececb94e26c6dfb89d64fabfae875f980432694b0261eb6c251b}
+    <<: *valhalla-runtime
     entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
     command: ["build"]
     environment:
@@ -194,7 +202,7 @@ services:
   valhalla-config:
     container_name: compass-valhalla-config
     profiles: ["routing"]
-    image: ${VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla-scripted:3.8.3@sha256:24ef7955899dececb94e26c6dfb89d64fabfae875f980432694b0261eb6c251b}
+    <<: *valhalla-runtime
     entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
     command: ["prepare"]
     volumes:
@@ -208,7 +216,7 @@ services:
   valhalla:
     container_name: compass-valhalla
     profiles: ["routing"]
-    image: ${VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla-scripted:3.8.3@sha256:24ef7955899dececb94e26c6dfb89d64fabfae875f980432694b0261eb6c251b}
+    <<: *valhalla-runtime
     entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
     command: ["serve"]
     environment:
@@ -242,7 +250,12 @@ services:
     container_name: compass-offline-assets
     profiles: ["offline-build"]
     # Must match the native Android routing engine, independently of the server engine.
-    image: ghcr.io/valhalla/valhalla-scripted:3.9.0@sha256:89daaf61547167893cf58c03defd43c6eba0071dc965988c16a629260f8ac683
+    image: compass-valhalla-offline:3.9.0-patched
+    pull_policy: never
+    build:
+      context: ./deploy/valhalla
+      args:
+        BASE_IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.0@sha256:89daaf61547167893cf58c03defd43c6eba0071dc965988c16a629260f8ac683
     entrypoint: ["python3", "/opt/compass/build-offline-assets.py"]
     command: []
     user: "0:0"

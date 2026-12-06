@@ -56,3 +56,25 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
     # Compose v2 omits the false boolean from normalized long-form bind options.
     assert socket["type"] == "bind"
     assert socket.get("bind", {}).get("create_host_path", False) is False
+
+
+def test_routing_jobs_use_the_patched_engine_for_their_graph_version():
+    if not shutil.which("docker"):
+        pytest.skip("Docker Compose CLI is not installed")
+    raw = subprocess.check_output(
+        ["docker", "compose", "--env-file", ".env.example", "-f", "compose.yaml",
+         "--profile", "*", "config", "--format", "json"],
+        cwd=ROOT,
+        env={k: v for k, v in os.environ.items() if k != "VALHALLA_IMAGE"},
+    )
+    services = json.loads(raw)["services"]
+    server = services["valhalla"]
+    for name in ("valhalla-config", "valhalla-tiles"):
+        assert services[name]["image"] == server["image"]
+        assert services[name]["build"] == server["build"]
+    offline = services["offline-assets"]
+    assert offline["image"] != server["image"]
+    for service, version in ((server, "3.8.3"), (offline, "3.9.0")):
+        assert Path(service["build"]["context"]) == ROOT / "deploy/valhalla"
+        assert f":{version}@sha256:" in service["build"]["args"]["BASE_IMAGE"]
+        assert service["pull_policy"] == "never"
