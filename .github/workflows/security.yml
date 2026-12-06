@@ -102,7 +102,7 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "ndk;29.0.14206865"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "ndk;29.0.14206865"
           bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -x :app:publishReleaseCompassApk \
             -PCOMPASS_API_BASE_URL=https://api.example.invalid/ \
             -PCOMPASS_OIDC_ISSUER=https://id.example.invalid/realms/compass \

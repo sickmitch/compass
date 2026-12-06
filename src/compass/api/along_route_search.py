@@ -176,7 +176,7 @@ def _error(error: Exception) -> JSONResponse:
     response_model=AlongRouteSearchResponse,
     responses={
         409: {"model": ErrorResponse},
-        422: {"model": ErrorResponse},
+        422: {"model": ErrorResponse, "description": "Unprocessable Content"},
         429: {"model": ErrorResponse},
         502: {"model": ErrorResponse},
         503: {"model": ErrorResponse},

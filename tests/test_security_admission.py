@@ -1,8 +1,8 @@
 """Admission checks use synthetic clients; the optional database must be disposable."""
 
 import asyncio
-import importlib
 import os
+from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -10,6 +10,7 @@ import httpx
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from alembic.util import load_python_file
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from starlette.responses import PlainTextResponse
@@ -136,7 +137,8 @@ def test_replicas_share_atomic_quotas_and_concurrency():
     ]
     try:
         with workers[0].begin() as conn, Operations.context(MigrationContext.configure(conn)):
-            importlib.import_module("migrations.versions.0006_security_admission").upgrade()
+            versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
+            load_python_file(versions, "0006_security_admission.py").upgrade()
         first, second = map(PostgresLimits, workers)
 
         async def run():

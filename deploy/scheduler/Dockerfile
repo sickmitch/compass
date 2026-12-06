@@ -1,4 +1,4 @@
-FROM docker:27.5.1-cli
+FROM docker:29.10.1-cli-alpine3.24
 RUN apk add --no-cache python3 tzdata
 COPY scripts/scheduled-update.py /opt/compass/scheduled-update.py
 ENV PYTHONUNBUFFERED=1 \

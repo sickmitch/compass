@@ -53,4 +53,6 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
     assert api_output["read_only"] is True
     scheduler = config["services"]["scheduled-updates"]
     socket = next(m for m in scheduler["volumes"] if m["target"] == "/var/run/docker.sock")
-    assert socket["bind"]["create_host_path"] is False
+    # Compose v2 omits the false boolean from normalized long-form bind options.
+    assert socket["type"] == "bind"
+    assert socket.get("bind", {}).get("create_host_path", False) is False
