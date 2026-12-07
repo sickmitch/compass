@@ -11,7 +11,9 @@ x-valhalla-runtime: &valhalla-runtime
 services:
   db:
     container_name: compass-db
-    image: postgis/postgis:16-3.5
+    image: compass-postgis:16-3.7-noble
+    pull_policy: never
+    build: ./deploy/postgis
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-compass}
       POSTGRES_USER: ${POSTGRES_OWNER:?Set the existing database owner}
@@ -371,6 +373,7 @@ volumes:
   offline_build_data:
   scheduled_update_state:
   postgres_data:
+    name: ${POSTGIS_DATA_VOLUME:-${COMPOSE_PROJECT_NAME:-compass}_postgres_data}
   valhalla_data:
     name: compass_valhalla_datasets
 

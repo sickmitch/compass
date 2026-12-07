@@ -32,15 +32,17 @@ and start the `routing` profile with Compose; no host timers are needed.
 
 ## Database and source data
 
+For an existing PostGIS 3.5 installation, use the [logical restore and cutover procedure](../SECURITY_DEPLOYMENT.md#postgis-rehearsal-and-cutover) before recreating the database. The commands below initialize a fresh deployment.
+
 ```bash
 docker compose config --quiet
-docker compose build api
+docker compose build db api
 docker compose up -d db
 docker compose --profile jobs run --rm migrate
 # Apply the documented role grants before starting a fresh API.
 docker compose up -d api
 docker compose logs --no-color migrate
-docker compose exec -T api alembic current
+docker compose --profile jobs run --rm --no-deps -T migrate alembic current
 docker compose --profile jobs run --rm etl mimit
 docker compose --profile jobs run --rm etl osm
 docker compose --profile jobs run --rm etl normalize

@@ -71,9 +71,11 @@ jobs:
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
           echo "::add-mask::$POSTGRES_PASSWORD"
+          docker compose --env-file .env.example build --pull db
+          image=$(docker compose --env-file .env.example config --images db)
           docker run --detach --rm --name compass-ci-postgis \
             -e POSTGRES_PASSWORD -e POSTGRES_DB=compass_ci_test \
-            -p 127.0.0.1::5432 postgis/postgis:16-3.5
+            -p 127.0.0.1::5432 "$image"
           trap 'docker stop compass-ci-postgis >/dev/null' EXIT
           for attempt in {1..60}; do
             if docker exec compass-ci-postgis pg_isready -h 127.0.0.1 -U postgres -d compass_ci_test; then break; fi
@@ -89,6 +91,9 @@ jobs:
           test "$(psql_ci -c "SELECT has_table_privilege('compass_runtime','stations','UPDATE'),
               has_table_privilege('compass_etl','security_budgets','UPDATE'),
               has_table_privilege('compass_runtime','security_budgets','UPDATE')")" = 'f|f|t'
+
+      - name: Restore PostgreSQL 16 / PostGIS 3.5 fixture into a fresh candidate volume
+        run: bash tests/fixtures/postgis/test-restore.sh
 
   android:
     runs-on: ubuntu-24.04
@@ -132,9 +137,27 @@ jobs:
           docker build --pull -t compass-security-scheduler -f deploy/scheduler/Dockerfile .
       - name: Scan API image
         run: .security-tools/grype docker:compass-security-api --fail-on high
+      - name: Check shared API, migration and ETL runtime
+        if: always()
+        run: |
+          docker run --rm --network none compass-security-api sh -ec '
+            test "$(id -u):$(id -g)" = 10001:10001
+            python -c "from compass.api.main import app; from psycopg import pq; assert pq.__impl__ == \"binary\""
+            uvicorn --version
+            alembic heads
+            compass-etl --help
+          '
       - name: Scan scheduler image
         if: always()
         run: .security-tools/grype docker:compass-security-scheduler --fail-on high
+      - name: Check scheduler runtime without starting jobs
+        if: always()
+        run: |
+          docker run --rm --network none compass-security-scheduler --help
+          docker run --rm --network none --entrypoint python3 compass-security-scheduler \
+            -c 'from zoneinfo import ZoneInfo; print(ZoneInfo("Europe/Rome"))'
+          docker run --rm -i --network none --env-file .env.example --entrypoint docker \
+            compass-security-scheduler compose --profile '*' -f - config -q < compose.yaml
       - name: Build and scan both deployed Valhalla images
         if: always()
         shell: bash
@@ -157,4 +180,5 @@ jobs:
         shell: bash
         run: |
           image=$(docker compose --env-file .env.example -f compose.yaml config --images db)
-          .security-tools/grype "registry:$image" --fail-on high
+          docker compose --env-file .env.example build --pull db
+          .security-tools/grype "docker:$image" --fail-on high

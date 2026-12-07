@@ -163,7 +163,7 @@ docker compose --profile routing logs --no-color \
 docker compose --profile routing logs --no-color \
   --since="$phase7_started_at" api \
   | grep -E 'GET /api/v1/cng/stations|POST /api/v1/routes|POST /api/v1/cng/ranked-candidates|GET /api/v1/data-freshness|GET /health/ready' || true
-docker compose exec -T api alembic current
+docker compose --profile jobs run --rm --no-deps -T migrate alembic current
 docker compose exec -T api python -c \
   'from importlib.metadata import metadata; print(metadata("compass-cng")["License-Expression"])'
 

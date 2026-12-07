@@ -1,5 +1,14 @@
-FROM docker:29.10.1-cli-alpine3.24
-RUN apk --no-cache upgrade && apk add --no-cache python3 tzdata
+FROM docker:29.10.1-cli-alpine3.24@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS cli
+FROM docker/compose-bin:v5.8.1@sha256:37ba7d58d1177e10aa5a1bd0053aab6b8c4e09f20f24f5f27b5684bd430164cb AS compose
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 tzdata \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=compose /docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
 COPY scripts/scheduled-update.py /opt/compass/scheduled-update.py
 ENV PYTHONUNBUFFERED=1 \
     COMPASS_REPOSITORY=/workspace \

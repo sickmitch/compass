@@ -4,6 +4,103 @@
 
 Run from the synchronized deployment checkout. Before cutover, preserve the current image identifiers, configuration and a verified backup in protected storage. Keep public ingress closed while replacing the previous API. The FP4 login was confirmed with the debug callback; accept the signed release separately.
 
+The API, migration and ETL services share the same image. Its Ubuntu 24.04 base is pinned by digest and receives distribution updates during the build. Python 3.12 runs the installed Compass package from a virtual environment. For a security refresh, rebuild from the repository root with `docker build --pull --no-cache -t compass-security-api .` and run `.security-tools/grype docker:compass-security-api --fail-on high` before deployment.
+
+On 2026-12-06 the operator confirmed Alembic head `0006` and a successful API image scan at the High threshold.
+
+The operator subsequently confirmed the scheduler Compose version and successful image scan. The operator confirmed the PostGIS image scan and completed the logical restore rehearsal on the test server. The operator switched to the final restore volume and confirmed revision 0006, 1,551 stations, 26,495 station price rows, and recorded and actual collation versions of 2.39. Compose reported the database, API and scheduler healthy. The operator subsequently confirmed completion of the database transition and its verification.
+
+### PostGIS image preflight
+
+The source installation runs PostgreSQL 16 with PostGIS 3.5. Upstream moved the supported Debian variant to a different glibc version and removed some optional extensions. An existing cluster needs a logical restore rehearsal into a fresh volume before cutover. [Upstream image upgrade notes](https://github.com/postgis/docker-postgis#readme)
+
+The local linux/amd64 candidate scans used the Grype database dated 2026-12-06. Both returned exit code 2. Counts below are package/advisory matches.
+
+| Candidate | Image digest | Critical | High |
+| --- | --- | ---: | ---: |
+| `postgis/postgis:16-3.7` | `sha256:81a9ca54f7679a22e18d5098f2bd87ff9985c2a67ac71630d2a2fa1ca1bf0e68` | 21 | 195 |
+| `postgis/postgis:16-3.7-alpine` | `sha256:90a5fce4614cd8ff4939fb5ea4284108f0ebfe921b8b1601d835f7c5270320c3` | 0 | 7 |
+
+On Alpine, three High matches share a BusyBox advisory fixed in `1.37.0-r32`. The four High matches on `sqlite-libs 3.53.4-r0` have no fixed version listed. On Debian, Grype also flags the PostGIS package itself for `CVE-2026-144603` and `CVE-2026-73515`. Review the PostGIS advisories separately for source-built variants.
+
+From the deployment checkout with its private `.env`, collect the cluster inventory and list the extensions in the Compass database. These queries use the running container's configured owner and local socket.
+
+```sh
+docker compose exec -T db sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+BEGIN READ ONLY;
+SHOW server_version;
+SELECT datname, datlocprovider, datcollate, datctype, daticulocale, datcollversion
+FROM pg_database WHERE datallowconn ORDER BY datname;
+SELECT current_database(), extname, extversion FROM pg_extension ORDER BY extname;
+SELECT version_num FROM alembic_version;
+COMMIT;
+SQL
+```
+
+The operator confirmed PostgreSQL 16.9, libc collation `en_US.utf8` version 2.31 and Alembic revision `0006`. The Compass database has PostGIS, topology and TIGER geocoder 3.5.2, plus fuzzystrmatch 1.2 and plpgsql 1.0. The destination uses the separately packaged TIGER geocoder 2025.2 alongside PostGIS 3.7.0. The Ubuntu 24.04 image uses the PostgreSQL Apt Repository and the official PostgreSQL initialization entrypoint. Local validation restored a PostgreSQL 16.9 fixture into PostgreSQL 16.16, including an application-owned TIGER data table, its geometry and its role grant. The final linux/amd64 image passed Grype at High with 0 Critical and 0 High using the 2026-12-06 database. The Python suite passed all 726 tests with a disposable PostGIS database configured.
+
+The server rehearsal returned Alembic revision `0006`, 1,551 stations and 26,495 station price rows. The restore script verified those counts against the source and reported PostGIS and topology 3.7.0, TIGER geocoder 2025.2, fuzzystrmatch 1.2 and plpgsql 1.0.
+
+### PostGIS rehearsal and cutover
+
+Run in Bash from the synchronized deployment checkout with the private `.env`, the current database running, Docker Compose, Python 3 and OpenSSL. Allow space for the retained source volume, a full second cluster with indexes, a protected backup and temporary restore writes. The restore script needs the existing database owner to read cluster roles and all databases. A rehearsal streams the logical dump over local Docker pipes and keeps its result in a new private Docker volume. It can run with the old DB online. ETL updates during the rehearsal can cause the source and restored counts to differ.
+
+```bash
+docker compose build --pull db
+python3 scripts/security-tools.py grype
+.security-tools/grype "docker:$(docker compose config --images db)" --fail-on high
+bash scripts/restore-postgis.sh
+```
+
+Expect scan exit zero, PostGIS and topology 3.7.0, TIGER 2025.2, and `0006|<station count>|<price count>`. The last line names the verified volume. The script compares databases and their owners, role flags, installed extension names, station and price counts, TIGER data table counts and database collation versions. A failed run leaves the printed new volume for diagnosis. Run again to get a fresh destination. Protect retained volumes as database backups.
+
+**Maintenance window.** Keep ingress closed, take a verified protected backup and record the original image, volume and private configuration. Stop the scheduler after its current job finishes, stop the API and pause all other writers. Check for one-shot ETL or migration jobs. Keep the source DB running. Repeat the restore under this write freeze. Use only the volume printed by the successful final run.
+
+```bash
+old_db=$(docker compose ps -q db)
+old_volume=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' "$old_db")
+test -n "$old_volume" && echo "Original database volume: $old_volume"
+docker image tag "$(docker inspect -f '{{.Image}}' "$old_db")" compass-postgis:before-noble
+docker compose --profile routing stop scheduled-updates api
+docker compose --profile '*' ps
+# Once all writers are stopped:
+bash scripts/restore-postgis.sh
+```
+
+Set `POSTGIS_DATA_VOLUME` in the private `.env` to the final verified volume. Confirm the effective volume and the value printed by the final restore agree before recreating `db`.
+
+```bash
+docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["volumes"]["postgres_data"]["name"])'
+docker compose up -d --no-deps --no-build --wait db
+docker compose exec -T db sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT extname, extversion FROM pg_extension ORDER BY extname;
+SELECT version_num, (SELECT count(*) FROM stations), (SELECT count(*) FROM station_prices) FROM alembic_version;
+SELECT datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datname=current_database();
+SQL
+docker compose up -d --no-deps --wait api
+docker compose --profile jobs run --rm --no-deps -T migrate alembic current
+docker compose exec -T api python -c 'import httpx; r=httpx.get("http://127.0.0.1:8000/health/ready", timeout=30); print(r.status_code, r.text); r.raise_for_status()'
+```
+
+Confirm database readiness and role access before allowing application traffic. Recreate the scheduler to pick up the updated mounted configuration and reopen ingress once accepted.
+
+```bash
+docker compose --profile routing up -d --no-deps --force-recreate --wait scheduled-updates
+```
+
+**Rollback before accepting writes.** Stop the API and scheduler, restore the original private configuration, and use the recorded original volume and image. The following command expects `old_volume` to contain the recorded volume name. Keep the restored volume for diagnosis. After writes resume on the new cluster, reconcile them before reverting.
+
+```bash
+: "${old_volume:?Set the recorded original volume name}"
+POSTGIS_DATA_VOLUME="$old_volume" docker compose -f compose.yaml -f - up -d --no-deps --no-build --pull never --wait db <<'YAML'
+services:
+  db:
+    image: compass-postgis:before-noble
+YAML
+```
+
+Restore the previous deployment revision before subsequent routine Compose operations on the old volume. For failures return the first restore or scan error, `docker compose ps db`, and the relevant sanitized lines from `docker compose logs --tail 40 db`. Keep role dumps and credentials private.
+
 ## Compose and ingress
 
 Use one project, one `compose.yaml` and a private `.env` in the project root. For the existing installation back up both old private files outside the checkout, merge their values manually and set mode 0600. For a fresh install use `install -m 600 .env.example .env` only if .env does not already exist. Remove old shell aliases/functions or exported Compose options pointing to an overlay, another project name or a second env file. Run `docker compose config -q`; expanded configuration contains passwords.
@@ -13,6 +110,8 @@ Populate the private file using the deployment secret manager. Configure distinc
 Attach only the ingress and approved Compass services to their respective external networks. Terminate TLS at Traefik or the Pangolin ingress. If ingress and API cross hosts or another trust boundary, protect that hop with TLS or an authenticated encrypted tunnel. Configure the route for the exact public host and API container port 8000. Restrict direct connectivity to this upstream. Keep PostgreSQL, Valhalla and the daemon socket off the public listener. Configure the first trusted ingress to discard client-supplied forwarding headers and create its own. Configure downstream hops to trust only the actual immediate upstream. Leave SECURITY_TRUSTED_PROXIES empty until those peers have been verified. A shared Docker subnet with unrelated workloads is unsuitable as a trusted proxy range.
 
 Bound ingress request bodies to the application cap (default 2 MiB), headers to 16 KiB, and slow header/body reads; keep a separate response timeout for authenticated large offline-package downloads. Disable logging of query strings, authorization, cookies, provider keys and request/response bodies in ingress, tracing and error collection. Configure a documented retention period in each log sink and restrict access to operators. Database admission metadata uses keyed identifiers and short expiry. Restrict and encrypt database, identity-provider and configuration backups, set operator-approved lifetimes and rehearse restoration into isolation. Review PostgreSQL statement, parameter and diagnostic logging for coordinate and address retention.
+
+The scheduler image uses Ubuntu 24.04 with Python and the Europe/Rome timezone data. It copies the Docker client and Compose plugin from versioned, digest-pinned images. The operator builds or pulls the job images before scheduled execution.
 
 The scheduler has no network and uses its Unix socket for local Compose jobs. It can still control **every container and every file accessible to the daemon account**. Use a dedicated rootless daemon/account for Compass with a filesystem and network trust boundary appropriate to that privilege. Verify `COMPASS_DOCKER_SOCKET` is the socket path on that daemon's host. Recreate the scheduler after changing any individually mounted configuration file or upgrading the socket. The API has no socket mount. [Docker rootless deployment](https://docs.docker.com/engine/security/rootless/)
 

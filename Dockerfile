@@ -1,21 +1,34 @@
-FROM python:3.12.16-slim-bookworm AS runtime
+FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS base
+
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates libstdc++6 python3 \
+    && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app/src
+    PATH="/opt/compass/bin:${PATH}"
 
 WORKDIR /app
 
-RUN groupadd --system --gid 10001 compass \
-    && useradd --system --uid 10001 --gid compass --home-dir /nonexistent compass
+FROM base AS build
+RUN apt-get -o APT::Update::Error-Mode=any update \
+    && apt-get install -y --no-install-recommends python3-venv \
+    && python3 -m venv /opt/compass
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
+RUN python -m pip install --no-cache-dir . \
+    && python -m pip check \
+    && python -m pip uninstall -y pip
+
+FROM base AS runtime
+RUN groupadd --system --gid 10001 compass \
+    && useradd --system --uid 10001 --gid compass --home-dir /nonexistent compass
+COPY --from=build /opt/compass /opt/compass
 COPY alembic.ini ./
 COPY migrations ./migrations
 
-RUN pip install --no-cache-dir .
-
 USER compass
-
 CMD ["uvicorn", "compass.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

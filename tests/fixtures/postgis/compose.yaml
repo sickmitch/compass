@@ -1,0 +1,8 @@
+services:
+  db:
+    image: ${DB_TEST_IMAGE:?set the disposable test image}
+    network_mode: none
+    environment:
+      POSTGRES_USER: compass
+      POSTGRES_DB: compass
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a disposable password}

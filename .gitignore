@@ -10,8 +10,31 @@
 *.pfx
 *.jks
 *.keystore
+# Downloaded security tools, vulnerability databases and generated reports
 .security-tools/
 .security-reports/
+grype
+grype.exe
+grype_*.tar.gz
+grype-db/
+.cache/grype/
+gitleaks
+
+# Local database state and backups (keep SQL migrations and grants tracked)
+pgdata/
+postgres_data/
+/backups/
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite*-wal
+*.sqlite*-shm
+*.dump
+*.backup
+*.sql.gz
+
 .venv/
 __pycache__/
 *.py[cod]
