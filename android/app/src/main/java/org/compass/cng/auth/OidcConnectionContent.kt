@@ -26,6 +26,7 @@ import org.compass.cng.CompassApplication
 fun OidcConnectionContent(onContinue: () -> Unit) {
     val session = (LocalContext.current.applicationContext as CompassApplication).container.oidcSession
     val account by session.activeAccount.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(session) { session.restoreIfNeeded() }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -48,18 +49,29 @@ fun OidcConnectionContent(onContinue: () -> Unit) {
             }
         }
     }
-    val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    fun complete(result: androidx.activity.result.ActivityResult) {
         val intent = result.data
         if (intent != null && (result.resultCode == Activity.RESULT_OK ||
                 net.openid.appauth.AuthorizationException.fromIntent(intent) != null)) {
             action { session.finishLogin(intent); onContinue() }
         } else message = "Accesso interrotto nel browser."
     }
+    val onlineLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult(), ::complete)
+    val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.data?.let(session::retryWithoutOfflineScope) == true) {
+            action { onlineLogin.launch(session.loginIntent(requestOffline = false)) }
+        } else complete(result)
+    }
     val logout = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(if (account == null) "Accedi a Compass" else "Account connesso")
         if (account == null) {
-            Button(enabled = !busy, onClick = { action { login.launch(session.loginIntent()) } }) {
+            Button(enabled = !busy, onClick = {
+                action {
+                    session.restoreIfNeeded()
+                    if (session.subject() == null) login.launch(session.loginIntent()) else onContinue()
+                }
+            }) {
                 Text("Accedi con il browser")
             }
         } else {

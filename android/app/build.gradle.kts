@@ -151,12 +151,14 @@ android {
         applicationId = "org.compass.cng"
         minSdk = 26
         targetSdk = 37
-        versionCode = 111
-        versionName = "0.28.65"
+        versionCode = 112
+        versionName = "0.28.66"
 
         manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.oauth"
         buildConfigField("String", "COMPASS_OIDC_ISSUER", compassOidcIssuer.asBuildConfigString())
         buildConfigField("String", "COMPASS_OIDC_CLIENT_ID", compassOidcClientId.asBuildConfigString())
+        buildConfigField("boolean", "COMPASS_OIDC_OFFLINE_ACCESS",
+            providers.gradleProperty("COMPASS_OIDC_OFFLINE_ACCESS").orElse("true").get().toBooleanStrict().toString())
         buildConfigField("boolean", "COMPASS_OIDC_ENABLED", compassOidcEnabled.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "COMPASS_API_BASE_URL", compassApiBaseUrl.asBuildConfigString())

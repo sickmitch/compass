@@ -989,7 +989,12 @@ class HttpRoutingRepository(
                 "route_required" -> RoutePreviewFailure.ROUTE_REQUIRED
                 "route_context_stale" -> RoutePreviewFailure.STALE_SEARCH_CONTEXT
                 "rate_limited" -> RoutePreviewFailure.RATE_LIMITED
-                else -> RoutePreviewFailure.SERVER
+                else -> when (error.statusCode) {
+                    401 -> RoutePreviewFailure.AUTHENTICATION
+                    403 -> RoutePreviewFailure.FORBIDDEN
+                    429 -> RoutePreviewFailure.RATE_LIMITED
+                    else -> RoutePreviewFailure.SERVER
+                }
             }
             throw RoutePreviewException(failure, error)
         } catch (error: ApiClientException.Network) {

@@ -129,6 +129,20 @@ class HttpRoutingRepositoryTest {
     }
 
     @Test
+    fun addressSearchDistinguishesAuthorizationQuotaAndProviderFailures() = runTest {
+        for ((status, expected) in listOf(
+            401 to RoutePreviewFailure.AUTHENTICATION,
+            403 to RoutePreviewFailure.FORBIDDEN,
+            429 to RoutePreviewFailure.RATE_LIMITED,
+            503 to RoutePreviewFailure.SERVER,
+        )) {
+            server.enqueue(MockResponse().setResponseCode(status))
+            val failure = runCatching { repository.searchPlaces("Via Roma") }.exceptionOrNull()
+            assertEquals(expected, (failure as RoutePreviewException).failure)
+        }
+    }
+
+    @Test
     fun mapsInvalidApiCredentialsToAuthenticationFailure() = runTest {
         server.enqueue(
             MockResponse()

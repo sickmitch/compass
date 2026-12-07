@@ -102,7 +102,7 @@ class AppContainer(context: Context) {
         remoteRoutingRepository, offlineRouting, backendAvailability,
     )
     val backendAvailabilityMonitor = org.compass.cng.offline.BackendAvailabilityMonitor(
-        context.applicationContext, backendAvailability, apiClient::isBackendReady,
+        context.applicationContext, backendAvailability, { apiClient.isBackendReady(oidcSession.enabled) },
     )
     val vehicleProfileRepository = SharedPreferencesVehicleProfileRepository(context)
     val favoritePlaceRepository = SharedPreferencesFavoritePlaceRepository(context)

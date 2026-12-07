@@ -327,6 +327,7 @@ interface RoutingRepository {
 enum class RoutePreviewFailure {
     NETWORK,
     AUTHENTICATION,
+    FORBIDDEN,
     NO_ROUTE,
     STATION_NOT_FOUND,
     STATION_UNAVAILABLE,

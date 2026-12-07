@@ -21,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.compass.cng.auth.SessionExpired
 import org.compass.cng.auth.RequestAccount
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.model.Coordinate
@@ -134,14 +135,11 @@ class CompassApiClient(
             client = enforcementHttpClient, maxBytes = 64_000L,
         )
 
-    suspend fun isBackendReady(): Boolean = if (connectionProvider().oidcSubject != null) {
-        get<AuthProbe>(resolve("api/v1/auth/check"), maxBytes = 4096).authenticated
+    suspend fun isBackendReady(oidc: Boolean = connectionProvider().oidcSubject != null): Boolean = if (oidc) {
+        get<HealthResponseDto>(resolve("health/live"), maxBytes = 4096).status == "ok"
     } else {
         get<HealthResponseDto>(resolve("health/ready"), maxBytes = 16_384).status == "ok"
     }
-
-    @Serializable
-    private data class AuthProbe(val authenticated: Boolean, @SerialName("auth_enabled") val enabled: Boolean)
 
     suspend fun getBackendSystemInfo(): ApiBackendSystemInfo {
         val health = get<HealthResponseDto>(resolve("health/live"))
@@ -529,6 +527,7 @@ class CompassApiClient(
             )
             throw error
         } catch (error: IOException) {
+            if (error is SessionExpired) throw ApiClientException.Http(401, "invalid_credentials")
             if (observesRouting) routingAvailability(false)
             eventLogger(
                 "request failed: method=POST endpoint=$endpoint kind=network " +
@@ -591,6 +590,7 @@ class CompassApiClient(
             } catch (error: ApiClientException.InvalidResponse) {
                 throw error
             } catch (error: IOException) {
+                if (error is SessionExpired) throw ApiClientException.Http(401, "invalid_credentials")
                 eventLogger(
                     "request failed: method=GET endpoint=$endpoint kind=network " +
                         "duration_ms=${elapsedMillis(startedAtNanos)} cause=${error.causesForLog()}",

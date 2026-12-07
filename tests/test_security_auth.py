@@ -253,17 +253,24 @@ def test_validation_does_not_echo_credentials():
 
 
 def test_production_http_authorization_and_core_routes(key, monkeypatch):
-    from unittest.mock import AsyncMock
+    from functools import partial
+    from unittest.mock import AsyncMock, patch
     from uuid import uuid4
 
     from compass.api.main import app
     from compass.config import get_api_settings, get_settings
     from compass.routing.dependencies import get_routing_provider
     from compass.routing.domain import BaseRoute
-    from compass.search.dependencies import get_destination_search_service
+    from compass.search.dependencies import DestinationSearchRuntime, get_destination_search_service
     from compass.security.limits import PostgresLimits
 
-    policy = production()
+    policy = production(
+        destination_search_providers="google_places_new",
+        google_places_enabled=True,
+        google_places_contract_regime="eea",
+        geocoding_provider="none",
+        google_places_api_key="fixture-provider-key",
+    )
     for name in (
         "environment",
         "auth_mode",
@@ -282,21 +289,46 @@ def test_production_http_authorization_and_core_routes(key, monkeypatch):
     monkeypatch.setattr(PostgresLimits, "acquire", AsyncMock(return_value=None))
     routing = AsyncMock()
     routing.route.return_value = BaseRoute(100, 12, "route-shape", (), "valhalla")
-    search = AsyncMock()
-    search.suggest.return_value = ()
+    outbound = []
+    place = {
+        "id": "p1",
+        "formattedAddress": "Via Roma",
+        "location": {"latitude": 45, "longitude": 9},
+    }
+
+    def google(request):
+        assert request.url.host == "places.googleapis.com"
+        assert request.headers["X-Goog-Api-Key"] == "fixture-provider-key"
+        assert "Authorization" not in request.headers
+        outbound.append(request.url.path)
+        if request.url.path == "/v1/places:searchText":
+            return httpx.Response(200, json={"places": [place]})
+        assert request.url.path == "/v1/places/p1"
+        return httpx.Response(200, json=place)
+
+    with patch.object(
+        httpx, "AsyncClient", partial(httpx.AsyncClient, transport=httpx.MockTransport(google))
+    ):
+        runtime = DestinationSearchRuntime(policy)
     monkeypatch.setitem(app.dependency_overrides, get_routing_provider, lambda: routing)
-    monkeypatch.setitem(app.dependency_overrides, get_destination_search_service, lambda: search)
+    monkeypatch.setitem(
+        app.dependency_overrides, get_destination_search_service, lambda: runtime.service
+    )
     monkeypatch.setitem(app.dependency_overrides, get_api_settings, lambda: policy)
 
     async def run():
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="https://api.invalid"
         ) as client:
+            for path in ("/api/v1/destinations/suggest", "/api/v1/destinations/resolve"):
+                assert (await client.post(path, json={})).status_code == 401
             response = await client.post("/api/v1/routes", content=b"{")
             assert response.status_code == 401
             assert response.headers["www-authenticate"] == "Bearer"
             client.headers["Authorization"] = "Bearer " + token(key, claims(scope="openid"))
             assert (await client.get("/api/v1/auth/check")).status_code == 403
+            assert (await client.post("/api/v1/destinations/suggest", json={})).status_code == 403
+            assert outbound == []
             client.headers["Authorization"] = "Bearer " + token(key)
             assert (await client.get("/health/ready")).status_code == 403
             assert (await client.get("/api/v1/destinations/metrics")).status_code == 403
@@ -315,9 +347,27 @@ def test_production_http_authorization_and_core_routes(key, monkeypatch):
                     "session_id": str(uuid4()),
                     "revision": 1,
                     "intent": "DESTINATION_SEARCH",
+                    "operation": "text_search",
                 },
             )
             assert response.status_code == 200
-            assert search.suggest.await_args.args[0].startswith("oidc:")
+            suggested = response.json()
+            selection = {
+                "session_id": suggested["session_id"],
+                "revision": suggested["revision"],
+                "provider": "google_places_new",
+                "provider_ref": suggested["results"][0]["provider_ref"],
+            }
+            client.headers["Authorization"] = "Bearer " + token(key, claims(sub="other"))
+            assert (
+                await client.post("/api/v1/destinations/resolve", json=selection)
+            ).status_code == 409
+            client.headers["Authorization"] = "Bearer " + token(key, claims(jti="renewed"))
+            resolved = await client.post("/api/v1/destinations/resolve", json=selection)
+            assert (
+                resolved.status_code == 200 and resolved.json()["selection"]["provider_ref"] == "p1"
+            )
+            assert outbound == ["/v1/places:searchText", "/v1/places/p1"]
+        await runtime.close()
 
     asyncio.run(run())

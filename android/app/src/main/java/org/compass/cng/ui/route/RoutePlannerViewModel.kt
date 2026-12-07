@@ -1356,7 +1356,7 @@ class RoutePlannerViewModel(
                     "place_search failed: target=${current.placeSearchTarget.name.lowercase()} " +
                         "revision=$revision failure=${error.failure.name.lowercase()}",
                 )
-                if (error.failure.requiresServerConfiguration()) {
+                if (error.failure == RoutePreviewFailure.AUTHENTICATION) {
                     openServerConnectionForFailure(
                         message = error.failure.placeSearchMessage(),
                         returnStage = PlannerStage.CONFIGURE_ROUTE,
@@ -3891,7 +3891,8 @@ private fun String?.isGpsMessage(): Boolean = this?.let {
 
 private fun RoutePreviewFailure.placeSearchMessage(): String = when (this) {
     RoutePreviewFailure.NETWORK -> "Ricerca non disponibile: controlla la connessione."
-    RoutePreviewFailure.AUTHENTICATION -> "Credenziali server non valide. Apri Server e correggile."
+    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
+    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
     RoutePreviewFailure.SERVER -> "Il servizio di ricerca non è disponibile."
     RoutePreviewFailure.ROUTE_REQUIRED -> "Calcola prima un percorso."
     RoutePreviewFailure.STALE_SEARCH_CONTEXT ->
@@ -4128,7 +4129,8 @@ private fun RoutePlannerUiState.withMapSafeSearchLabels(): RoutePlannerUiState =
 
 private fun RoutePreviewFailure.baseRouteMessage(): String = when (this) {
     RoutePreviewFailure.NETWORK -> "Impossibile contattare il server Compass."
-    RoutePreviewFailure.AUTHENTICATION -> "Credenziali server non valide. Apri Server e correggile."
+    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
+    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
     RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile tra le coordinate impostate."
     RoutePreviewFailure.SERVER -> "Il servizio di routing non è disponibile."
     RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito un percorso non valido."
@@ -4143,7 +4145,8 @@ private fun RoutePreviewFailure.baseRouteMessage(): String = when (this) {
 
 private fun RoutePreviewFailure.candidateMessage(): String = when (this) {
     RoutePreviewFailure.NETWORK -> "Impossibile cercare le stazioni: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Credenziali server non valide. Apri Server e correggile."
+    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
+    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
     RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile per la ricerca delle stazioni."
     RoutePreviewFailure.SERVER -> "La ricerca delle stazioni non è disponibile."
     RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito stazioni non valide."
@@ -4158,7 +4161,8 @@ private fun RoutePreviewFailure.candidateMessage(): String = when (this) {
 
 private fun RoutePreviewFailure.selectedRouteMessage(): String = when (this) {
     RoutePreviewFailure.NETWORK -> "Impossibile ricalcolare il percorso: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Credenziali server non valide. Apri Server e correggile."
+    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
+    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
     RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile attraverso questa stazione."
     RoutePreviewFailure.STATION_NOT_FOUND -> "La stazione selezionata non esiste più."
     RoutePreviewFailure.STATION_UNAVAILABLE -> "La stazione selezionata non è raggiungibile."
@@ -4175,7 +4179,8 @@ private fun RoutePreviewFailure.selectedRouteMessage(): String = when (this) {
 
 private fun RoutePreviewFailure.predictiveMessage(): String = when (this) {
     RoutePreviewFailure.NETWORK -> "Impossibile valutare l'autonomia: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Credenziali server non valide. Apri Server e correggile."
+    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
+    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
     RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile per valutare l'autonomia."
     RoutePreviewFailure.SERVER -> "La valutazione predittiva non è disponibile."
     RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito una previsione non valida."
@@ -4190,7 +4195,8 @@ private fun RoutePreviewFailure.predictiveMessage(): String = when (this) {
 
 private fun RoutePreviewFailure.selectedItineraryRouteMessage(): String = when (this) {
     RoutePreviewFailure.NETWORK -> "Impossibile calcolare l'itinerario: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Credenziali server non valide. Apri Server e correggile."
+    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
+    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
     RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile attraverso tutte le stazioni."
     RoutePreviewFailure.STATION_NOT_FOUND -> "Una stazione del piano non esiste più."
     RoutePreviewFailure.STATION_UNAVAILABLE -> "Una stazione del piano non è raggiungibile."
