@@ -57,6 +57,8 @@ This file defines standing engineering rules. Read the relevant source, tests, c
 - Preserve production application ID and established signing identity, increasing versionCode/versionName and update consent. Reject unsigned, mismatched-package, mismatched-signer, invalid-version or downgrade APKs. Use an independent bounded HTTPS download client without backend/OIDC credentials; never ship debug builds as production updates.
 - Release publication is explicit, never a side effect of ordinary builds or tests. Do not rotate credentials, publish secrets, bypass security checks or rewrite history without operator authorization. If a leak is suspected, report redacted evidence and prioritize rotation/revocation.
 
+For significant completed development milestones, the operator authorizes an Android release as the final delivery step. After validation, increment versionName/versionCode, commit and push the release source and corresponding annotated version tag, dispatch android-release.yml on that tag with source=build, and verify the published signed asset. Keep the existing environment approvals and legacy bridge. Follow any task-specific request to defer publication.
+
 ## Repository and documentation hygiene
 
 - Track source, build definitions, dependency locks/wrappers, configuration examples, migrations, tests and small required fixtures, licenses, current operational guides and ADRs. Generated OpenAPI is an intentional checked-in contract.
