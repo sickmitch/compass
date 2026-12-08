@@ -1,585 +1,88 @@
 # AGENTS.md
 
-## Project mission
+## Scope and authority
 
-This repository implements an open-source, CNG-aware navigation and routing system for Italy.
+Compass is an open-source Android navigator for Italy with CNG-aware routing, manual and predictive refuelling, ordinary waypoints, GPS guidance and regional offline routing. Preserve these capabilities and keep stop categories extensible without speculative implementations.
 
-The end product is not a POI viewer. It is a navigation system that can:
+This file defines standing engineering rules. Read the relevant source, tests, current documentation and ADRs before changing behavior. Treat historical prompts, acceptance reports and superseded ADRs as historical evidence, not current requirements. The user's explicit task determines scope; do not impose the former numbered-phase roadmap.
 
-- calculate a normal A → B route;
-- insert CNG refuelling stops dynamically;
-- restrict candidates by a user-defined maximum detour time;
-- proactively suggest refuelling stops based on remaining CNG range;
-- expose the entire experience through a first-class Android mobile client.
+## Working model
 
-The project must remain modular enough to add other stop classes later (EV charging, LPG, parking, food, etc.).
+- Inspect the working tree, existing implementations and dependencies first. Preserve unrelated user changes. Implement the smallest coherent solution to the entire requested task, including necessary cross-component changes.
+- Prefer existing abstractions, simple interfaces and measured optimizations over speculative rewrites, duplicated code or new infrastructure. Do not silently introduce features outside scope.
+- Make repository changes rather than returning hypothetical implementations when asked to implement. Update affected tests, contracts, configuration examples and current documentation together.
+- The operator controls the live server, physical Android devices, Keycloak, ingress, credentials and production deployment. Never assume access, deploy, publish a release, push commits, rewrite Git history or perform destructive data operations without explicit authorization for that action.
+- Run available local checks. Never claim that deployment, provider integration, device acceptance or a release succeeded without corresponding evidence. Report unavailable checks and unresolved live gates explicitly.
 
----
+## Architecture and deployment
 
-## Working relationship with the human operator
+- Backend: Python/FastAPI, PostgreSQL/PostGIS, SQLAlchemy/Alembic; routing: Valhalla; mobile: native Kotlin, Jetpack Compose and MapLibre Native. Use strict REST/JSON contracts. Significant architectural changes require an ADR.
+- Docker Compose is the reference server deployment. Keep API, database, routing, scheduler and one-shot jobs separated. Use pinned dependencies/images, health checks, persistent volumes, configurable paths and reproducible builds. The Android app is not a Docker runtime workload.
+- Preserve the stable graph store, validated activation and rollback, database volumes and scheduled job isolation. Do not change schedules, delete persistent state or activate unprobed graph generations as incidental cleanup.
+- Keep provider-specific responses behind adapter boundaries. The server owns authoritative data, routing and ranking; Android owns presentation, device state and supported offline computations. Never send widget placement or colors as backend policy.
+- Nominal Valhalla graph costs are the routing baseline. Keep driving duration, planned dwell and arrival timestamps distinct; use dedicated pedestrian/bicycle costing and enforce highway exclusions. Do not restore the retired dynamic-speed/TomTom traffic pipeline without an explicit new architectural decision.
 
-The agent modifies the repository only.
+## CNG data and routing invariants
 
-The human operator:
+- MIMIT is authoritative for official station identity, reported CNG availability and prices. OSM is complementary metadata and geography; do not silently overwrite authoritative data. Keep raw source evidence, source IDs, observation and ingestion timestamps, field provenance and auditable manual overrides.
+- Reconciliation must be deterministic and versioned, with testable thresholds and explicit matched, ambiguous and unmatched results. ETL must be idempotent, restartable and observable; one source's failure must not erase another source's valid data.
+- Spatially prune candidates with PostGIS indexes before costly routing. Default corridor radius is 20% of effective CNG range, subject to configurable bounds. Batch road-network costs and avoid routing against every station or issuing N+1 queries.
+- Compute detour as candidate road travel time minus comparable base-route travel time, respecting remaining waypoints, routing options and the user's maximum detour. Keep extra distance, road distance to station and station/destination ETA explicit. Straight-line distance is a prefilter only.
+- Predictive stops must be reachable within remaining fuel and reserve constraints; validate the entire stop chain. Keep refill assumptions, gasoline fallback and uncertainty explicit. Never recommend an unreachable stop under the modeled assumptions.
+- Evaluate opening hours at predicted arrival in the appropriate timezone. Missing/unparseable hours are unknown, not open or closed. Ranking must be deterministic and explainable; expose relevant component values. Closed stations follow explicit exclusion/penalty policy; missing price alone must not invalidate a station.
+- Represent fuel prices with currency, unit (normally EUR/kg for CNG), observation time, freshness, source and service mode where available. Never present stale data as live.
 
-1. pulls/synchronizes repository changes to the live test server;
-2. performs live deployment and integration testing there;
-3. returns command output, logs, API responses, screenshots, performance results, and failures to the agent.
+## API, search and persistence
 
-The agent MUST NOT assume it can access the live server.
+- Preserve compatible `/api/v1` contracts, strict schemas, documented units, explicit unknown states and machine-readable errors. Never expose internal exceptions. Keep checked-in `docs/openapi.json` synchronized through `scripts/export-openapi.py`.
+- Use Alembic for schema changes. Preserve historical migrations, spatial indexes, raw provenance and idempotent ingestion. Do not modify applied migrations or reset databases as a shortcut.
+- Destination and along-route search use existing configured provider boundaries; Google Places (New) is the production destination provider. Keep optional supported adapters separate from retired configurations. Respect attribution, storage and licensing restrictions; never embed provider credentials in Android.
+- Use bounded outbound requests, timeouts, appropriate retry/backoff, freshness rules, structured logs and correlation IDs. Separate liveness, readiness and source freshness. Do not log secrets, tokens or unnecessary location/personal data.
 
-The agent MUST NOT claim that a live deployment, live routing query, external network integration, mobile-device test, or production-like test succeeded unless the human operator has explicitly returned evidence of that success.
+## Android and navigation
 
-Local/static/unit tests that can run inside the repository environment should still be implemented and run by the agent whenever possible.
+- Maintain a single authoritative navigation/session state. Put navigation logic in existing engine/domain abstractions, not Compose callbacks; reuse ViewModels, repositories and UI components.
+- Preserve route/stop lifecycle, user profiles, favorites, parking, saved routes, CNG constraints and remaining waypoints during recalculation, process recreation and compatible app upgrades. Do not downgrade rerouting to plain A-to-B and silently discard CNG planning.
+- Filter GPS noise, use reliable route matching, stable follow-camera transitions and debounced off-route detection. Do not invent maneuver, lane or road-direction evidence. Keep map presentation legible, day/night behavior consistent, controls accessible and guidance usable while driving.
+- Maintain offline boundaries: visual map cache is not a routing graph; compatible installed Valhalla packages support only their actual geographic coverage and supported costing. Preserve safe subscription updates, atomic activation and failure recovery. Do not claim offline search or fresh CNG planning when the required data/provider is unavailable.
+- Enforcement inventory is not warning eligibility. Preserve current association/graph identity, direction and competing-road checks, explicit uncertainty and passage deduplication. Never issue directional alerts from proximity alone.
+- Offline speech input remains on-device; reuse existing search and favorite flows, pinned model integrity and explicit user confirmation. Do not upload audio or silently substitute a cloud speech service.
 
-When live validation is required, finish the iteration with a compact test handoff containing:
+## Security and release integrity
 
-- exact commands to run;
-- required working directory;
-- any environment variables or secrets that must already exist;
-- expected result or invariant;
-- diagnostic commands to run if the expected result is not obtained;
-- which output the human should return.
+- No credentials, tokens, private keys, signing material, private production configuration or secret-bearing logs in Git, tests, documentation or artifacts. Use environment/secrets and safe `.env.example` placeholders; retain synthetic test credentials only. Never print real secret values.
+- Preserve Keycloak/OIDC authorization code + PKCE S256, public-client semantics, HTTPS and issuer/audience/client validation, role-based authorization, origin-bound credentials and encrypted session storage. Maintain refresh rotation, revocation and logout. Do not solve session persistence by disabling token validation or weakening expiry/security policy.
+- Preserve API admission limits, input validation, restricted database runtime/ETL/migration roles, security headers and isolated production ingress. Do not expose PostgreSQL, Valhalla or Docker socket publicly; keep scheduler daemon privilege explicitly isolated and documented.
+- Treat Android APKs as signed release artifacts, not source. GitHub Releases is the approved distribution target; until migration and operator acceptance, retain the legacy `dist/` bridge required by installed clients. Never break their update path during repository cleanup.
+- Preserve production application ID and established signing identity, increasing versionCode/versionName and update consent. Reject unsigned, mismatched-package, mismatched-signer, invalid-version or downgrade APKs. Use an independent bounded HTTPS download client without backend/OIDC credentials; never ship debug builds as production updates.
+- Release publication is explicit, never a side effect of ordinary builds or tests. Do not rotate credentials, publish secrets, bypass security checks or rewrite history without operator authorization. If a leak is suspected, report redacted evidence and prioritize rotation/revocation.
 
-Do not proceed into the next project phase until the current phase's acceptance criteria are met or the human explicitly instructs otherwise.
+## Repository and documentation hygiene
 
----
+- Track source, build definitions, dependency locks/wrappers, configuration examples, migrations, tests and small required fixtures, licenses, current operational guides and ADRs. Generated OpenAPI is an intentional checked-in contract.
+- Exclude caches, local tooling state, build outputs, downloaded datasets/models, database dumps, private reports and temporary artifacts. Keep release binaries outside source Git except the explicitly required transition bridge.
+- Maintain current, task-oriented documentation; use Git history for superseded prompts and iteration logs. Preserve pending operator checks and unique regression knowledge before removing old reports/scripts. Mark superseded ADRs instead of erasing decision history.
+- Remove dead components as coherent dependency sets; check imports, entrypoints, Compose, CI, tests, assets and documentation references. Never infer obsolescence solely from a filename or disabled-by-default feature. Retain tests that protect current behavior, even if historically named.
+- No blind recursive deletion, unrelated refactors, force pushes or history cleanup. Update `.gitignore` for recurring generated artifacts; it does not untrack existing files.
 
-## Delivery model
+## Validation and definition of done
 
-Work in small, reviewable increments.
+Run applicable checks using the repository's supported environment and current CI configuration. Typical local commands from the repository root:
 
-For each requested phase or task:
+```sh
+python -m ruff check src tests scripts tools
+python -m pytest -q -m 'not integration'
+python scripts/export-openapi.py --check
+docker compose --profile routing config --quiet
+```
 
-1. inspect the existing repository before designing changes;
-2. identify what already exists and preserve compatible work;
-3. state the smallest coherent implementation increment;
-4. modify only what is necessary for that increment;
-5. add/update tests;
-6. update documentation and configuration examples;
-7. run all repository-local validation available to you;
-8. provide the human with the live test handoff;
-9. wait for the returned live-test result before advancing when live validation is required.
+For Android, from `android/` run the applicable Gradle JVM tests, lint and build (`./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`); use synthetic release properties for release validation as documented, never publish during testing. Run isolated PostGIS integration, migration/grants tests, secret/security scans and additional affected checks when available. External services must be mockable; routine unit tests must not require public network access. Preserve meaningful regression coverage instead of deleting or weakening failing tests to obtain a green result.
 
-Avoid broad speculative rewrites.
+Finish with a concise report:
 
-Do not implement future phases merely because their interfaces are visible.
+1. Changed components and important design choices.
+2. Commands actually run and results, including failures and skipped checks.
+3. Compatibility, migration, security or rollback implications.
+4. If live validation is needed: exact operator commands, working directory, prerequisites, expected invariants, targeted diagnostics and sanitized evidence to return.
 
-It is acceptable and encouraged to define stable interfaces, schemas, extension points, TODOs, and ADRs for future phases without implementing them early.
-
----
-
-## Containerization rules
-
-All server-side deployable components MUST be structured for Docker deployment.
-
-Use Docker Compose as the reference integration/development deployment unless the repository explicitly establishes another container orchestrator.
-
-Expected server-side workloads may include:
-
-- API service;
-- ETL/import service;
-- PostgreSQL + PostGIS;
-- Valhalla routing service;
-- optional cache/queue services when justified;
-- scheduled data-refresh jobs.
-
-Requirements:
-
-- pin image/application versions where practical;
-- add healthchecks to long-running services;
-- use named volumes or explicitly documented bind mounts for persistent state;
-- keep secrets out of Git;
-- provide `.env.example` for configuration;
-- ensure containers can be rebuilt from repository state;
-- do not encode host-specific paths unless configurable;
-- do not require privileged containers without strong justification;
-- use migrations for database schema changes;
-- separate one-shot jobs (imports/migrations/tile building) from persistent services where practical.
-
-The Android app is a device application, not a Docker runtime workload. Do not attempt to run the Android application itself in Docker on the target device. Its server dependencies must be Dockerized. A containerized/reproducible mobile build job may be added later if useful.
-
----
-
-## Preferred architecture
-
-Unless an ADR proves a materially better choice, use:
-
-- **Routing engine:** Valhalla
-- **Spatial database:** PostgreSQL + PostGIS
-- **Backend/API:** Python + FastAPI
-- **Mobile:** native Android, Kotlin + Jetpack Compose
-- **Map renderer:** MapLibre Native
-- **Data exchange:** REST/JSON initially, strict OpenAPI schemas
-- **Geometry interchange:** encoded polyline and/or GeoJSON depending on endpoint needs
-- **Database migrations:** Alembic or an equivalent migration system
-- **Tests:** pytest for Python components; appropriate Android unit/UI tests for mobile code
-
-Why Valhalla is preferred:
-
-- dynamic costing;
-- time-dependent routing;
-- turn-by-turn maneuver generation;
-- suitable APIs for matrices, route geometry and navigation.
-
-Do not replace Valhalla with GraphHopper, OSRM, or another engine casually.
-
----
-
-## Data-source policy
-
-### CNG station inventory and prices
-
-Treat the Italian MIMIT / Osservaprezzi Carburanti open datasets as the preferred authoritative source for:
-
-- active fuel-station registry;
-- official station identifier (`idImpianto`);
-- coordinates/address where available;
-- current reported fuel prices;
-- price observation/update timestamps;
-- CNG/`metano` availability.
-
-MIMIT data is expected to refresh periodically (normally daily for downloadable open data). Preserve source timestamps and ingestion timestamps separately.
-
-### OpenStreetMap
-
-Use OpenStreetMap as a complementary geospatial/enrichment source, especially for:
-
-- `amenity=fuel`;
-- `fuel:cng=yes`;
-- `opening_hours`;
-- `phone` / `contact:phone`;
-- brand/operator metadata;
-- access metadata and other map attributes.
-
-Do not silently overwrite authoritative fields from one source with another.
-
-### Source reconciliation
-
-MIMIT stations and OSM features will not share a universal identifier. Implement reconciliation explicitly.
-
-The data model should support:
-
-- MIMIT source ID;
-- OSM type + OSM ID;
-- normalized name/address;
-- spatial distance between source records;
-- match confidence;
-- match method/version;
-- manual overrides;
-- unmatched records;
-- source provenance per field where relevant.
-
-Use deterministic matching where possible. Any fuzzy/spatial matching must have testable thresholds and must not silently create low-confidence joins.
-
-## Opening-hours semantics
-
-Opening-hours logic is arrival-time-aware.
-
-For a candidate CNG station, the relevant status is not merely `open_now`.
-
-Compute and expose status at the predicted station arrival time, for example:
-
-- `open_at_eta`;
-- `station_eta`;
-- `opening_hours`;
-- `opening_hours_source`;
-- `opening_hours_confidence` or validation state where useful.
-
-Timezone handling must be explicit and correct.
-
-If opening hours are missing or unparsable, return an explicit `unknown` state. Never interpret missing hours as open.
-
----
-
-## Candidate-station pruning
-
-Never calculate full detour routes against every CNG station in Italy.
-
-Use a staged candidate-selection pipeline.
-
-### Manual “Add CNG stop” mode
-
-Given the remaining route from the previous waypoint/current origin to the destination:
-
-1. calculate the optimal base route;
-2. construct a spatial corridor around the route;
-3. use a configurable lateral search radius based on vehicle CNG autonomy;
-4. default baseline:
-   `corridor_radius_km = 0.20 * effective_cng_range_km`;
-5. apply configurable sensible minimum/maximum caps;
-6. query candidate stations using PostGIS spatial indexes;
-7. pre-rank/prune cheap spatial candidates;
-8. use Valhalla to compute real road-network detours only for the reduced candidate set;
-9. keep candidates whose **extra travel time** is within the user's maximum detour constraint.
-
-The 20% value is a default policy, not a hard-coded constant. Put it in configuration/domain policy and cover it with tests.
-
-### Predictive refuelling mode
-
-Predictive mode additionally restricts candidates by fuel reachability.
-
-Use:
-
-- estimated remaining CNG range;
-- reserve/safety margin;
-- route progress;
-- route segment reachable before the reserve threshold.
-
-Do not suggest a station that is spatially near the route but unreachable with the estimated remaining fuel.
-
-### Distances
-
-The user-facing “distance from departure or previous stop” must be road-network/route distance from the previous waypoint to the station, not simple Euclidean distance.
-
-Keep Euclidean distance only as a cheap prefiltering metric.
-
----
-
-## Detour definition
-
-Define detour using route cost, not straight-line geometry.
-
-For a base remaining route:
-
-`previous_waypoint → destination`
-
-and a candidate:
-
-`previous_waypoint → station → destination`
-
-compute at minimum:
-
-- base travel time;
-- candidate travel time;
-- extra travel time / detour minutes;
-- base distance;
-- candidate distance;
-- extra distance;
-- distance from previous waypoint to station;
-- ETA at station;
-- ETA at destination.
-
-
----
-
-## Station ranking
-
-Ranking must be explainable and deterministic.
-
-Do not create an opaque “AI score”.
-
-Inputs may include:
-
-- detour minutes;
-- extra distance;
-- distance from previous waypoint;
-- open/closed/unknown at ETA;
-- CNG unit price;
-- price freshness;
-- station-data confidence;
-- optional user preferences.
-
-Store or return enough component values that the mobile UI can explain why a station ranks well.
-
-A closed station should normally be excluded or heavily penalized depending on requested behavior.
-
-An `unknown` opening state must be distinct from `closed`.
-
-Missing price must not automatically make a station unusable.
-
----
-
-## Price semantics
-
-For CNG, model price explicitly as a unit price, normally EUR/kg when supplied by the Italian official dataset.
-
-Recommended fields include:
-
-- `fuel_type`;
-- `unit_price`;
-- `currency`;
-- `unit`;
-- `service_mode` when available;
-- `price_observed_at`;
-- `price_ingested_at`;
-- `price_source`.
-
-Do not present stale prices without exposing their observation timestamp/freshness.
-
-Future estimated refill cost must be a separate derived field and requires a vehicle/tank state model.
-
----
-
-## Mobile client is first-class
-
-The Android application is mandatory, not an optional demo.
-
-Primary stack:
-
-- Kotlin;
-- Jetpack Compose;
-- MapLibre Native.
-
-The mobile client owns presentation and interaction state.
-
-The backend owns routing, spatial computation, ranking, and normalized data.
-
-The backend MUST NOT return UI instructions such as widget placement or color choices.
-
-The API SHOULD return enough structured data to support:
-
-- route preview;
-- route geometry;
-- alternate routes where later supported;
-- “Add stop” categories;
-- CNG candidate list;
-- candidate markers;
-- detour minutes;
-- road distance from previous waypoint;
-- station ETA;
-- opening status at ETA;
-- human-readable opening hours;
-- phone number;
-- CNG unit price + freshness;
-- ranking components;
-- route recomputation after station selection;
-- turn-by-turn maneuvers when navigation is implemented.
-
-Avoid coupling mobile domain models directly to database tables.
-
----
-
-## Core UX contract
-
-The target interaction is:
-
-1. user selects A → B;
-2. route preview is displayed;
-3. user chooses **Add stop**;
-4. user selects **CNG / Metano**;
-5. user provides maximum permitted detour time;
-6. backend returns eligible ranked stations;
-7. mobile client displays map + list;
-8. each station can show:
-   - detour time;
-   - distance from previous waypoint;
-   - ETA at station;
-   - opening hours;
-   - open/closed/unknown at ETA;
-   - phone;
-   - CNG price and timestamp;
-9. user selects a station;
-10. backend recalculates route with the stop as a waypoint;
-11. updated route is shown;
-12. later, predictive mode may initiate the same selection flow proactively.
-
-Keep this contract stable unless a versioned API/ADR changes it.
-
----
-
-## API design rules
-
-Use versioned API paths once public/mobile integration begins, e.g. `/api/v1/...`.
-
-Use strict request/response schemas.
-
-Return machine-readable error codes in addition to human-readable messages.
-
-Do not expose raw internal exceptions.
-
-Use consistent units and document them.
-
-Prefer explicit nullable/unknown states over magic sentinel values.
-
-Include source/freshness metadata for dynamic information.
-
-OpenAPI documentation must stay synchronized with implementation.
-
----
-
-## Database rules
-
-Use PostGIS-native geometry/geography types appropriately.
-
-Create spatial indexes for station geometries.
-
-Do not store route polylines as arbitrary unindexed text when spatial operations require geometry.
-
-Use migrations; never rely on undocumented manual schema edits.
-
-Preserve source raw data or enough provenance to reproduce normalized records.
-
-Design ingestion to be idempotent.
-
-A repeated import of the same source snapshot must not duplicate stations or prices.
-
----
-
-## ETL rules
-
-ETL jobs must be restartable and observable.
-
-Separate stages where useful:
-
-1. fetch;
-2. persist raw snapshot/metadata;
-3. parse;
-4. normalize;
-5. reconcile sources;
-6. validate;
-7. upsert;
-8. publish ingestion metrics.
-
-Do not make successful ingestion dependent on every enrichment source being available.
-
-For example, a temporary Overpass failure should not erase valid MIMIT stations/prices.
-
-Record failures and continue in a controlled degraded mode where safe.
-
----
-
-## Testing strategy
-
-Every phase must contain automated tests appropriate to its scope.
-
-Prioritize:
-
-- parser tests using checked-in small fixtures;
-- normalization tests;
-- source reconciliation tests;
-- PostGIS query/integration tests;
-- routing-adapter tests;
-- candidate-pruning tests;
-- detour math tests;
-- opening-hours-at-ETA tests;
-- scoring tests;
-- API contract tests;
-- migration tests;
-- Android ViewModel/domain tests;
-- selected Compose/UI tests.
-
-External services must be mockable/fixture-driven for automated tests.
-
-
-Live smoke tests are separate and are executed by the human operator when server/network access is required.
-
----
-
-## Performance principles
-
-Optimize only after correctness, but design hot paths consciously.
-
-Spatially prune before routing.
-
-Batch/matrix routing requests where the routing engine supports it.
-
-Avoid N+1 database queries.
-
-Cache immutable or slowly changing computations only with explicit invalidation/freshness rules.
-
-Measure:
-
-- candidate count before/after spatial pruning;
-- routing calls per request;
-- API latency;
-- DB query latency;
-- ETL duration;
-- source reconciliation counts.
-
-Do not add Redis or a queue solely because the project is “large”. Add infrastructure only when a measured or architectural requirement justifies it.
-
----
-
-## Observability
-
-Use structured logging for server-side components.
-
-Include correlation/request IDs where useful.
-
-Expose health endpoints that distinguish:
-
-- process alive;
-- database ready;
-- routing engine ready;
-- latest successful data ingestion;
-
-
-Never log secrets.
-
----
-
-## Security and configuration
-
-No credentials, tokens, API keys, or production endpoints committed to Git.
-
-Use environment variables/secrets.
-
-Provide `.env.example` with safe placeholders.
-
-Validate external inputs.
-
-Apply request timeouts to outbound calls.
-
-Use retry/backoff only where semantically safe.
-
-Do not expose internal database/routing services publicly unless explicitly required; normally expose only the API through the operator's chosen reverse proxy.
-
-The human operator controls public exposure and reverse-proxy configuration unless explicitly asked to add repository examples.
-
----
-
-## Documentation discipline
-
-Keep at minimum:
-
-- root `README.md`;
-- architecture overview;
-- setup/development instructions;
-- Docker deployment instructions;
-- API docs/OpenAPI;
-- data-source notes and licensing/attribution;
-- phase-specific acceptance criteria;
-- ADRs for consequential architectural decisions.
-
-Use `docs/adr/NNNN-title.md` for major decisions.
-
-Important ADR candidates:
-
-- Valhalla selection;
-- MIMIT + OSM source reconciliation;
-- Android/Kotlin/MapLibre choice;
-- candidate-pruning policy;
-- predictive fuel model.
-
----
-
-## Phase gates
-
-A phase is complete only when:
-
-- ALL the points for the phase are reached, none can be skipped
-- implementation for that phase exists;
-- automated tests for the phase pass locally where runnable;
-- Docker/config/docs changes are included;
-- acceptance criteria are documented;
-- human-required live test procedure is supplied;
-- any required live test has been reported successful by the human, or the human explicitly waives it.
-
-When the human reports a failure, debug the current phase first. Do not mask it by advancing architecture.
-
----
-
-## Definition of done for an agent iteration
-
-Before ending an implementation iteration, report:
-
-1. **Changed:** concise list of files/components changed.
-2. **Why:** important design choices.
-3. **Validated locally:** commands/tests actually run and results.
-4. **Live test handoff:** script to be executed, guide if preparation needed.
-5. **Expected result:** concrete outputs/invariants.
-6. **If it fails:** targeted diagnostic commands.
-7. **Next step:** only the next smallest step, not an unrequested implementation.
-
-Never state “works” when only static analysis or mocks passed; name the validation level precisely.
+Local validation and live acceptance are separate. Complete the requested implementation without artificial phase gates, but never label an unverified live operation as accepted.

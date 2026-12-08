@@ -58,7 +58,7 @@ cd android
 ./gradlew --no-daemon lintDebug assembleDebug
 ```
 
-Publish the signed release using the [Android distribution procedure](client-updates.md).
+Release assembly produces an unsigned APK under `app/build/outputs/apk/release/`. Publish the signed APK to GitHub Releases using the [Android distribution procedure](client-updates.md).
 
 ## Backend and map configuration
 

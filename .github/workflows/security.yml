@@ -118,7 +118,7 @@ jobs:
           fi
           test -s "$platform"
           test -x "$ndk"
-          bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -x :app:publishReleaseCompassApk \
+          bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease \
             -PCOMPASS_API_BASE_URL=https://api.example.invalid/ \
             -PCOMPASS_OIDC_ISSUER=https://id.example.invalid/realms/compass \
             -PCOMPASS_OIDC_CLIENT_ID=compass-android

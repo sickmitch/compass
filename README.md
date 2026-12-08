@@ -21,6 +21,8 @@ green ETA and journey progress ring. Loaded routes can support guidance during a
 new routes still require the backend. CNG inventory coverage and routing graph coverage
 are distinct constraints.
 
+Install the production APK from [GitHub Releases](https://github.com/sickmitch/compass/releases/latest).
+
 ## Documentation
 
 | Guide | Purpose |
@@ -60,7 +62,7 @@ deployment or physical-device navigation: the operator runs those gates separate
 `src/compass` contains the API/domain/ETL code; `migrations` contains database migrations;
 `android` contains the client; `tests` contains backend and repository contracts;
 `scripts` contains local tooling and optional operator diagnostics; `dist` contains
-versioned APKs and the update pointer. Docker Compose is the reference server deployment.
+the frozen 0.28.67 migration APK and its legacy update pointer. Docker Compose is the reference server deployment.
 
 Code is GPL-3.0-only; see [LICENSE](LICENSE). Dataset, map and external-provider terms
 remain separate and are documented in the data-source guide. Keep credentials out of Git.
