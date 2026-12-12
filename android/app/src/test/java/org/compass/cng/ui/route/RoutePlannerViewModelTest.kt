@@ -386,7 +386,7 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
-    fun spokenExternalQueryUsesExistingDebounceAndGeographicBias() = runTest {
+    fun spokenDistantAddressUsesExistingDebounceAndSearchBias() = runTest {
         val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
         val clock = Clock.fixed(Instant.parse("2026-11-05T10:00:00Z"), ZoneOffset.UTC)
         val viewModel = RoutePlannerViewModel(repository, clock = clock,
@@ -396,12 +396,12 @@ class RoutePlannerViewModelTest {
         viewModel.openDestinationSearch()
         repository.destinationSuggestionsResult = Result.success(DestinationSuggestions(
             requireNotNull(viewModel.uiState.value.destinationSearchSessionId), 2, emptyList()))
-        viewModel.acceptVoiceQuery("Cerca farmacia")
+        viewModel.acceptVoiceQuery("Portami in Via Roma civico ventotto a Palermo")
         runCurrent(); advanceTimeBy(799); runCurrent()
         assertEquals(0, repository.destinationSuggestCalls)
         advanceTimeBy(1); runCurrent()
         assertEquals(1, repository.destinationSuggestCalls)
-        assertEquals("farmacia", repository.lastDestinationSuggestRequest!!.query)
+        assertEquals("Via Roma, 28 a Palermo", repository.lastDestinationSuggestRequest!!.query)
         assertEquals(here, repository.lastDestinationSuggestRequest!!.context.location)
         assertEquals(0, repository.destinationResolveCalls)
     }

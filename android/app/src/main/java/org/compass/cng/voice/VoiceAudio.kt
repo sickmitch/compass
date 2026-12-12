@@ -33,6 +33,8 @@ class SpeechEndpoint(private val timing: VoiceTiming) {
                 throw VoiceFailure("too_long", "Richiesta troppo lunga. Ripeti con una frase più breve.")
         }
     }
+    // Retain a short acoustic tail without decoding the full endpoint wait.
+    val lastSample get() = minOf(samples, lastSpeech + 320 * 16)
     val firstSample get() = (speechStart - timing.preRollMs * 16).coerceAtLeast(0)
 }
 

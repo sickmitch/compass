@@ -19,11 +19,12 @@ class VoiceCancellation {
 }
 
 data class ModelAsset(val name: String, val url: String, val bytes: Long, val sha256: String)
-data class WhisperModelSpec(val id: String, val encoder: String, val decoder: String,
+data class VoiceModelSpec(val id: String, val model: String,
     val tokens: String, val vad: String, val assets: List<ModelAsset>) {
     init {
         require(id.matches(Regex("[a-z0-9-]+")))
-        require(assets.map { it.name }.toSet() == setOf(encoder, decoder, tokens, vad))
+        require(setOf(model, tokens, vad).size == 3)
+        require(assets.size == 3 && assets.map { it.name }.toSet() == setOf(model, tokens, vad))
         assets.forEach { require(it.name.matches(Regex("[a-zA-Z0-9._-]+")) && it.name !in setOf(".", "..") &&
             it.sha256.matches(Regex("[a-f0-9]{64}")) && it.bytes > 0 && it.url.startsWith("https://")) }
     }
@@ -31,16 +32,15 @@ data class WhisperModelSpec(val id: String, val encoder: String, val decoder: St
 }
 
 object VoiceModelCatalog {
-    private const val BASE = "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/" +
-        "bb53ee204431c90d314c1cc08d28d23e5b7927cc/"
-    val base = WhisperModelSpec("whisper-base-multilingual-int8-v1", "base-encoder.int8.onnx",
-        "base-decoder.int8.onnx", "base-tokens.txt", "silero_vad.onnx", listOf(
-            ModelAsset("base-encoder.int8.onnx", BASE + "base-encoder.int8.onnx", 29120534,
-                "0b8fb1304b6109976038efff5ace81720e00386f3ff6b54ee8c75291ca0a1e11"),
-            ModelAsset("base-decoder.int8.onnx", BASE + "base-decoder.int8.onnx", 130672026,
-                "9759d217388a01b3a4c7c15533201067b48ae819c4daafc8624e64b9409dc02d"),
-            ModelAsset("base-tokens.txt", BASE + "base-tokens.txt", 816730,
-                "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"),
+    private const val BASE = "https://huggingface.co/odinjason/it-asr-int8/resolve/" +
+        "885c031246e7aa8099a881ab560c47a9fa14b744/"
+    internal const val LEGACY_ID = "whisper-base-multilingual-int8-v1"
+    val italian = VoiceModelSpec("fastconformer-it-ctc-int8-v1", "model.int8.onnx",
+        "tokens.txt", "silero_vad.onnx", listOf(
+            ModelAsset("model.int8.onnx", BASE + "model.int8.onnx", 172836959,
+                "f704164c7a1ca23300f7220d78a0f1b74521fef825ec3aaa7cbe531ea156f163"),
+            ModelAsset("tokens.txt", BASE + "tokens.txt", 4365,
+                "955c3b82d9b031aca2447c367975d54ae1b793994ffe4ac9ecc8afd7ccdf87b2"),
             ModelAsset("silero_vad.onnx", "https://github.com/k2-fsa/sherpa-onnx/releases/download/" +
                 "asr-models/silero_vad.onnx", 643854,
                 "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6"),
@@ -48,8 +48,9 @@ object VoiceModelCatalog {
 }
 
 /** Private files, pinned hashes, no archives or credentials. All methods run on the voice worker. */
-class VoiceModels(private val root: File, val spec: WhisperModelSpec = VoiceModelCatalog.base,
+class VoiceModels(private val root: File, val spec: VoiceModelSpec = VoiceModelCatalog.italian,
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .followSslRedirects(false)
         .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
         .callTimeout(15, java.util.concurrent.TimeUnit.MINUTES).build()) {
@@ -57,16 +58,32 @@ class VoiceModels(private val root: File, val spec: WhisperModelSpec = VoiceMode
     fun file(name: String) = File(directory, name)
 
     fun valid(cancel: VoiceCancellation): Boolean = spec.assets.all { matches(file(it.name), it, cancel) }
-    fun remove() { directory.deleteRecursively() }
+    private val legacyDirectory get() = File(root, VoiceModelCatalog.LEGACY_ID)
+    fun hasLegacyModel() = legacyDirectory.isDirectory
+
+    fun remove() {
+        deleteModel(directory)
+        deleteModel(legacyDirectory)
+    }
+
+    private fun deleteModel(folder: File) {
+        if (!folder.deleteRecursively())
+            throw VoiceFailure("storage", "Impossibile rimuovere tutti i file del modello.")
+    }
 
     fun install(cancel: VoiceCancellation, progress: (Int) -> Unit) {
         directory.mkdirs()
-        if (directory.usableSpace < spec.totalBytes + 20_000_000)
-            throw VoiceFailure("storage", "Spazio insufficiente per il modello vocale.")
-        var complete = 0L
-        for (asset in spec.assets) {
+        if (!directory.isDirectory)
+            throw VoiceFailure("storage", "Impossibile preparare lo spazio per il modello vocale.")
+        var remaining = spec.totalBytes
+        val pending = spec.assets.filterNot { asset ->
+            matches(file(asset.name), asset, cancel).also { if (it) remaining -= asset.bytes }
+        }
+        if (pending.isNotEmpty() && directory.usableSpace < remaining + 20_000_000)
+            throw VoiceFailure("storage", "Spazio insufficiente. Puoi rimuovere il vecchio modello e riprovare.")
+        var complete = spec.totalBytes - remaining
+        for (asset in pending) {
             cancel.check()
-            if (matches(file(asset.name), asset, cancel)) { complete += asset.bytes; continue }
             val part = file(asset.name + ".part")
             val call = client.newCall(Request.Builder().url(asset.url).build())
             cancel.cancelNetwork = { call.cancel() }
@@ -103,6 +120,10 @@ class VoiceModels(private val root: File, val spec: WhisperModelSpec = VoiceMode
                 complete += asset.bytes
             } finally { cancel.cancelNetwork = null; part.delete() }
         }
+        cancel.check()
+        // Keep the old files until the replacement has been verified and committed.
+        // Removal can be retried from the dialog if Android cannot delete the files.
+        legacyDirectory.deleteRecursively()
         progress(100)
     }
 

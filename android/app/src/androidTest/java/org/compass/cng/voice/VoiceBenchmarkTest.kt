@@ -13,7 +13,7 @@ import org.junit.Test
 
 /** Opt-in CPU benchmark on a real device, no microphone, downloads or logged transcripts. */
 class VoiceBenchmarkTest {
-    @Test fun whisperBaseOfflineCpu() {
+    @Test fun fastConformerOfflineCpu() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val argument = InstrumentationRegistry.getArguments().getString("voiceBenchmarkFile")

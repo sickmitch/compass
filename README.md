@@ -14,7 +14,7 @@ Jetpack Compose and MapLibre client.
 - Arrival-aware station availability and explainable ranking after spatial pruning.
 - GPS guidance, voice, stop management, PiP, saved-route recovery and automatic APK updates.
 - OSM camera markers and directional approach warnings for verified controls, in guidance and free follow.
-- Offline Italian voice input with downloadable Whisper base, local favorite lookup and existing POI/CNG search.
+- Offline Italian voice input with downloadable NVIDIA FastConformer Italian INT8, local favorite lookup and existing POI/CNG search.
 
 Durations use nominal Valhalla graph costs plus planned dwell. Android shows a pastel
 green ETA and journey progress ring. Loaded routes can support guidance during an outage;

@@ -81,7 +81,7 @@ belong in the mobile app. Provider attribution and storage constraints remain di
 from routing geometry. Android's updater uses a separate download client without API
 authentication; see [client updates](client-updates.md).
 
-Optional Android voice input runs AudioRecord, Silero VAD and Italian Whisper base on a dedicated
+Optional Android voice input runs AudioRecord, Silero VAD and Italian FastConformer INT8 on a dedicated
 CPU worker. After editable confirmation, exact local favorites are selected through the existing
 favorite repository; external queries enter the existing destination/along-route search; CNG
 requests enter existing route-based planning. Models are private, downloadable and SHA-256 pinned.

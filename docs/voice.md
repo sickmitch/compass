@@ -1,12 +1,28 @@
 # On-device speech acceptance
 
-Quality remains unverified after poor recognition on FP4. Test separately from favorite matching. See [ADR 0023](adr/0023-offline-voice-destination-search.md).
+Compass uses FastConformer Italian INT8 through Sherpa-ONNX `nemo_ctc` with
+16 kHz mono audio and 80 features. The roughly 174 MB download contains the CTC graph,
+tokens and Silero VAD. Files live in private, versioned storage outside Android backup.
+The app checks sizes and SHA-256 and installs each complete file atomically.
+
+After upgrading from Whisper, open the microphone and approve the new download.
+A failed or cancelled download leaves the old files for rollback. The app removes those
+files after the new model is verified. If space is tight, use `Rimuovi vecchio modello`
+before retrying. This affects the voice models only. App data and user settings
+remain available, as does typed search while the new model is downloading.
+
+Say the type and full name of the street, then `civico` and the number, then the
+municipality or hamlet. In that explicit civic context, Compass converts unambiguous
+cardinals to digits. Road identifiers such as `Strada statale sedici` stay attached
+to their road type. Street names such as `Via Primo Maggio` and `Via Quattro Novembre`
+retain their original form. Check and edit the transcription before pressing `Usa testo`.
+The app sends only the confirmed text through the existing search flow.
 
 ## Operator phone checks
 
 Run these checks while stationary:
 
-1. In destination search open the microphone, approve the approximately 162 MB model download,
+1. In destination search open the microphone, approve the approximately 174 MB model download,
    then `Parla` and grant microphone access. Wait for `Parla usando il microfono del telefono`
    before speaking. Say `Portami in Via Roma numero ventotto Verona`, pause, inspect/edit the
    transcript and choose `Usa testo`. Expect the existing result list and manual selection.
@@ -18,9 +34,9 @@ Run these checks while stationary:
    planning controls. Without a valid route, expect an instruction to set one first, not a
    generic Places result masquerading as the CNG inventory. Test ordinary intermediate-stop
    voice search as well as origin/destination search.
-4. Disable networking **after** installing the model. Recognition and choosing Lavoro must
-   still work. External POIs/new route calculation may fail through the existing offline/error
-   behavior; this is not an offline geocoder or routing engine. Restore networking afterwards.
+4. Run the WAV benchmark in airplane mode after installing the model. Offline transcription
+   requires only the local model files. The destination search screen still follows backend
+   availability, so testing Places results requires a connected backend.
 5. Pause for less than 1.2 s inside a phrase: recording should continue. Silence at the start
    should report no speech after about 8 s; speech beyond 20 s should ask for a shorter request.
    Check that the first/last words survive ordinary pauses. Try backgrounding while listening
@@ -30,7 +46,7 @@ Run these checks while stationary:
    supported input is the **phone microphone**, including with a headset connected. An unavailable
    route or call must yield an interruption/error, not a silent successful result.
 7. Cancel a model download and retry: verified complete files are reused, partial ones restarted.
-   Delete via `Rimuovi modello scaricato`: the next voice request must offer download again.
+   Delete via `Rimuovi modelli scaricati`: the next voice request must offer download again.
    Check the dialog and license viewer in both themes and with the keyboard visible.
 
 ## Reproducible CPU benchmark (optional device test)
@@ -55,10 +71,9 @@ adb shell run-as org.compass.cng.debug rm files/voice-benchmark.wav
 ```
 
 Expected: one instrumentation test passes, with three numbered runs producing `load_ms`,
-`record_ms`, `audio_ms`, `inference_ms`, `loaded_pss_kb`, `inference_pss_kb` and `total_ms`.
+`verify_ms`, `record_ms`, `audio_ms`, `inference_ms`, `loaded_pss_kb`, `inference_pss_kb` and `total_ms`.
 For supplied WAVs, `record_ms` is only buffer preparation; actual microphone timing is measured
-by the normal UI flow under `CompassVoice`. `load_ms` includes checksum verification and native
-model construction. PSS is whole-process sampled memory, **not peak recognizer memory**.
+by the normal UI flow under `CompassVoice`. `verify_ms` measures file verification and `load_ms` measures native model construction. PSS is whole-process sampled memory, **not peak recognizer memory**.
 The models are re-created for each run, but OS filesystem caches may remain warm. Without the
 explicit argument the instrumentation benchmark is skipped, not reported as measured.
 
@@ -81,8 +96,7 @@ adb shell dumpsys meminfo org.compass.cng.debug
 Return the failing numbered scenario, phone/Android version, visible error and these bounded logs
 after checking for unrelated sensitive information. Do not return server credentials or private
 audio. Missing models/network failures must leave typed search available. The download needs
-GitHub/Hugging Face access but does not send recordings. Whisper may misrecognize short proper
-names: editable confirmation remains intentional. Very short words/noise may fail VAD onset;
+GitHub/Hugging Face access but does not send recordings. The model can misrecognize short proper names. Check the editable transcription. Very short words/noise may fail VAD onset;
 thresholds require device/cabin evidence before tuning.
 
 The synchronous JNI decoder cannot be killed safely mid-call. Cancellation suppresses delivery
@@ -93,7 +107,7 @@ segments have 16 KiB alignment; static alignment inspection alone is not a devic
 
 ## Quality measurement and operator handoff
 
-The next gate uses the operator's examples plus a broader set of actual favorite labels,
+For Fairphone 4 acceptance, use recorded utterances covering favorite labels,
 addresses, civic numbers, businesses, ambiguous names and silence/noise negatives. Report
 raw word errors separately from whether the **correct favorite/place** is recovered; `5` versus
 `cinque` need not change the intended destination. Use identical recordings for A/B runs and

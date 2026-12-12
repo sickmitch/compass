@@ -42,6 +42,17 @@ class VoiceTest {
         assertEquals("Via Roma, 2001", ItalianVoiceQuery.normalize("Via Roma civico duemila uno"))
         assertEquals("Viale San José", ItalianVoiceQuery.normalize("viale San José"))
     }
+    @Test fun roadNumbersOrdinalsAndNearbyPlaceWordsStayDistinct() {
+        assertEquals("Strada statale 16 Adriatica, 42 bis", ItalianVoiceQuery.normalize(
+            "Portami in Strada statale numero sedici Adriatica civico quarantadue bis",
+        ))
+        for (name in listOf("Via Primo Maggio", "Via 1° Maggio", "Via 4 Novembre",
+            "Via delle Tre Case frazione San José", "Via Roma numero 12/A", "Via Roma numero 12 5"))
+            assertEquals(name, ItalianVoiceQuery.normalize(name))
+        assertEquals("Via Roma, 12 a Roverchiara", ItalianVoiceQuery.normalize(
+            "Via Roma numero dodici a Roverchiara",
+        ))
+    }
     @Test fun exactFavoriteMatchesPrecedeExternalSearchAndCollisionsStayAmbiguous() {
         val coordinate = Coordinate(45.0, 9.0)
         val work = FavoritePlace("1", "Lavoro", coordinate)
@@ -104,8 +115,8 @@ class VoiceTest {
         try {
             val content = "fixture".toByteArray()
             val sha = MessageDigest.getInstance("SHA-256").digest(content).joinToString("") { "%02x".format(it) }
-            val names = listOf("encoder.onnx", "decoder.onnx", "tokens.txt", "vad.onnx")
-            val spec = WhisperModelSpec("test", names[0], names[1], names[2], names[3],
+            val names = listOf("model.int8.onnx", "tokens.txt", "vad.onnx")
+            val spec = VoiceModelSpec("test", names[0], names[1], names[2],
                 names.map { ModelAsset(it, "https://example.test/$it", content.size.toLong(), sha) })
             var calls = 0
             var corrupt = false
@@ -115,12 +126,21 @@ class VoiceTest {
                     .body((if (corrupt) "broken!" else "fixture").toResponseBody()).build()
             }.build()
             val models = VoiceModels(root, spec, client)
+            val legacy = File(root, VoiceModelCatalog.LEGACY_ID).apply { mkdir() }
+            val oldModel = File(legacy, "base-encoder.int8.onnx").apply { writeText("old") }
+            assertTrue(models.hasLegacyModel())
             assertFalse(models.valid(VoiceCancellation()))
+            corrupt = true
+            assertThrows(VoiceFailure::class.java) { models.install(VoiceCancellation()) {} }
+            assertEquals("old", oldModel.readText())
+            calls = 0
+            corrupt = false
             models.install(VoiceCancellation()) {}
-            assertEquals(4, calls)
+            assertEquals(3, calls)
+            assertFalse(models.hasLegacyModel())
             assertTrue(models.valid(VoiceCancellation()))
             models.install(VoiceCancellation()) {}
-            assertEquals(4, calls)
+            assertEquals(3, calls)
             models.file(names[0]).writeText("broken!")
             assertFalse(models.valid(VoiceCancellation()))
             corrupt = true

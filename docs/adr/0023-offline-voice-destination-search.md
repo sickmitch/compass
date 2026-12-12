@@ -2,7 +2,7 @@
 
 ## Status
 
-Implemented for Android 0.28.55. Physical-device recognition, audio routing and performance
+Implemented for Android 0.28.55. [ADR 0028](0028-fastconformer-italian-voice.md) replaces the Whisper model choice. Physical-device recognition, audio routing and performance
 acceptance remain pending; compilation and fixture tests do not establish those results.
 The operator reported poor recognition on FP4 on 6 November 2026: the quality gate has failed.
 See [0.28.56 investigation and general favorite matching](../voice.md).

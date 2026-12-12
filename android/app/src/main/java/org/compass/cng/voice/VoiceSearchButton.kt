@@ -81,7 +81,7 @@ fun VoiceSearchButton(enabled: Boolean, onQuery: (String) -> Unit) {
                 if (state.busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 if (state.message.isNotBlank()) Text(state.message)
                 state.downloadPercent?.let { Text("Download: $it%") }
-                if (!state.hasModel && !state.busy) Text("Modello vocale: circa 162 MB. Il download è necessario solo la prima volta.")
+                if (!state.hasModel && !state.busy) Text("Modello vocale: circa 174 MB. Il download è necessario solo la prima volta.")
                 if (state.phase == VoicePhase.SUCCESS) {
                     OutlinedTextField(value = draft, onValueChange = { if (it.length <= 200) draft = it },
                         label = { Text("Richiesta riconosciuta") }, modifier = Modifier.fillMaxWidth())
@@ -94,7 +94,12 @@ fun VoiceSearchButton(enabled: Boolean, onQuery: (String) -> Unit) {
                         Uri.parse("package:${context.packageName}")))
                 }) { Text("Impostazioni app") }
                 TextButton(onClick = { showLicenses = true }) { Text("Licenze") }
-                if (state.hasModel && !state.busy) TextButton(onClick = controller::removeModel) { Text("Rimuovi modello scaricato") }
+                if (state.hasLegacyModel && !state.hasModel && !state.busy)
+                    Text("È disponibile un nuovo modello per l’italiano. Scaricalo per riattivare la voce.")
+                if ((state.hasModel || state.hasLegacyModel) && !state.busy)
+                    TextButton(onClick = controller::removeModel) {
+                        Text(if (state.hasModel) "Rimuovi modelli scaricati" else "Rimuovi vecchio modello")
+                    }
             }
         },
         confirmButton = {
@@ -116,7 +121,7 @@ fun VoiceSearchButton(enabled: Boolean, onQuery: (String) -> Unit) {
         confirmButton = { TextButton(onClick = { showLicenses = false }) { Text("Chiudi") } })
     if (consent) AlertDialog(onDismissRequest = { consent = false },
         title = { Text("Scaricare il modello vocale?") },
-        text = { Text("Scaricherò circa 162 MB da Hugging Face e GitHub. Potrebbero essere usati i dati mobili. Il modello resta nello spazio privato dell’app.") },
+        text = { Text("Scaricherò circa 174 MB da Hugging Face e GitHub. Potrebbero essere usati i dati mobili. Il modello resta nello spazio privato dell’app.") },
         confirmButton = { TextButton(onClick = { consent = false; controller.download() }) { Text("Scarica") } },
         dismissButton = { TextButton(onClick = { consent = false }) { Text("Annulla") } })
 }

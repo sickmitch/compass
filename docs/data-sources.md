@@ -2,20 +2,21 @@
 
 ## Offline voice models and runtime
 
-Android uses the official sherpa-onnx 2.0.1 CPU AAR (Apache-2.0), ONNX Runtime
-(MIT), multilingual OpenAI Whisper base exported to int8 ONNX (MIT), and Silero VAD (MIT).
-The complete corresponding license texts and upstream links are packaged in
-`android/app/src/main/assets/voice-licenses.txt`, accessible through `Licenze` in the voice dialog.
-Dataset/map/provider terms elsewhere in this document remain separate.
+Compass uses NVIDIA FastConformer Hybrid Large PC Italian (CC BY 4.0).
+OpenVoiceOS exported the CTC graph to ONNX, krut42 quantized the MatMul weights to INT8
+and added Sherpa metadata, and odinjason packaged the model and tokens. Compass uses
+the published bytes at revision `885c031246e7aa8099a881ab560c47a9fa14b744`.
+See [original model](https://huggingface.co/nvidia/stt_it_fastconformer_hybrid_large_pc),
+[ONNX export](https://huggingface.co/OpenVoiceOS/stt_it_fastconformer_hybrid_large_pc_onnx),
+[quantized source](https://huggingface.co/krut42/voice-fastconformer-it-ctc-int8),
+[distribution](https://huggingface.co/odinjason/it-asr-int8/tree/885c031246e7aa8099a881ab560c47a9fa14b744)
+and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-Whisper assets are pinned to Hugging Face repository `csukuangfj/sherpa-onnx-whisper-base`,
-revision `bb53ee204431c90d314c1cc08d28d23e5b7927cc`; model SHA-256 values and exact sizes are
-in `VoiceModelCatalog` (`voice/VoiceModels.kt`). Silero comes from the official sherpa
-`asr-models` release, also with a pinned checksum. The official runtime AAR is separately
-SHA-256 pinned in `android/app/build.gradle.kts`. The app downloads models only after consent
-and validates them before installation/loading; no model weights are stored in Git.
-See [ADR 0023](adr/0023-offline-voice-destination-search.md) for official API/model references
-and [the device gate](voice.md) for unmeasured runtime limits.
+The official Sherpa-ONNX 2.0.1 CPU AAR (Apache-2.0) includes ONNX Runtime (MIT).
+Silero VAD (MIT) comes from the official Sherpa-ONNX model release. Gradle pins the AAR.
+`VoiceModelCatalog` pins the exact size and SHA-256 of every downloaded model file.
+Credits and license links are available from `Licenze` in the voice dialog.
+The voice [device procedure](voice.md) describes the separate download and checks.
 
 ## MIMIT / Osservaprezzi Carburanti
 

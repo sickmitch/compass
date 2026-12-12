@@ -19,17 +19,45 @@ object ItalianVoiceQuery {
         }
         put("cento", 100)
     }
+    private val numberWords = """([\p{L}\d]+(?: [\p{L}\d]+){0,5})(?![\p{L}\d°ºª/.-])"""
+    private val numberedRoad = Regex(
+        """\b(strada (?:statale|provinciale|regionale)|SS|SP|SR) (?:numero )?$numberWords""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val civicMarker = Regex("""\b(?:numero civico|civico|numero) $numberWords""", RegexOption.IGNORE_CASE)
+
+    /** Parse only after an explicit marker. Never join separate digit groups. */
+    private fun leadingNumber(text: String): Pair<String, String>? {
+        val words = text.split(' ')
+        val first = words.first()
+        if (first.all { it in '0'..'9' }) {
+            if (first.length !in 1..4 || words.getOrNull(1)?.firstOrNull()?.isDigit() == true) return null
+            return first to text.drop(first.length)
+        }
+        for (count in words.size downTo 1) {
+            val prefix = words.take(count)
+            if (prefix.any { word -> word.any(Char::isDigit) }) continue
+            val value = civic(prefix.joinToString("")) ?: continue
+            return value.toString() to text.drop(prefix.sumOf { it.length } + count - 1)
+        }
+        return null
+    }
+
     fun normalize(raw: String): String {
         var text = Normalizer.normalize(raw, Normalizer.Form.NFC).replace(Regex("\\s+"), " ").trim()
             .trim(' ', '.', '!', '?', '"')
         val hasCommand = commands.containsMatchIn(text)
         text = text.replaceFirst(commands, "")
         if (hasCommand) text = text.replaceFirst(preposition, "").trim()
-        text = text.replace(Regex("\\b(?:numero civico|civico|numero)\\s+([\\p{L}\\d]+(?:\\s+[\\p{L}\\d]+){0,5})", RegexOption.IGNORE_CASE)) {
-            val words = it.groupValues[1].split(' ')
-            val count = (words.size downTo 1).firstOrNull { n -> civic(words.take(n).joinToString("")) != null }
-            if (count == null) it.value else ", ${civic(words.take(count).joinToString(""))}" +
-                words.drop(count).joinToString(" ").let { tail -> if (tail.isEmpty()) "" else " $tail" }
+        // A numbered road is not a house number. Keep its designation attached to the road.
+        text = numberedRoad.replace(text) { match ->
+            val number = leadingNumber(match.groupValues[2])
+            if (number == null) match.value else
+                "${match.groupValues[1]} ${number.first}${number.second}"
+        }
+        text = civicMarker.replace(text) { match ->
+            val number = leadingNumber(match.groupValues[1])
+            if (number == null) match.value else ", ${number.first}${number.second}"
         }
         text = text.replace(Regex("\\s+,"), ",").replace(Regex(",\\s*,"), ",")
         // Normalize street markers without rewriting names such as Via Quattro Novembre.

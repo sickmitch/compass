@@ -12,8 +12,8 @@ An imported regional graph enables native Valhalla rerouting for active car navi
 when the backend is unavailable; see [offline routing](offline-routing.md) for initial car planning and compatible coverage. Routing graphs do not guarantee downloaded visual map coverage.
 
 Automatic place search waits 800 ms after the last edit; explicit search remains immediate.
-The search microphone transcribes Italian locally with sherpa-onnx/Whisper base after an explicit
-approximately 162 MB model download. Review/edit the recognized text before `Usa testo`.
+The search microphone transcribes Italian locally with NVIDIA FastConformer INT8 and
+Sherpa-ONNX after a one-time download of about 174 MB. Review/edit the recognized text before `Usa testo`.
 Voice favorite resolution uses the whole saved catalog, including articles/possessives, number
 forms and joined/split words. Partial names, minor spelling errors and ambiguous favorites require
 a choice. The FP4 field test exposed poor raw recognition quality, which remains under
