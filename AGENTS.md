@@ -88,3 +88,19 @@ Finish with a concise report:
 4. If live validation is needed: exact operator commands, working directory, prerequisites, expected invariants, targeted diagnostics and sanitized evidence to return.
 
 Local validation and live acceptance are separate. Complete the requested implementation without artificial phase gates, but never label an unverified live operation as accepted.
+
+## Token and context efficiency
+
+- Prefer targeted repository exploration over full repository scans.
+- Use `rg` and `git ls-files` to locate relevant code before reading files.
+- Read only the relevant sections of large files.
+- Avoid reading generated files, binaries, dependencies, caches, build artifacts and large datasets unless strictly necessary.
+- Limit command output to relevant information.
+- Do not repeatedly read unchanged files.
+- Reuse established findings instead of restarting investigations.
+- Avoid subagents unless parallel investigation provides a clear benefit.
+- Prefer targeted tests during development and broader validation when required.
+- Do not perform unrelated refactoring.
+- Avoid redundant plans, explanations and progress summaries.
+- Keep final responses concise: changes, validation, unresolved issues.
+- Preserve correctness, security and necessary validation over token savings.
