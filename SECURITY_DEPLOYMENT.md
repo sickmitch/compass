@@ -200,6 +200,45 @@ dc logs --since 10m --tail 40 api valhalla scheduled-updates
 
 Review diagnostics locally. Return status codes, health, runtime version and sanitized error categories only. Confirm an authorized Android client can calculate a route, find a destination and CNG candidate, retrieve an offline package and resume navigation. Verify two identities while budgets are shared across API processes; size budgets with representative navigation and offline downloads. Monitor 401/403/429/503 counts and aggregate provider usage. Verify the next scheduled job and retain the previous graph for rollback.
 
+### Staging checks before public exposure
+
+Keep ingress closed pending sign-off. Compare the deployed routes with the
+[API contract](docs/openapi.json) and verify this access matrix.
+
+The following paths come from the routers registered by `src/compass/api/main.py`. Paths below use the prefix `/api/v1` unless they begin with `/health`. No WebSocket handler is registered.
+
+| Production access | Method | Resources and downstream work |
+| --- | --- | --- |
+| Public | GET | `/health/live`, static process metadata |
+| Account | GET | `/auth/check`, `/data-freshness` (database) |
+| Account | POST | `/routes`, `/routes/with-intermediate-stop`, `/routes/with-intermediate-stops`, `/routes/with-cng-stop`, `/routes/with-cng-itinerary` (routing, some also use PostGIS) |
+| Account | POST | `/cng/corridor-candidates`, `/cng/detour-candidates`, `/cng/ranked-candidates`, `/cng/predictive-candidates` (spatial pruning, routing, matrices, ranking) |
+| Account | GET | `/cng/stations/{mimit_station_id}` (shared station inventory) |
+| Account | POST | `/destinations/suggest`, `/destinations/resolve`, `/places/search-along-route`, `/places/search-along-route/resolve` (search sessions, billable provider calls, route evaluations) |
+| Account | GET | `/places/search` (configured geocoder), `/offline-routing/packages`, `/offline-routing/packages/{filename}` (manifest and large files) |
+| Account | GET | `/enforcement`, `/enforcement/association`, `/enforcement/map-package` (shared road-control inventory) |
+| Account | POST | `/enforcement/road-context`, `/enforcement/approach` (GPS trace, Valhalla and PostGIS) |
+| Admin with account entitlement | GET | `/health/ready`, `/destinations/metrics`, `/places/search-along-route/metrics` |
+| Disabled in production | GET | `/docs`, `/redoc`, `/openapi.json`, `/docs/oauth2-redirect` |
+
+* PostgreSQL stores public station, price, ingestion, reconciliation and enforcement data. New tables store HMAC-derived identity/IP keys, counts and lease IDs with expiry; expired records are reclaimed during admission. Production search and route handlers reviewed do not write user GPS history to application business tables. Search sessions retain transient queries, results and selection references in process until expiry/collection. Conditional logging at Valhalla, PostgreSQL, ingress, identity and provider boundaries must be inspected on staging.
+* Search session content is worker-local. Keep a single API worker or enforce affinity across the whole suggest/resolve exchange. Admission is shared regardless of affinity. Cancellation and pressure tests with the actual Valhalla/PostGIS graph are a staging gate. Budgets bound calls, not the invoice; configure upstream project quotas as well.
+* Favorites, vehicle settings, parking and last trip are device-local. Shared devices need separate Android profiles if users require local confidentiality. Package files and the public station inventory are common resources. Subscription entitlement is the operator-managed API client role. Refresh revocation and logout at the IdP can leave an already issued access token valid until its configured expiry and skew.
+* Infrastructure secrets provided to an individual service can be read by administrators of that daemon. Image tags alone cannot identify a reviewed production image. Record exact release digests and scan them before opening ingress. Billing, provider licensing and commercial terms require separate review.
+* Protect logs and backups with explicit access and expiry policies. No cleanup or migration of operator data has been run in this work. Readiness must be checked using an administrative identity, including after a graph switch.
+
+Exercise cancellation, per-account and IP pressure, lease expiry and recovery across workers.
+Verify one account cannot resolve another's place references. Check body and range limits,
+timeouts, provider quota errors, sanitized responses and logs, TLS and redirect rejection.
+Review parameter binding, fixed job arguments and archive path containment after changes.
+Confirm the scheduler socket stays isolated and all service images pass the configured scans.
+
+Inspect the merged production manifest for disabled cleartext and backup, protected jobs,
+private update FileProvider and the intended browser callback. Test browser interruption,
+process recreation, rotation, revocation, logout and compatible signed upgrades with saved
+profiles and navigation. Verify requests cannot cross origins or switch accounts in flight.
+Check historical migration test passwords for reuse even if secret scans pass.
+
 ## Secret incident and rollback
 
 Inventory the reported `.env.before-phase15`, historical deployments, old clones, APK build systems, CI artifacts, forks, cached diffs and backups. Determine affected providers without printing values. Where exposure is possible, replace shared Basic credentials, database credentials, Google Places and TomTom keys under operator approval, restrict scopes, disable old values, confirm provider revocation and review historical usage/billing. Record identifiers and completion dates only. Inventory signing keys, CI tokens and OIDC material separately if evidence indicates exposure.

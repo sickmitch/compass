@@ -50,10 +50,9 @@ The fixed endpoint pair is deliberate Phase 9 test scope, not a mobile navigatio
 - The selected route is not synthesized from matrix estimates: it is recomputed by Valhalla through
   the official station waypoint.
 
-
 ## References
 
 - [ADR 0008: arrival-time availability and ranking](0008-arrival-time-availability-and-ranking.md)
 - [ADR 0009: stable public API and selected-stop routing](0009-stable-public-api-and-freshness.md)
 - [ADR 0010: Android client foundation](0010-android-client-foundation.md)
-- [Phase 9 acceptance criteria](../phases/phase-9-acceptance.md)
+- [Phase 9 acceptance criteria](../android.md#device-validation-and-diagnostics)

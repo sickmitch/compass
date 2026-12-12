@@ -37,11 +37,11 @@ from compass.ranking.domain import (
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import BaseRoute
 
-PHASE6_VERIFIER = Path(__file__).parents[1] / "scripts" / "validate-phase6-live.py"
+RANKING_VERIFIER = Path(__file__).parents[1] / "scripts" / "validate-ranking.py"
 
 
-def _load_phase6_verifier() -> ModuleType:
-    specification = importlib.util.spec_from_file_location("phase6_live_verifier", PHASE6_VERIFIER)
+def _load_ranking_verifier() -> ModuleType:
+    specification = importlib.util.spec_from_file_location("ranking_verifier", RANKING_VERIFIER)
     assert specification is not None
     assert specification.loader is not None
     module = importlib.util.module_from_spec(specification)
@@ -278,7 +278,7 @@ def test_ranked_candidates_exposes_arrival_availability_price_and_score(
         "availability_multiplier": 1.0,
     }
 
-    verifier = _load_phase6_verifier()
+    verifier = _load_ranking_verifier()
     with_closed = copy.deepcopy(body)
     with_closed["ranking_policy"][
         "closed_candidate_policy"
@@ -329,10 +329,10 @@ def test_legacy_ranked_request_keeps_network_metrics_response_compatible(
     assert "excluded_by_range_count" not in response.json()["network_evaluation"]
 
 
-def test_phase6_live_verifier_rejects_spaced_sunday_off_reported_open(
+def test_ranking_live_verifier_rejects_spaced_sunday_off_reported_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    verifier = _load_phase6_verifier()
+    verifier = _load_ranking_verifier()
     payload = _post_fixture_result(monkeypatch).json()
     candidate = payload["candidates"][0]
     sunday_eta = datetime.fromisoformat("2026-08-30T08:02:00+02:00")

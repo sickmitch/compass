@@ -18,7 +18,8 @@ Jetpack Compose and MapLibre client.
 
 Durations use nominal Valhalla graph costs plus planned dwell. Android shows a pastel
 green ETA and journey progress ring. Loaded routes can support guidance during an outage;
-new routes still require the backend. CNG inventory coverage and routing graph coverage
+compatible regional graphs also support initial car routes with ordinary waypoints.
+New CNG planning and provider searches require the backend. CNG inventory coverage and routing graph coverage
 are distinct constraints.
 
 Install the production APK from [GitHub Releases](https://github.com/sickmitch/compass/releases/latest).
@@ -28,17 +29,17 @@ Install the production APK from [GitHub Releases](https://github.com/sickmitch/c
 | Guide | Purpose |
 | --- | --- |
 | [Architecture](docs/architecture.md) | Component boundaries and data flow |
-| [Public deployment](SECURITY_DEPLOYMENT.md) / [Security audit](SECURITY_AUDIT.md) | Single Compose deployment, Keycloak login, restricted database roles and cutover checks |
+| [Public deployment](SECURITY_DEPLOYMENT.md) | Single Compose deployment, Keycloak login, restricted database roles and cutover checks |
 | [Deployment](docs/deployment.md) | Docker setup, data imports, graph operations and diagnostics |
 | [Scheduled updates](docs/scheduled-updates.md) | Stable map storage; maps then velox/Tutor nightly from 03:00; CNG hourly 07:00–20:00; offline ZIPs Sunday 01:00, Europe/Rome |
 | [API](docs/api.md) / [OpenAPI](docs/openapi.json) | Requests, responses, units and errors |
 | [Android](docs/android.md) | Toolchain, configuration and device diagnostics |
 | [Offline routing](docs/offline-routing.md) | Android initial/offline waypoint planning, rerouting and regional graph import |
 | [Client updates](docs/client-updates.md) | APK publishing, signing and installation |
-| [Enforcement snapshots](docs/phases/enforcement-packages.md) | Backend association evidence and client-integration limits |
+| [Enforcement snapshots](docs/enforcement.md#snapshots) | Backend association evidence and client-integration limits |
 | [Data sources](docs/data-sources.md) | Provenance, attribution and licensing |
-| [History](docs/history.md) / [ADRs](docs/adr/) | Condensed milestones and design decisions |
-| [Current release gate](docs/offline-routing.md#download-and-automatic-updates-in-02864) | 0.28.64 downloads and updates subscribed offline areas; phone checks pending |
+| [ADRs](docs/adr/) | Architectural decisions |
+| [Device acceptance](docs/android.md#device-validation-and-diagnostics) | Navigation, offline areas, speech and upgrade checks |
 
 ## Local validation
 
@@ -47,10 +48,10 @@ With Python 3.12+ and development dependencies installed:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
-.venv/bin/ruff check src tests scripts
+.venv/bin/ruff check src tests scripts tools
 .venv/bin/pytest -q -m 'not integration'
 .venv/bin/python scripts/export-openapi.py --check
-docker compose --profile routing config --quiet
+docker compose --env-file .env.example --profile routing config --quiet
 ```
 
 Database integration tests require an isolated PostGIS database. Android JVM tests and

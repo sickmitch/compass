@@ -68,7 +68,7 @@ draws all stop markers and separates maneuvers by leg. The manual single-stop fl
 
 ## References
 
-- [Phase 10 acceptance criteria](../phases/phase-10-acceptance.md)
+- [Phase 10 acceptance criteria](../android.md#device-validation-and-diagnostics)
 - [ADR 0006: autonomy-aware spatial candidate pruning](0006-autonomy-aware-spatial-candidate-pruning.md)
 - [ADR 0007: batched network detour evaluation](0007-batched-network-detour-evaluation.md)
 - [ADR 0011: Android manual CNG-stop workflow](0011-android-manual-cng-stop-workflow.md)

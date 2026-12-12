@@ -1,11 +1,12 @@
 """Local API/Valhalla smoke test with synthetic OSM traces, never an actual device trace.
 
-Run: docker compose exec -T api python3 < scripts/check-enforcement-approach.py
+Run: see docs/enforcement.md for loopback authentication
 No import, update, paid provider call or database write is performed.
 """
 import base64
 import json
 import os
+import sys
 
 import httpx
 from sqlalchemy import text
@@ -15,7 +16,12 @@ from compass.enforcement.approach import project
 from compass.routing.domain import Coordinate
 
 headers = {"Content-Type": "application/json"}
-if os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
+if os.environ.get("AUTH_MODE") == "oidc":
+    token = sys.stdin.readline().strip()
+    if not token:
+        raise SystemExit("Supply an account access token on stdin")
+    headers["Authorization"] = "Bearer " + token
+elif os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
     credentials = os.environ["API_AUTH_USERNAME"] + ":" + os.environ["API_AUTH_PASSWORD"]
     headers["Authorization"] = "Basic " + base64.b64encode(credentials.encode()).decode()
 

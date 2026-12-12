@@ -9,8 +9,7 @@ recovery, ordinary and CNG stops, voice guidance and manual/off-route recalculat
 ETA uses nominal route duration plus remaining dwell. The ETA badge and whole-journey
 progress ring are green. Cached geometry permits guidance on an already loaded route.
 An imported regional graph enables native Valhalla rerouting for active car navigation
-when the backend is unavailable; see [offline routing](offline-routing.md) for the initial
-device-validation increment. Routing graphs do not guarantee downloaded visual map coverage.
+when the backend is unavailable; see [offline routing](offline-routing.md) for initial car planning and compatible coverage. Routing graphs do not guarantee downloaded visual map coverage.
 
 Automatic place search waits 800 ms after the last edit; explicit search remains immediate.
 The search microphone transcribes Italian locally with sherpa-onnx/Whisper base after an explicit
@@ -18,32 +17,32 @@ approximately 162 MB model download. Review/edit the recognized text before `Usa
 Voice favorite resolution uses the whole saved catalog, including articles/possessives, number
 forms and joined/split words. Partial names, minor spelling errors and ambiguous favorites require
 a choice. The FP4 field test exposed poor raw recognition quality, which remains under
-[investigation](phases/android-0.28.56-voice-quality.md); improved favorite lookup is not a claim
+[investigation](voice.md); improved favorite lookup is not a claim
 that acoustic transcription is fixed.
 External POIs use the existing online search; metano requests use CNG planning for an existing
 driving route. Models can be removed in the voice dialog. The supported recording input is the
 phone microphone, including with Bluetooth connected. See the
-[voice acceptance and benchmark](phases/android-0.28.55-offline-voice.md) for limits and diagnostics.
+[voice acceptance and benchmark](voice.md) for limits and diagnostics.
 
 Camera look-ahead reads only the required route points instead of copying the complete
-geometry on each frame. See [performance validation](phases/android-0.28.50-performance.md)
-for the backend connection-pooling changes and operator checks.
+geometry on each frame. See [performance validation](#device-validation-and-diagnostics)
+for operator checks.
 
 Theme options include automatic ambient-light selection with hysteresis and a two-second
 stability delay. Devices without a light sensor fall back to the system theme; see the
-[device checks](phases/android-0.28.51-ambient-theme.md).
+[device checks](#device-validation-and-diagnostics).
 
 Base follow includes parking saving. Arrival notices auto-dismiss after five seconds.
 Maneuvers use at most three speed-dependent voice alerts; see the
-[guidance checks](phases/android-0.28.52-guidance.md).
+[guidance checks](#device-validation-and-diagnostics).
 
 Autovelox/Tutor inventory icons now share a bounded package repository and local last-area cache
 between navigation and free follow. Verified directional approaches now show a distance/limit card
 and one spoken warning per passage. Inventory points without road/direction proof remain map-only.
 Tutor average-speed tracking is still pending; offline alerts are limited to a recently verified
-in-memory corridor. See [the approach device checks](phases/android-0.28.54-enforcement-approach.md).
+in-memory corridor. See [the approach device checks](enforcement.md#device-checks).
 Markers now use a stable 40 dp pastel-yellow camera and larger limit labels; verified approach
-cards share that palette. See [visibility checks](phases/android-0.28.57-enforcement-visibility.md).
+cards share that palette. See [visibility checks](enforcement.md#device-checks).
 
 ## Build and local validation
 
@@ -94,36 +93,69 @@ cd ..
 No token is committed. If a chosen style requires credentials, inject a protected style URL using
 the operator's normal secret/configuration mechanism and do not add it to Git.
 
-Use HTTPS for any LAN/public hostname or IP. Android permits dynamic HTTP endpoints only because the
-runtime `Server` form blocks saving them until the user accepts the visible cleartext-credential
-warning. A physical-device gate can retain the backend's safe loopback-only bind by using `adb
-reverse`, which the checked-in runner configures automatically.
+Use HTTPS for production. HTTP development exceptions belong only to debug builds.
 
 ## Device validation and diagnostics
 
-The [voice quality checklist](phases/android-0.28.56-voice-quality.md) covers favorite resolution
-and the failed field-quality gate. The [initial voice checklist](phases/android-0.28.55-offline-voice.md) covers offline transcription,
-favorites, permissions, audio interruptions and CPU benchmarking. The
-[routing checklist](phases/android-0.28.46-nominal-routing-gate.md) covers
-route creation, CNG planning, navigation and saved-route compatibility. Local tests
-are not physical-device acceptance. Older scenario runners remain optional diagnostic
-tools, not the installation/update workflow; some build and replace the APK, so inspect
-them before running. Their original instructions are in [historical gates](phases/).
-
-For device diagnostics, with Android Platform-Tools installed:
+Use [signed updates](client-updates.md). With platform-tools in PATH and an authorized
+device, run from the repository root. Set ANDROID_SERIAL when several devices are attached.
 
 ```bash
-"$ANDROID_SDK_ROOT/platform-tools/adb" devices -l
-"$ANDROID_SDK_ROOT/platform-tools/adb" reverse --list
-"$ANDROID_SDK_ROOT/platform-tools/adb" logcat -d -t 300
+bash scripts/android-diagnostics.sh release
+adb logcat -d -t 300 -s CompassNavigation:I CompassPlanner:I CompassApi:I AndroidRuntime:E '*:S'
 ```
 
-Return the failing scenario, screenshot and relevant bounded logs, excluding credentials.
-Basemap availability is independent of the Compass API. Server diagnostics are in
-[deployment](deployment.md); previous milestones are summarized in [history](history.md).
+Use `debug` for the debug package. Review logs privately and return only sanitized
+status codes, durations, version, scenario and error categories. Never share exact trips.
+Test while stationary, by replay or with a passenger. Device acceptance remains pending.
 
-## On-device routing fallback
+### Routing and recovery
 
-Android 0.28.58 starts the offline car-rerouting increment using Valhalla Mobile.
-See [package provisioning, scope and phone acceptance](offline-routing.md).
-A compatible graph must be imported before offline recalculation is available.
+- Calculate an A → B route, an ordinary-waypoint route and a CNG itinerary.
+- Verify preview/summary contain only distance and nominal duration plus relevant
+  stop information. The driving ETA badge and expanded arrival value are green.
+- Navigate for more than five minutes on-route: position and remaining duration
+  update locally without periodic full-route queries. Test a manual reroute and
+  an off-route event; remaining stops and destination must survive.
+- Check walking/cycling mode, highway refusal and restore a saved navigation.
+
+- Start in free follow without phantom stops. Test stationary noise, slow movement,
+  GPS jumps, signal loss and recovery. Pan, change heading, recenter and return from overview.
+- Check portrait, landscape, cutouts, large text, touch targets, day/night and PiP.
+  Test screen off/on, background, active notification, process recovery and stop cleanup.
+- Test wrong turns, missed turns, parallel roads and rejoining. Preserve ordered ordinary
+  stops, reserve, vehicle, dwell and CNG eligibility across replacement, cancellation,
+  skipping, manual completion, multiple stops, network loss and reconnection.
+- Check destination and along-route POI selection with attribution and cancellation.
+  Verify detour ordering, price tiers, closed-at-arrival policy and unreachable stops.
+  Repeat with saved favorites, edited endpoints and restored profiles.
+
+Type a place continuously, pause less than 800 ms, then continue: no automatic request
+until the last edit has settled for 800 ms. Pressing Search should still be immediate.
+Check rapid changes do not display results from an older query.
+
+Compare normal routing and CNG plans including intermediate stops with the previous
+release: distance, nominal ETA and candidate eligibility must remain consistent for the
+same inputs/maps. Exercise long-route navigation, rotation, PiP and opening/closing menus:
+puck/camera must remain smooth and route/arrival labels must update normally.
+
+### Ambient light and guidance
+
+1. Select Options → Tema → Automatica. Cover the light sensor for more than 2 seconds:
+   expect dark theme. Expose it to a well-lit environment: expect light theme after 2 seconds.
+2. Briefly cover/uncover it: expect no flicker. Check navigation map and ETA colors change
+   with the theme. Repeat in visible PiP.
+3. Select Chiaro/Scuro/Sistema: light changes must stop overriding that selection.
+4. Restart the app: Automatica must still be selected. Background and reopen it: light
+   detection must resume. On a device/emulator without a light sensor, expect system theme.
+
+1. From base follow, save parking: expect a favorites confirmation and a single Parcheggio
+   entry. Save again: cancel must preserve the old position, confirm must replace it.
+2. Reach the destination: expect follow mode and the arrival notice disappearing after
+   five seconds without a tap; test manual dismissal as well.
+3. During a safe passenger-assisted test or replay, check there are at most three spoken
+   alerts for one maneuver. At higher speed alerts begin farther away; close successive
+   turns should skip obsolete levels rather than replay them. Check mute and stop notices.
+
+Also verify [enforcement](enforcement.md#device-checks), [voice quality](voice.md),
+[offline recovery](offline-routing.md) and [authentication](../SECURITY_DEPLOYMENT.md).

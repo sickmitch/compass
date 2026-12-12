@@ -1,5 +1,6 @@
 import asyncio
 import json
+import runpy
 from collections.abc import AsyncIterator
 from datetime import datetime
 from decimal import Decimal
@@ -229,6 +230,17 @@ def test_route_with_selected_cng_stop_returns_exactly_two_legs(
     assert body["navigation"]["driving_duration_seconds"] == 6_839
     assert body["navigation"]["total_refueling_dwell_seconds"] == 1_200
     assert body["navigation"]["total_trip_duration_seconds"] == 8_039
+    validate = runpy.run_path("scripts/validate-route.py")["validate"]
+    validate(response.content)
+    for field in ("total_trip_duration_seconds", "driving_duration_seconds"):
+        invalid = response.json()
+        invalid["navigation"][field] += 1
+        with pytest.raises(ValueError, match="Inconsistent route identity or timing"):
+            validate(json.dumps(invalid).encode())
+    invalid = response.json()
+    invalid["selected_stop"]["dwell_time_seconds"] += 1
+    with pytest.raises(ValueError, match="Inconsistent stop timing"):
+        validate(json.dumps(invalid).encode())
     assert body["navigation"]["trip_arrival_at"] == "2026-08-30T12:13:59+02:00"
     assert provider.request is not None
     assert provider.request.waypoints[0].latitude == 45.321004

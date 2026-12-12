@@ -69,8 +69,8 @@ request a new route while preserving relevant remaining stops and destination.
 The foreground session supports voice and Picture in Picture. Cached route geometry and
 maneuvers can support an existing journey during an outage. With an imported regional graph,
 Android's native Valhalla adapter can reroute an active car journey on network/server failure,
-preserving remaining stops and range constraints. Initial planning and new CNG candidate
-selection still require the backend. See [offline routing](offline-routing.md) and
+preserving remaining stops and range constraints. Compatible regions also support initial car routes with ordinary waypoints.
+New CNG candidate selection requires the backend. See [offline routing](offline-routing.md) and
 [ADR 0025](adr/0025-device-routing-fallback.md) for the device-validation boundary.
 MapLibre ambient caching only covers previously visited resources; the routing graph is
 separate from visual map data. Saved-route format validation is independent of optional
@@ -97,29 +97,29 @@ readiness and source freshness serve different purposes.
 
 Fixture/unit tests validate local contracts. Database integration, external-provider
 behavior and physical navigation require their own environments and evidence. Current
-operational instructions are in [deployment](deployment.md) and [Android](android.md);
-[history](history.md) summarizes older milestones without treating them as current proof.
+operational instructions are in [deployment](deployment.md) and [Android](android.md).
+See [device acceptance](android.md#device-validation-and-diagnostics) for operator checks.
 
 ## Enforcement data and client maps
 
-The [source-preserving PostGIS catalog](phases/enforcement-inventory.md) imports OSM camera
+The [source-preserving PostGIS catalog](enforcement.md#inventory) imports OSM camera
 nodes and enforcement relations, preserving unknown fields and quarantining unresolved records.
-[Versioned associations](phases/enforcement-association.md) match explicit single-way from/to
+[Versioned associations](enforcement.md#associations) match explicit single-way from/to
 relations to directed Valhalla edges and invalidate evidence on source/graph changes.
 
-[Bounded road context](phases/enforcement-road-context.md) provides a backend GPS-trace match;
+[Bounded road context](enforcement.md#road-context) provides a backend GPS-trace match;
 a plausible match alone is not evidence of unique vehicle carriageway or warning eligibility.
-[Control snapshots](phases/enforcement-packages.md) expose bounded spatial inventories with
+[Control snapshots](enforcement.md#snapshots) expose bounded spatial inventories with
 current association evidence, source/graph identities, attribution and explicit truncation.
 
-Android consumes these snapshots for [map display and a bounded last-area cache](phases/android-0.28.53-enforcement-map.md)
+Android consumes these snapshots for [map display and a bounded last-area cache](enforcement.md#approaches)
 in both navigation and free follow, reusing existing GPS fixes and HTTP/authentication settings.
 Directional evidence stays separate from physical-device deduplication for map icons.
 
-[Approach checks](phases/android-0.28.54-enforcement-approach.md) combine a bounded GPS trace,
+[Approach checks](enforcement.md#approaches) combine a bounded GPS trace,
 Valhalla directed matching and competing-road checks with current control associations. Android
 consumes the resulting short corridor for local visual/voice warnings in guidance and free follow,
 with speed-based thresholds and passage deduplication. Inventory points alone do not authorize alerts.
 Offline continuation is limited to a recently verified in-memory corridor, not fresh road matching.
-Full offline road-network packages, multi-way associations, Tutor average-speed tracking, MIT
-ingestion and scheduled enforcement jobs remain outside the implemented subset.
+Nightly acquisition and association follow graph activation. Multi-way associations,
+MIT ingestion, full offline warning eligibility and Tutor average-speed tracking remain pending.

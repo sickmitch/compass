@@ -66,3 +66,19 @@ offline-routing-build/
 # Legacy update bridge for installations predating GitHub Releases
 *.apk
 !/dist/compass-0.28.67.apk
+
+# Local downloads, Android native builds and operator diagnostics
+/android/repo.gradle.org/
+.android/
+.cxx/
+.externalNativeBuild/
+*.aab
+*.apk.idsig
+*.apks
+*.hprof
+*.log
+/diagnostics/
+/UIcompass.excalidraw
+/SECURITY_AUDIT.md
+/voice-benchmark.wav
+/voice-expected.txt

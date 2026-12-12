@@ -5,7 +5,7 @@
 Implemented for Android 0.28.55. Physical-device recognition, audio routing and performance
 acceptance remain pending; compilation and fixture tests do not establish those results.
 The operator reported poor recognition on FP4 on 6 November 2026: the quality gate has failed.
-See [0.28.56 investigation and general favorite matching](../phases/android-0.28.56-voice-quality.md).
+See [0.28.56 investigation and general favorite matching](../voice.md).
 
 ## Existing architecture inspected before implementation
 
@@ -110,7 +110,7 @@ JVM tests exercise normalization, favorite precedence/ambiguity, CNG dispatch, e
 debounce/geographic bias, endpoint timing, resampling continuity/anti-aliasing, SHA validation,
 corruption, verified-file reuse and download cancellation. An opt-in device instrumentation
 benchmark supplies a private WAV to the real native decoder; it does not contact providers.
-See [acceptance and benchmark instructions](../phases/android-0.28.55-offline-voice.md).
+See [acceptance and benchmark instructions](../voice.md).
 
 Official references: [sherpa 2.0.1 release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.1),
 [Android AAR](https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.1/android/SherpaOnnxAar/README.md),

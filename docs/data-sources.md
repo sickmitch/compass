@@ -2,7 +2,7 @@
 
 ## Offline voice models and runtime
 
-Android 0.28.55 uses the official sherpa-onnx 2.0.1 CPU AAR (Apache-2.0), ONNX Runtime
+Android uses the official sherpa-onnx 2.0.1 CPU AAR (Apache-2.0), ONNX Runtime
 (MIT), multilingual OpenAI Whisper base exported to int8 ONNX (MIT), and Silero VAD (MIT).
 The complete corresponding license texts and upstream links are packaged in
 `android/app/src/main/assets/voice-licenses.txt`, accessible through `Licenze` in the voice dialog.
@@ -15,7 +15,7 @@ in `VoiceModelCatalog` (`voice/VoiceModels.kt`). Silero comes from the official 
 SHA-256 pinned in `android/app/build.gradle.kts`. The app downloads models only after consent
 and validates them before installation/loading; no model weights are stored in Git.
 See [ADR 0023](adr/0023-offline-voice-destination-search.md) for official API/model references
-and [the device gate](phases/android-0.28.55-offline-voice.md) for unmeasured runtime limits.
+and [the device gate](voice.md) for unmeasured runtime limits.
 
 ## MIMIT / Osservaprezzi Carburanti
 
@@ -163,7 +163,7 @@ enrichment and does not invalidate authoritative MIMIT station identity or price
 
 ## Offline routing engine and graphs
 
-Android 0.28.58 pins Rallista `valhalla-mobile` 0.6.6 and embedded Valhalla 3.9.0
+Android pins Rallista `valhalla-mobile` 0.6.6 and embedded Valhalla 3.9.0
 (MIT licenses). Copyright/license texts are distributed in APK assets under `licenses/`.
 The local runtime template derives from the upstream 3.9.0 config generator. Maven resolves
 the wrapper's model/Moshi dependencies; no commercial routing service is introduced.

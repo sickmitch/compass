@@ -48,5 +48,5 @@ or a current-location model. Those features need their own UX and privacy decisi
 
 ## References
 
-- [Architecture overview](../architecture.md#phase-11-android-route-endpoint-editing)
-- [Phase 11 acceptance criteria](../phases/phase-11-acceptance.md)
+- [Architecture overview](../architecture.md)
+- [Phase 11 acceptance criteria](../android.md#device-validation-and-diagnostics)

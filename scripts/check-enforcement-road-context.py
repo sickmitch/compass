@@ -1,11 +1,17 @@
 """Run inside the API container; queries only the local Compass API and Valhalla."""
 import base64
 import os
+import sys
 
 import httpx
 
 headers = {"Content-Type": "application/json"}
-if os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
+if os.environ.get("AUTH_MODE") == "oidc":
+    token = sys.stdin.readline().strip()
+    if not token:
+        raise SystemExit("Supply an account access token on stdin")
+    headers["Authorization"] = "Bearer " + token
+elif os.environ.get("API_AUTH_ENABLED", "true").lower() == "true":
     token = base64.b64encode(
         (os.environ["API_AUTH_USERNAME"] + ":" + os.environ["API_AUTH_PASSWORD"]).encode()
     ).decode()

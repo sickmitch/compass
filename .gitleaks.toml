@@ -14,10 +14,3 @@ description = "Persistent field identifier VOICE_DEFAULT_KEY"
 condition = "AND"
 paths = ['''android/app/src/main/java/org/compass/cng/data/preferences/SharedPreferencesAppPreferencesRepository\.kt$''']
 regexes = ['''^voice_guidance_default_v1$''']
-
-# An empty TomTom example followed by the name of an integer setting.
-[[allowlists]]
-description = "Empty API key and following concurrency field in the deployment example"
-condition = "AND"
-paths = ['''docs/traffic\.md$''']
-regexes = ['''^TOMTOM_MAX_CONCURRENCY$''']

@@ -1,4 +1,4 @@
-# Public API v1
+# Compass API v1
 
 The runtime contract is [openapi.json](openapi.json). All distances are metres, durations seconds,
 timestamps ISO 8601, and CNG prices explicit unit prices (normally EUR/kg). Unknown request fields
@@ -63,7 +63,7 @@ civics are omitted. Google failures degrade to query-ranked Nominatim output and
 warning without credentials. Because Google can influence ordering, these responses have
 `cacheable=false`; Google text, coordinates and identifiers are never returned or stored.
 
-The endpoint above is retained for the dormant legacy adapter. The Android `0.19.4` destination
+The endpoint above is retained for the dormant legacy adapter. The Android destination
 flow uses the two authenticated endpoints below while `GEOCODING_PROVIDER=none`.
 
 ```http
@@ -84,7 +84,7 @@ only WGS84 `location`, optional Place ID and the literal map label `Destinazione
 Errors distinguish `rate_limited`, `place_not_found`, `destination_unresolvable`, `stale_selection`,
 `search_provider_error` and `search_unavailable`.
 
-The metrics endpoint exposes aggregate operation counts, total latency and lifecycle counters. It
+The admin-only metrics endpoint exposes aggregate operation counts, total latency and lifecycle counters. It
 never exposes query, coordinate or Place-ID labels; `tomtom_destination_calls` must remain zero for
 the Google-only gate.
 
@@ -234,7 +234,6 @@ the same Valhalla matrix request as the origin-to-station cells. This keeps the 
 costs on the same routing algorithm, nominal speed model. The `/route` result remains
 authoritative for preview geometry and maneuvers, but is not mixed arithmetically with matrix costs.
 
-
 ## Route through a predictive CNG itinerary
 
 `POST /api/v1/routes/with-cng-itinerary` accepts the ordered official MIMIT IDs produced by the
@@ -373,7 +372,7 @@ returns up to 200 controls with source metadata and current directed-road associ
 Radius is bounded to 100–10000 meters. Source/graph version changes suppress obsolete geometry;
 a graph replacement during the request produces HTTP 503. Every record retains
 `alert_eligible=false`; this contract is not a vehicle-approach decision. See the
-[contract, limits and server check](phases/enforcement-packages.md).
+[contract, limits and server check](enforcement.md#snapshots).
 
 ### Vehicle approach warnings
 
@@ -384,7 +383,7 @@ kind, directed OSM way, optional km/h limit, road distance in meters, polyline6 
 and target coordinates. Inventory/package `alert_eligible=false` remains unchanged: only this
 vehicle-specific check supplies approach evidence. The endpoint makes no persistence changes.
 Responses use `Cache-Control: no-store`; failures return 503 `enforcement_approach_unavailable`.
-See [eligibility, timing and offline limits](phases/android-0.28.54-enforcement-approach.md).
+See [eligibility, timing and offline limits](enforcement.md#approaches).
 
 ## Offline routing packages
 
@@ -396,3 +395,22 @@ HTTP Range / If-Range and uses its SHA-256 as ETag. Filenames are selected from 
 complete-set manifests only. Missing/expired files return `offline_package_not_found` (404);
 a damaged catalog returns `offline_catalog_unavailable` (503). Both use the standard
 code/message error shape. See OpenAPI and the offline-routing deployment/acceptance guide.
+
+## Ranking diagnostics
+
+Compare sanitized JSON responses from identical ranked candidate requests, first
+with defaults and then with `include_closed=true`. Keep captures outside Git.
+
+```bash
+python scripts/validate-ranking.py --default "$DEFAULT_JSON" --with-closed "$CLOSED_JSON" --openapi docs/openapi.json
+```
+
+Add `--require-closed` for a known closed-at-arrival scenario. Use the checked-in
+schema because production disables schema discovery.
+
+For direct, waypoint, manual CNG and predictive itinerary routes, run
+`python scripts/validate-route.py "$ROUTE_JSON" "$ITINERARY_JSON"` in the project virtual
+environment. Supply one or more successful response bodies from the same API revision.
+The check uses current response models, route identity, driving and dwell totals and
+stop arrival times. Keep real captures private. For predictive trips separately confirm
+reserve on each leg, the no-stop case and refusal when no feasible chain exists.

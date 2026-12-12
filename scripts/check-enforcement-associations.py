@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import sys
 from collections import Counter
 
 import httpx
@@ -10,7 +11,12 @@ from sqlalchemy import text
 from compass.db import SessionLocal
 
 headers = {}
-if os.environ.get("API_AUTH_ENABLED", "false").lower() == "true":
+if os.environ.get("AUTH_MODE") == "oidc":
+    token = sys.stdin.readline().strip()
+    if not token:
+        raise SystemExit("Supply an account access token on stdin")
+    headers["Authorization"] = "Bearer " + token
+elif os.environ.get("API_AUTH_ENABLED", "false").lower() == "true":
     encoded = base64.b64encode(
         (os.environ["API_AUTH_USERNAME"] + ":" + os.environ["API_AUTH_PASSWORD"]).encode()
     ).decode()
@@ -44,7 +50,8 @@ for key in keys:
         result["length_meters"] = evidence.get("length_meters")
         print(response.status_code, json.dumps(result))
     else:
-        print(response.status_code, "Unexpected redirect" if response.is_redirect else response.text)
+        message = "Unexpected redirect" if response.is_redirect else response.text
+        print(response.status_code, message)
 
 # Test the bounded client package around a known control, without another OSM download.
 if keys:

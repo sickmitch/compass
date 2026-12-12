@@ -66,8 +66,12 @@ docker compose --profile routing up -d --build api valhalla scheduled-updates
 docker compose --profile routing ps -a
 ```
 
-Follow the [current release gate](phases/android-0.28.46-nominal-routing-gate.md) for
-release-specific recreation and migration requirements. Publish Android updates using
+Before restarting an older router, verify the stable store migration below.
+Run `docker compose --profile routing run --rm --no-deps valhalla-config` on the
+prepared store. Check that the generated configuration omits `mjolnir.traffic_extract`.
+Leave legacy archives untouched. Retire obsolete workers separately after confirming
+their identity. Verify healthy routing with nominal graph costs and run the
+[device checks](android.md#routing-and-recovery). Publish Android updates using
 [the distribution workflow](client-updates.md). Do not delete volumes during upgrades.
 
 ## Valhalla graph bootstrap and recovery
@@ -198,14 +202,16 @@ server-compatible key restrictions, then rebuild/recreate only the API.
 
 Autocomplete and Details share an ephemeral session token. The service rate limit, provider
 concurrency, timeout, query threshold and bias are controlled by the documented
-`DESTINATION_SEARCH_*` values in `.env.example`. Android debounce/minimum-character defaults can be
-overridden at build time with Gradle properties of the same names.
+`DESTINATION_SEARCH_*` values in `.env.example`. Android debounce is configured only at build time with Gradle property
+`DESTINATION_SEARCH_DEBOUNCE_MS` (default 800). Keep `DESTINATION_SEARCH_MIN_CHARS`
+consistent in Gradle and the server environment. Request language comes from the client.
 
-Use the full operator procedure in
-[`android-0.19.4-google-destination-search-acceptance.md`](phases/android-0.19.4-google-destination-search-acceptance.md).
+Test suggest and resolve with one account on the same worker. Confirm attribution,
+debounce, cancellation and no stale results. Check admin metrics and quota when the
+provider returns errors. Report only status, latency and correlation ID.
 
 Do not restore the obsolete `GEOCODING_PROVIDER=nominatim_google` corroboration configuration from
-pre-0.19.4 deployments. It is deliberately incompatible with the active Google-only registry and
+legacy deployments. It is deliberately incompatible with the active Google-only registry and
 causes startup validation to fail. Keep the key only in the server `.env`; it is never an Android
 build setting. Recreate the API after changing the configuration:
 
@@ -214,10 +220,6 @@ cd ~/docker/compass
 docker compose build api
 docker compose up -d --force-recreate api
 ```
-
-The command reports only whether the key exists, never its value. The expected active values are
-`providers=google_places_new`, `legacy_geocoder=none`, `google_enabled=true`,
-`contract_regime=eea` and `tomtom_search=false`.
 
 ## Acceptance and diagnostic output
 
@@ -228,4 +230,4 @@ If an invariant fails, return the failing request/response with secrets removed,
 exit status, `docker compose --profile routing ps -a` and bounded API/Valhalla/database
 logs. For CNG scenarios check station counts, maximum detour, reserve reachability and
 opening state at arrival, not just HTTP success. [API documentation](api.md) specifies
-current contracts; old scenario-specific checks remain in [historical gates](phases/).
+current contracts.

@@ -1,6 +1,6 @@
 # Android offline routing
 
-## Download and automatic updates in 0.28.64
+## Download and automatic updates
 
 Options → Routing offline lists Nord-Ovest, Nord-Est, Centro, Sud e isole and Italia from
 Compass. Names contain only the geographic area; archive dates remain in metadata. Choose
@@ -27,36 +27,18 @@ together to preserve cross-region routing. Storage must accommodate old graphs, 
 ZIPs and staged new graphs at the same time. Previously imported packages are not automatically
 subscribed; select their geographic areas explicitly in the server catalog.
 
-### Deploy and accept this change
+### Catalog and device acceptance
 
-On the deployment server, from `~/docker/compass`, with the existing `.env` credentials and
-Docker networks; no new secrets or DB migrations:
+Use the account curl configuration from [production deployment](../SECURITY_DEPLOYMENT.md#acceptance-and-diagnostics).
 
 ```bash
-git pull
-docker compose build api
-docker compose up -d --no-deps --force-recreate api
-# Verify that the weekly publisher already has a complete set:
-cat ./offline_assets/latest.json
-# Authenticated API check from inside the API container:
-docker compose exec -T api python3 - <<'PYTEST'
-import base64, json, os, urllib.request
-headers = {}
-if os.environ.get('API_AUTH_ENABLED', 'false').lower() == 'true':
-    token = base64.b64encode((os.environ['API_AUTH_USERNAME'] + ':' + os.environ['API_AUTH_PASSWORD']).encode()).decode()
-    headers['Authorization'] = 'Basic ' + token
-request = urllib.request.Request('http://127.0.0.1:8000/api/v1/offline-routing/packages', headers=headers)
-with urllib.request.urlopen(request, timeout=15) as response:
-    print(json.dumps(json.load(response), indent=2))
-PYTEST
+curl -fsS --max-time 30 --config "$COMPASS_USER_CURL_CONFIG" "$COMPASS_API_ORIGIN/api/v1/offline-routing/packages"
 ```
 
 Expected: five areas with dated filenames, lengths, checksums and one common graph family.
 An empty publication returns an empty list; an incomplete/corrupt publication returns 503.
 If needed, run the existing scheduler's `offline-assets` command to create the first set.
 Download endpoints require the same credentials and expose only published ZIPs.
-
-Install `dist/compass-0.28.64.apk` through the usual client updater, then:
 
 1. On Wi-Fi open Options, select two neighboring areas and verify no mobile-data prompt;
    wait for import and calculate a route across their boundary in airplane mode.
@@ -77,7 +59,7 @@ If anything fails, return the API response, client error text, relevant output f
 Full ZIP download/proxy streaming, scheduler restrictions and native route checks require these
 live tests; fixture tests do not establish their success. See ADR 0027 for failure semantics.
 
-## Joint regional routing in 0.28.63
+## Joint regional routing
 
 Compatible regional packages are now used **together for one route**, including intermediate
 stops and navigation recalculation. Android groups areas from the same complete graph build
@@ -126,13 +108,9 @@ No fixed package-count cap is introduced. The importer verifies every tile and r
 shared files. Removing a region invalidates the derived shared view without deleting other areas.
 There must still be installed road coverage for the whole journey, including any necessary detour.
 
-### Phone acceptance for 0.28.63
-
-Only the Android app and exported packages change. No backend redeploy/database migration is
-needed. On a machine with platform-tools and an authorized USB-debugging phone, repository root:
+### Combined regions checks
 
 ```bash
-adb install -r dist/compass-0.28.63.apk
 adb push offline-routing-build/nord-est-combined/nord-est-ovest.zip /sdcard/Download/
 adb push offline-routing-build/nord-est-combined/nord-est-est.zip /sdcard/Download/
 ```
@@ -156,38 +134,14 @@ failure text. If import or routing fails, collect:
 
 ```bash
 adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I AndroidRuntime:E
-adb shell dumpsys meminfo org.compass.cng.debug
+adb shell dumpsys meminfo org.compass.cng
 ```
 
 Native cross-region routing, import probes on the phone and physical hard-link support remain
 operator acceptance checks. Local fixtures and tile-integrity verification do not establish
 those device results.
 
-### Local validation for 0.28.63
-
-```bash
-android/gradlew -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin
-.venv/bin/pytest --noconftest -q tests/test_offline_routing_split.py tests/test_offline_routing_export.py
-.venv/bin/ruff check tools/split-offline-routing.py tests/test_offline_routing_split.py
-```
-
-JDK 17/Android SDK: build succeeded, 394 JVM tests passed without failures/skips; lint had
-zero errors, 100 warnings and three hints. Instrumentation was compiled, not executed.
-Python: eight tests passed and Ruff passed. Tests cover compatible cross-region selection,
-actual hard-linked union construction, shared tile conflicts, canonical paths, checksums,
-cancellation, removal/reassembly and separation of different builds.
-
-The supplied `custom_files/nord-est-offline.zip` was checksum-verified and exported unchanged
-into the example western/eastern packages (113 and 150 tiles). Their union contains 214 unique
-tiles, all byte-identical to the source; common files have matching hashes. The source has
-296 tiles overall: local tiles outside the example coverage/halo are intentionally excluded.
-Both packages have set prefix `a87ab06b`; the original ZIP remains intact and untracked.
-These local artifacts are in `offline-routing-build/nord-est-combined/`, not in Git.
-
-APK 0.28.63/versionCode 109: 93,133,784 bytes, signature verified against the existing update
-certificate; `dist/last.txt` points to `compass-0.28.63.apk`.
-
-## Offline search availability in 0.28.62
+## Offline search availability
 
 Place search now uses the existing backend-availability signal, just like CNG features.
 Search buttons for origin, destination and ordinary stops are disabled when the network or
@@ -202,22 +156,7 @@ Backend recovery re-enables search without automatically submitting the retained
 Detection reuses the network callback and existing readiness probe (every 30 seconds while
 visible, five-second deadline); no extra polling or backend changes are introduced.
 
-Local validation: `android/gradlew -p android :app:testDebugUnitTest :app:lintDebug
-:app:assembleDebug :app:compileDebugAndroidTestKotlin` succeeded with JDK 17 and the configured
-Android SDK. All 388 JVM tests passed (zero failures/skips), including offline entry guards,
-cancelled debounce, recovery and cancellation of in-flight search/resolution. Lint reported
-zero errors, 100 warnings and three hints. Instrumentation was compiled, not run on a device.
-APK 0.28.62/versionCode 108 is 92,725,979 bytes, its signature matches the previous release,
-and `dist/last.txt` points to it. Phone UI/network acceptance remains pending below.
-
-### Phone acceptance for 0.28.62
-
-No backend redeploy or ZIP reimport is required. From the repository root, with Android
-platform-tools and an authorized USB-debugging device, no secrets required:
-
-```bash
-adb install -r dist/compass-0.28.62.apk
-```
+### Search availability checks
 
 1. Enable airplane mode: both endpoint **Ricerca** buttons and the ordinary-stop **Cerca**
    action must be disabled. Favorites, current GPS position and map selection stay usable.
@@ -237,7 +176,7 @@ UI gets stuck, return a screenshot and the following output (review private data
 adb logcat -d -s CompassPlanner:I CompassApi:I CompassOfflineRouting:I AndroidRuntime:E
 ```
 
-## Multiple packages in 0.28.61
+## Multiple packages
 
 Compass can retain any number of independently imported ZIP packages, limited by available
 storage rather than a hard-coded package count. The existing schema-1 ZIP format and Valhalla
@@ -261,41 +200,10 @@ cannot delete an in-use graph. Native actors close between attempts; the runtime
 disables the global tile cache. This follows the pinned engine's
 [GraphReader/cache implementation](https://github.com/valhalla/valhalla/blob/a919bb6b64d61d12f79ea5466d5cf599a39714ad/src/baldr/graphreader.cc).
 
-**Multiple installed packages do not imply a merged graph.** Each route must be calculable
-within one package. Independently built ZIPs are kept separate: this implementation does not
-merge conflicting tile IDs or stitch route fragments at their boundaries. If no package covers
-the entire journey, online routing or a larger unified package is required. Bounding rectangles
+If no single graph family covers the entire journey, use online routing or a larger package. Bounding rectangles
 are only a prefilter; the native graph determines whether a valid route actually exists.
 
-### Local validation for 0.28.61
-
-On 2026-11-20, using JDK 17 and the configured Android SDK from the repository root:
-
-```bash
-android/gradlew -p android :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin
-.venv/bin/pytest --noconftest -q tests/test_offline_routing_config.py
-```
-
-385 JVM tests passed with zero failures/skips, including migration, 40 coexisting packages,
-duplicate imports, cancellation, failed publication/removal, corrupt packages and automatic
-area selection. Clean build succeeded; lint reported zero errors, 100 warnings and three
-hints. Python: one config regression passed; the optional `pyvalhalla` check was
-skipped because that native dependency is absent. Instrumentation was compiled, not run.
-The restored GPS-provider tests also compile again through a helper extracted from the
-existing provider filtering, with unchanged subscription behavior.
-
-APK versionCode 107, versionName 0.28.61, 92,722,287 bytes. Signature verification passed;
-the signing certificate is unchanged. `dist/last.txt` contains `compass-0.28.61.apk`.
-
-### Phone acceptance for 0.28.61
-
-No backend redeploy, new ZIP format or rebuild of existing graphs is needed. Update the app
-without clearing its data. From the repository root on a machine with Android platform-tools,
-USB debugging enabled and the phone authorized (no secrets/environment variables required):
-
-```bash
-adb install -r dist/compass-0.28.61.apk
-```
+### Catalog and imports checks
 
 1. Open Options → Routing offline: the previously installed Nord-Est package must remain listed.
 2. Select two different ZIP graphs together. Both must be listed after validation and app restart,
@@ -314,17 +222,15 @@ area-switch results. If it fails, collect on the same computer (review private c
 
 ```bash
 adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I AndroidRuntime:E
-adb shell dumpsys meminfo org.compass.cng.debug
+adb shell dumpsys meminfo org.compass.cng
 ```
 
 Device-level switching between real native graphs and UI acceptance remain operator checks;
 unit tests use fixture graphs/fake native callbacks and do not establish those results.
 
-## Initial planning in 0.28.60
+## Initial planning
 
-On 2026-11-19 the operator confirmed that import and offline rerouting work on the phone,
-accepting the preceding increment. This release extends the same engine to initial **car
-A→B routes and ordinary intermediate stops**. The new phone acceptance is pending.
+Initial offline planning supports car routes with ordinary intermediate stops.
 
 `OfflinePlanningRepository` decorates the existing HTTP repository for direct/waypoint
 planning only. An unreachable backend or an eight-second deadline falls back to the installed
@@ -347,20 +253,10 @@ flow; this is not a new offline CNG ranking engine.
 
 Select endpoints/stops using **favorites, coordinates, current GPS position or map points**.
 New address/Google Places/POI search still requires the backend. The package does not include
-the visual basemap: only cached map imagery may be available. Walking/cycling offline,
-automatic package downloads and new offline CNG selection remain outside this increment.
+the visual basemap: only cached map imagery may be available. Walking, cycling and new CNG selection require the backend.
 A car route outside the installed graph fails explicitly; coverage is not extended by fallback.
 
-### Phone acceptance for 0.28.60
-
-Install `dist/compass-0.28.60.apk` on FP4/Android 15; keep the already imported Nord-Est package.
-No backend sync/redeploy, graph rebuild, reimport or app-data clearing is needed. From a
-computer with Android platform-tools, USB debugging and authorized phone (no secrets needed),
-repository root:
-
-```bash
-adb install -r dist/compass-0.28.60.apk
-```
+### Initial planning checks
 
 1. Online, calculate an ordinary car trip: existing routing behavior stays intact.
 2. Reopen the app in airplane mode, GPS enabled. Choose endpoints from favorites or coordinates
@@ -381,35 +277,13 @@ private coordinates before sharing):
 
 ```bash
 adb logcat -d -s CompassOfflineRouting:I CompassPlanner:I CompassApi:I CompassNavigation:I AndroidRuntime:E
-adb shell dumpsys meminfo org.compass.cng.debug
+adb shell dumpsys meminfo org.compass.cng
 ```
 
 Local unit/build tests do not establish FP4 latency, map rendering or multi-stop JNI behavior.
 Those require the phone checks above before further expansion.
 
-### Local validation for 0.28.60 (2026-11-20)
-
-From `android/`, JDK 17 / Android SDK configured:
-
-```bash
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin
-```
-
-372 JVM tests passed (zero failures/skips); build and instrumentation compilation succeeded.
-Lint: zero errors, 98 warnings and 3 hints. Instrumentation was compiled, not run
-on a device. The Python runtime-config regression passed; its optional `pyvalhalla` native
-check was skipped because that separate dependency is not installed in this environment.
-APK versionCode 106, versionName 0.28.60, 92,700,709 bytes. Signature verification passed;
-the certificate matches 0.28.59. `dist/last.txt` contains `compass-0.28.60.apk`.
-
-## Accepted import/rerouting foundation (0.28.58–0.28.59)
-
-The initial import failed with `No such node (meili.default.breakage_distance)`. 0.28.59 restored
-the Meili defaults needed even by ordinary route initialization, from the
-[pinned Valhalla configuration](https://github.com/valhalla/valhalla/blob/a919bb6b64d61d12f79ea5466d5cf599a39714ad/scripts/valhalla_build_config).
-The same package subsequently imported and offline rerouting was confirmed by the operator.
-
-That increment preserves remaining ordered ordinary/CNG stops, highway exclusion, departure
+Offline rerouting retains remaining ordinary and CNG stops, highway exclusion, departure
 heading, voice maneuvers and dwell. Completed stops are omitted; a route crossing an existing
 CNG plan's reserve is rejected. Prices/opening snapshots remain cached. Recovery uses the
 existing navigation connectivity flow. Runtime initialization regressions are covered by
@@ -451,12 +325,7 @@ and `OfflineNativeInitializationTest` (Android instrumentation, device required)
 
 ## Build a separate package (operator)
 
-Correction (2026-11-18): the previously documented `veneto-latest.osm.pbf` URL does not
-exist (HTTP 404). [Geofabrik lists Nord-Est](https://download.geofabrik.de/europe/italy/nord-est.html)
-as the available extract, with no regional subdivisions. Its PBF download was verified
-with an HTTP HEAD request returning 200 after redirect. Bounds below enclose its `.poly`
-extent. The earlier failed `offline-routing-build/veneto` directory is not reused; no
-production volume is changed. This verifies the source URL, not completion of a graph build.
+Use the [Nord-Est extract](https://download.geofabrik.de/europe/italy/nord-est.html) for Veneto.
 
 These commands are for the operator's server, from `~/docker/compass`, with Docker access,
 Python 3.12+ and several GiB of free space. They download open Geofabrik data and run a
@@ -493,8 +362,7 @@ build on a constrained host. Additional local space is needed for source data an
 Transfer `nord-est-offline.zip` to the phone's Downloads using your normal file-transfer
 method. Install the versioned APK, open **Opzioni → Routing offline → Importa pacchetto
 offline**, select the ZIP and remain on this screen until verification finishes. Expect
-`Pacchetto verificato` and the package label/date. There is no public dataset URL to configure
-and no backend redeploy/migration required for this increment.
+`Pacchetto verificato` and the package label/date. Manual import requires no public dataset URL.
 
 Package structure: `manifest.json` first, then `tiles.tar`; no other entries. Schema version
 1 carries engineVersion, label, sourceDate, bytes, SHA-256, bounds, two probe points and OSM
@@ -526,7 +394,7 @@ or build tests. From a development machine with Android platform-tools and USB d
 
 ```bash
 adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I
-adb shell dumpsys meminfo org.compass.cng.debug
+adb shell dumpsys meminfo org.compass.cng
 ```
 
 Return import outcome, app version, package size, offline route result, native load/route

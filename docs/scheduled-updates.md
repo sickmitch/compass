@@ -65,7 +65,7 @@ italia_22112026.zip
 these are practical download areas, not exact administrative boundaries. `italia` includes
 all original tiles (`allTiles: true`); each regional ZIP includes the shared hierarchy.
 Every package preserves OpenStreetMap/ODbL attribution. There are no visual map tiles in these ZIPs. The API mounts this directory read-only to
-serve the authenticated catalog/download endpoints used by Android 0.28.64 subscriptions.
+serve the authenticated catalog/download endpoints used by Android subscriptions.
 
 `latest.json` is replaced atomically **after all five ZIPs are ready**, and lists their
 SHA-256 checksums, lengths, creation time and common graph family. `set-DDMMYYYY.json`
@@ -128,7 +128,7 @@ and actual space usage require measurement on the deployment host.
 Expected: five dated ZIPs, matching `graphFamily` in their internal manifests, matching
 SHA-256 values in `latest.json`, and a new `offline-assets.last-success`. A second run on
 the same date reports `Offline set already published today; no rebuild`. Import the ZIPs
-on Android 0.28.63+ and verify a route crossing Nord-Ovest/Nord-Est with just those two
+on Android and verify a route crossing Nord-Ovest/Nord-Est with just those two
 regions installed; also verify `italia` alone. New weekly sets must not be mixed with
 older graph families. No APK rebuild, API deployment or DB migration is required here.
 
@@ -352,42 +352,23 @@ changing permissions. The long bind syntax keeps `create_host_path: false` so a 
 host socket fails clearly instead of creating a directory. Return the check output and
 scheduler logs if startup still fails.
 
-## Deploy the nightly enforcement increment
+## Verify nightly enforcement
 
-In `~/docker/compass` on the server, with the existing `.env`, initialized enforcement
-schema, DB and Valhalla running; wait for any active maintenance job to finish:
-
-```bash
-git pull --ff-only
-docker compose --profile routing build api scheduled-updates
-docker compose --profile routing up -d --no-deps scheduled-updates
-docker compose logs --tail 40 scheduled-updates
-```
-
-Building `api` updates the shared image used by the one-shot ETL jobs, including the new
-`--all` option. Recreating API is not necessary; there are no API/schema changes or APK.
 Expected startup log: `map 03:00 then enforcement`. To validate without another map build
 (this downloads OSM inventory and updates associations), run:
 
 ```bash
 docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py enforcement
 docker compose exec -T scheduled-updates cat /state/enforcement.last-success
-docker compose exec -T api python3 < scripts/check-enforcement-associations.py
 ```
 
+Use the [association probe](enforcement.md#diagnostics) to inspect the outcome.
 Expected: import result, per-batch progress ending with zero pending, exit code zero and a
 new UTC success timestamp. Matching rates depend on source topology; ambiguous controls
 must not be promoted to matched. If it fails, return command output, association diagnostic
 and `docker compose logs --since 24h --tail 200 scheduled-updates`. Manual exec output is
 not necessarily included in container logs. Confirm the next unattended nightly cycle
 also advances the timestamp after the map job. Local mocked tests do not certify that run.
-
-Local validation for this increment: 469 tests passed with six DB integration tests excluded
-(`.venv/bin/pytest -q -m 'not integration'`). Ruff, OpenAPI synchronization and
-`docker compose --profile routing --profile jobs config --quiet` passed. Tests cover nightly
-ordering, map/import failures, independent success timestamps, shared locking, complete
-batch draining and graph/source changes. Live download, database and nightly execution
-remain operator checks.
 
 ## Upgrade an existing graph to the stable store
 
@@ -459,19 +440,6 @@ the earlier managed generation. Check ordinary container recreation retains the 
 selection; exercise `map-rollback` only as a planned operator test. These checks, including
 actual native read-only serving and build duration/disk use, are not established by mocks.
 
-## Validation of the stable-store increment
-
-Repository-local validation: `pytest -q -m 'not integration'` passed 510 tests; six PostGIS
-integration tests were deselected because no isolated test database was provisioned.
-The 70 dataset/scheduler tests include real temporary tar archives and files, manifest
-recovery, read leases across process execution, source-copy preservation, path relocation,
-failed candidate/activation rollback and migration without restarting the old router.
-Docker calls and health/routing responses are mocked. `ruff check src tests scripts tools`
-and Compose configuration validation passed; network assignments and container names were
-preserved. Server migration, native Valhalla serving and a full nightly build remain the
-operator acceptance checks described above.
-
-
 ## Scheduler image and Compose configuration must match
 
 An updated scheduler with an older `compose.yaml` cannot migrate datasets. The signature is
@@ -499,18 +467,7 @@ Keep the existing router running, rebuild `scheduled-updates`, then repeat `map-
 using the upgrade procedure above. Do not recreate Valhalla until import is verified.
 Overpass 502 errors in previous CNG updates are independent of this configuration mismatch.
 
-
-## Deploy the single-container hourly CNG job
-
-From `~/docker/compass`, synchronize the repository with the existing `.env` and external
-networks preserved. Wait for any running CNG cycle to complete. Rebuild both the shared
-API/ETL image and scheduler; updating only the scheduler would call an unavailable `cng`
-command in the old image.
-
-```bash
-docker compose --profile routing build api scheduled-updates
-docker compose --profile routing up -d --no-deps --force-recreate scheduled-updates
-```
+## Verify the hourly CNG job
 
 No API container restart, DB migration, Valhalla rebuild or APK is required. At the next
 hourly slot (07:00–20:00 Europe/Rome), expect one `compass-etl-run-...` container, logs for
@@ -523,6 +480,3 @@ docker compose logs --since 70m --tail 150 scheduled-updates
 
 Return that output if the job fails or more than one CNG container is created per slot.
 Check for another scheduler/manual ETL run before attributing unrelated jobs to this cycle.
-Local tests cover stage ordering, MIMIT/normalization failure, OSM fallback, retained
-standalone commands, one Compose run per cycle and the existing Rome/DST schedule.
-Live imports and Docker event counts require operator validation.

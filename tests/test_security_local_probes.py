@@ -1,4 +1,5 @@
 """Loopback-only diagnostics must not relay credentials to another origin."""
+import io
 import runpy
 from unittest.mock import MagicMock
 
@@ -7,7 +8,10 @@ import pytest
 
 
 @pytest.mark.parametrize("name", ["road-context", "approach", "associations"])
-def test_enforcement_probe_refuses_redirect_and_ignores_proxy(name, monkeypatch):
+@pytest.mark.parametrize("mode", ["basic", "oidc"])
+def test_enforcement_probe_refuses_redirect_and_ignores_proxy(name, mode, monkeypatch):
+    monkeypatch.setenv("AUTH_MODE", mode)
+    monkeypatch.setattr("sys.stdin", io.StringIO("fixture-access-token\n"))
     import compass.db
 
     monkeypatch.setenv("API_AUTH_ENABLED", "true")
@@ -43,3 +47,5 @@ def test_enforcement_probe_refuses_redirect_and_ignores_proxy(name, monkeypatch)
     assert requests
     assert all(request.url.host == "127.0.0.1" and "authorization" in request.headers
                for request in requests)
+    if mode == "oidc":
+        assert all(r.headers["authorization"] == "Bearer fixture-access-token" for r in requests)

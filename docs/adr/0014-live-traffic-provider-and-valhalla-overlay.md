@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for implementation.
+Superseded. Compass uses nominal Valhalla graph speeds. The historical design below is inactive. See [deployment](../deployment.md#updating-an-existing-deployment).
 
 ## Context
 

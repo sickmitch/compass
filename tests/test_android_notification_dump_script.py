@@ -43,3 +43,28 @@ def test_active_notification_extractor_retains_current_compass_notification() ->
 
     assert "org.compass.cng.debug" in result
     assert "compass_navigation" in result
+
+
+def test_device_summary_scopes_package_and_hides_notification_text(tmp_path, monkeypatch):
+    adb = tmp_path / "adb"
+    adb.write_text("""#!/bin/sh
+case "$3" in
+    package) echo "versionName=fixture" ;;
+    notification) cat <<'END'
+Notification List:
+  NotificationRecord(pkg=org.compass.cng.debug text=private)
+  NotificationRecord(123 pkg=org.compass.cng text=private)
+  mArchive=Archive
+  NotificationRecord(pkg=org.compass.cng text=private)
+END
+    ;;
+    meminfo) echo "TOTAL PSS: 100" ;;
+    gfxinfo) echo "Janky frames: 2" ;;
+    *) exit 1 ;;
+esac
+""")
+    adb.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    result = subprocess.check_output(["bash", "scripts/android-diagnostics.sh"], text=True)
+    assert "Active notifications 1" in result
+    assert "private" not in result

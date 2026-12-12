@@ -49,6 +49,6 @@ failure. A permanent manual entry point is deferred to settings.
 
 ## References
 
-- [Android architecture](../architecture.md#android-route-free-startup-boundary)
+- [Android architecture](../architecture.md#navigation-and-recovery)
 - [Android client development](../android.md)
-- [Acceptance gate](../phases/android-0.19.3-route-free-follow-acceptance.md)
+- [Acceptance gate](../android.md#device-validation-and-diagnostics)
