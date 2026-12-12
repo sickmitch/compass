@@ -1,5 +1,11 @@
 package org.compass.cng.update
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,6 +32,29 @@ class ClientReleaseTest {
         for (invalid in listOf("1.2.3-debug", "1.2", "999999999999.0.0", "1.2.3/other")) {
             assertNull(ClientVersion.parse(invalid))
         }
+    }
+
+    @Test fun foregroundThrottleExpiresAndManualCheckHonoursServerBackoff() {
+        val now = 90_000_000L
+        assertEquals(0L, remainingUpdateDelay(now, now - UPDATE_INTERVAL_MS, 0, false))
+        assertEquals(UPDATE_INTERVAL_MS, remainingUpdateDelay(now, now, 0, false))
+        assertEquals(0L, remainingUpdateDelay(now, now, 0, true))
+        assertEquals(60_000L, remainingUpdateDelay(now, now, now + 60_000L, true))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun pollingChecksOnEntryAtExpiryAndStopsOnCancellation() = runTest {
+        var checks = 0
+        val job = launch { pollForUpdates { checks++; UPDATE_INTERVAL_MS } }
+        runCurrent()
+        assertEquals(1, checks)
+        advanceTimeBy(UPDATE_INTERVAL_MS)
+        runCurrent()
+        assertEquals(2, checks)
+        job.cancelAndJoin()
+        advanceTimeBy(UPDATE_INTERVAL_MS)
+        runCurrent()
+        assertEquals(2, checks)
     }
 
     @Test fun rateLimitRespectsBothHeadersWithABoundedFallback() {

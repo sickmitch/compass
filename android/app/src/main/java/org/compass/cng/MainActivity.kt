@@ -3,6 +3,9 @@ package org.compass.cng
 import android.media.AudioManager
 import android.graphics.Rect
 import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import org.compass.cng.update.pollForUpdates
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.combine
@@ -95,6 +98,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                pollForUpdates { clientUpdateViewModel.check() }
+            }
+        }
         volumeControlStream = AudioManager.STREAM_MUSIC
         lifecycleScope.launch {
             combine(routePlannerViewModel.uiState, routePlannerViewModel.navigationState) { ui, nav ->
@@ -287,7 +295,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         (application as CompassApplication).container.backendAvailabilityMonitor.start()
-        clientUpdateViewModel.check()
         if (
             hasLocationPermission() &&
             routePlannerViewModel.uiState.value.stage == PlannerStage.FOLLOW

@@ -24,12 +24,26 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.compass.cng.BuildConfig
 
+internal const val UPDATE_INTERVAL_MS = 15 * 60_000L
+
+internal suspend fun pollForUpdates(check: () -> Long) {
+    while (true) kotlinx.coroutines.delay(check())
+}
+
+internal fun remainingUpdateDelay(now: Long, lastCheck: Long, retry: Long, manual: Boolean): Long {
+    val backoff = (retry - now).takeIf { it in 1..86_400_000L } ?: 0L
+    val elapsed = now - lastCheck
+    val throttle = if (!manual && lastCheck > 0 && elapsed in 0 until UPDATE_INTERVAL_MS) UPDATE_INTERVAL_MS - elapsed else 0L
+    return maxOf(backoff, throttle)
+}
+
 data class ClientUpdateState(
     val release: ClientRelease? = null,
     val downloading: Boolean = false,
     val progress: Int? = null,
     val ready: Boolean = false,
     val error: String? = null,
+    val checkStatus: String? = null,
 )
 
 class ClientUpdateViewModel(application: Application) : AndroidViewModel(application) {
@@ -41,33 +55,58 @@ class ClientUpdateViewModel(application: Application) : AndroidViewModel(applica
         .callTimeout(10, TimeUnit.MINUTES).followSslRedirects(false).build()
     private var checking = false
     private val cache = application.getSharedPreferences("github_releases", 0)
-    private var nextCheck = 0L
     private val apk: File get() = File(getApplication<Application>().cacheDir, "updates/compass.apk")
 
-    fun check() {
+    init {
+        val age = System.currentTimeMillis() - cache.getLong("validated", 0)
+        if (!BuildConfig.DEBUG && age in 0 until UPDATE_INTERVAL_MS) {
+            val cached = cache.getString("body", null)
+            val release = cached?.let { runCatching { ClientRelease.parse(it) }.getOrNull() }
+            val installed = requireNotNull(ClientVersion.parse(BuildConfig.VERSION_NAME))
+            if (release != null && release.version > installed) {
+                mutableState.value = ClientUpdateState(release)
+                Log.i("CompassUpdate", "restored cached offer: latest=${release.version}")
+            }
+        }
+    }
+
+    fun check(manual: Boolean = false): Long {
+        if (BuildConfig.DEBUG || checking || mutableState.value.release != null) return UPDATE_INTERVAL_MS
         val now = System.currentTimeMillis()
-        if (BuildConfig.DEBUG || checking || mutableState.value.release != null || now < nextCheck) return
+        val retry = cache.getLong("retry", 0)
+        val delay = remainingUpdateDelay(now, cache.getLong("checked", 0), retry, manual)
+        val trigger = if (manual) "manual" else "foreground"
+        if (delay > 0) {
+            Log.i("CompassUpdate", "check deferred: trigger=$trigger reason=${if (retry > now) "backoff" else "cache"} delay_ms=$delay")
+            if (manual) mutableState.value = ClientUpdateState(checkStatus =
+                "GitHub non disponibile. Riprova tra ${(delay + 59_999) / 60_000} min.")
+            return delay
+        }
+        Log.i("CompassUpdate", "check started: trigger=$trigger installed=${BuildConfig.VERSION_NAME}")
         checking = true
+        mutableState.value = ClientUpdateState(checkStatus = "Controllo aggiornamenti…")
         viewModelScope.launch {
             try {
-                val release = withContext(Dispatchers.IO) {
-                    val scheduled = cache.getLong("next", 0)
-                    if (scheduled - now in 1..TimeUnit.DAYS.toMillis(1)) {
-                        nextCheck = scheduled
-                        cache.getString("body", null)?.let(ClientRelease::parse)
-                    } else fetchRelease(now)
-                }
+                val release = withContext(Dispatchers.IO) { fetchRelease(now) }
                 val installed = requireNotNull(ClientVersion.parse(BuildConfig.VERSION_NAME))
-                if (release != null && release.version > installed) mutableState.value = ClientUpdateState(release)
+                Log.i("CompassUpdate", "check completed: installed=$installed latest=${release?.version} update_available=${release != null && release.version > installed}")
+                mutableState.value = if (release != null && release.version > installed) {
+                    ClientUpdateState(release)
+                } else {
+                    ClientUpdateState(checkStatus = if (release == null) "Nessuna release stabile compatibile."
+                        else "Compass è aggiornato.")
+                }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                nextCheck = now + TimeUnit.MINUTES.toMillis(15)
-                Log.w("CompassUpdate", "Update check unavailable; navigation is unaffected")
+            } catch (error: Exception) {
+                cache.edit().putLong("checked", now).apply()
+                mutableState.value = ClientUpdateState(checkStatus = "Verifica aggiornamenti non disponibile.")
+                Log.w("CompassUpdate", "check failed: trigger=$trigger category=${error.javaClass.simpleName}")
             } finally {
                 checking = false
             }
         }
+        return UPDATE_INTERVAL_MS
     }
 
     private fun fetchRelease(now: Long): ClientRelease? {
@@ -75,7 +114,9 @@ class ClientUpdateViewModel(application: Application) : AndroidViewModel(applica
             .header("Accept", "application/vnd.github+json")
         val cached = cache.getString("body", null)
         if (cached != null) cache.getString("etag", null)?.let { request.header("If-None-Match", it) }
-        client.newCall(request.build()).apply { timeout().timeout(20, TimeUnit.SECONDS) }.execute().use { response ->
+        val metadataRequest = request.build()
+        client.newCall(metadataRequest).apply { timeout().timeout(20, TimeUnit.SECONDS) }.execute().use { response ->
+            Log.i("CompassUpdate", "release metadata: http=${response.code} conditional=${metadataRequest.header("If-None-Match") != null} cached_body=${cached != null}")
             val editor = cache.edit()
             val body = when (response.code) {
                 200 -> {
@@ -86,16 +127,16 @@ class ClientUpdateViewModel(application: Application) : AndroidViewModel(applica
                 304 -> requireNotNull(cached)
                 404 -> null
                 403, 429 -> {
-                    nextCheck = retryAt(now, response.header("Retry-After"), response.header("X-RateLimit-Reset"))
-                    editor.putLong("next", nextCheck).apply()
-                    return null
+                    val retry = retryAt(now, response.header("Retry-After"), response.header("X-RateLimit-Reset"))
+                    Log.i("CompassUpdate", "rate limited: delay_ms=${retry - now}")
+                    editor.putLong("retry", retry).apply()
+                    throw java.io.IOException("GitHub rate limit")
                 }
                 else -> throw java.io.IOException("Release HTTP ${response.code}")
             }
             val release = body?.let(ClientRelease::parse)
-            nextCheck = now + TimeUnit.HOURS.toMillis(6)
             if (response.code != 304) editor.putString("etag", response.header("ETag")).putString("body", body)
-            editor.putLong("next", nextCheck).apply()
+            editor.putLong("checked", now).putLong("validated", now).remove("retry").apply()
             return release
         }
     }

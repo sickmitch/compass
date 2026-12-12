@@ -83,6 +83,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import org.compass.cng.update.ClientUpdateViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -911,6 +913,14 @@ private fun OptionsContent(
         item {
             SettingsSection(title = "Info") {
                 SettingsInfoRow("App", BuildConfig.VERSION_NAME)
+                if (!BuildConfig.DEBUG) {
+                    val updates = viewModel<ClientUpdateViewModel>()
+                    val updateState by updates.state.collectAsStateWithLifecycle()
+                    CompassOutlinedButton(onClick = { updates.check(manual = true) }) {
+                        Text("Verifica aggiornamenti")
+                    }
+                    updateState.checkStatus?.let { Text(it) }
+                }
                 SettingsInfoRow("Server", serverBaseUrl.ifBlank { "Non configurato" })
                 SettingsInfoRow("Backend", backendInfo?.version ?: "Non disponibile")
                 SettingsInfoRow("Stato backend", backendInfo?.status ?: "Non disponibile")
