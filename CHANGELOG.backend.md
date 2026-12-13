@@ -1,0 +1,29 @@
+# Compass backend changelog
+
+All notable changes to the Compass backend are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the backend uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- CNG station and price ingestion from MIMIT, OSM enrichment with provenance and
+  reconciliation, and routing with manual and predictive refuelling.
+- Google Places destination search, vehicle and pedestrian costing, and versioned
+  enforcement inventory and road association.
+- Scheduled graph, CNG and enforcement refreshes, validated Valhalla graph activation
+  and rollback, and weekly distribution of four compatible regional graphs via Git LFS.
+- Backend version reporting, an independent SemVer release line, and versioned API
+  and scheduler container images.
+
+### Changed
+
+- Keycloak authentication, API admission limits, separated database roles and
+  hardened single-Compose deployment with PostgreSQL 16 and PostGIS 3.7.
+
+### Removed
+
+- The retired TomTom and Valhalla dynamic traffic overlay.

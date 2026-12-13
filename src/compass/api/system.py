@@ -8,12 +8,24 @@ from pydantic import Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from compass import __version__
 from compass.api.contracts import ErrorResponse, StrictModel, error_response
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
 from compass.freshness.service import load_data_freshness
 
-router = APIRouter(prefix="/api/v1", tags=["operations"])
+API_VERSION = "v1"
+router = APIRouter(prefix=f"/api/{API_VERSION}", tags=["operations"])
+
+
+class VersionResponse(StrictModel):
+    backend_version: str
+    api_version: str
+
+
+@router.get("/system/version", response_model=VersionResponse)
+async def backend_version() -> VersionResponse:
+    return VersionResponse(backend_version=__version__, api_version=API_VERSION)
 
 
 class DataSourceFreshnessResponse(StrictModel):

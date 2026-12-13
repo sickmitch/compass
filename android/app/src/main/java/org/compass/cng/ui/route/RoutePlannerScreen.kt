@@ -945,7 +945,7 @@ private fun OptionsContent(
                     updateState.checkStatus?.let { Text(it) }
                 }
                 SettingsInfoRow("Server", serverBaseUrl.ifBlank { "Non configurato" })
-                SettingsInfoRow("Backend", backendInfo?.version ?: "Non disponibile")
+                SettingsInfoRow("Versione backend", backendInfo?.version ?: "Non disponibile")
                 SettingsInfoRow("Stato backend", backendInfo?.status ?: "Non disponibile")
 
             }

@@ -42,7 +42,10 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
         capture_output=True,
         text=True,
         timeout=30,
-        env=dict(os.environ, COMPASS_OFFLINE_ASSETS_DIR="/offline_assets"),
+        env=dict(os.environ, COMPASS_OFFLINE_ASSETS_DIR="/offline_assets",
+                 COMPASS_HOST_REPOSITORY=str(project),
+                 COMPASS_COMPOSE_SERVICES_FILE=str(ROOT / "compose.services.yaml"),
+                 COMPASS_VERSION_FILE=str(ROOT / "src/compass/backend-version.env")),
     )
     config = json.loads(result.stdout)
     worker = config["services"]["offline-assets"]

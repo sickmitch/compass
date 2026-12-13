@@ -9,8 +9,18 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
 
 COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=compose /docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+ARG COMPASS_BACKEND_VERSION
+ARG COMPASS_BUILD_REVISION
+LABEL org.opencontainers.image.title="Compass scheduler" \
+      org.opencontainers.image.source="https://github.com/sickmitch/compass" \
+      org.opencontainers.image.version="${COMPASS_BACKEND_VERSION}" \
+      org.opencontainers.image.revision="${COMPASS_BUILD_REVISION}"
+COPY src/compass/backend-version.env /opt/compass/backend-version.env
+RUN test -n "$COMPASS_BACKEND_VERSION" \
+    && grep -Fxq "COMPASS_BACKEND_VERSION=$COMPASS_BACKEND_VERSION" /opt/compass/backend-version.env
 COPY scripts/scheduled-update.py /opt/compass/scheduled-update.py
 ENV PYTHONUNBUFFERED=1 \
+    COMPASS_VERSION_FILE=/opt/compass/backend-version.env \
     COMPASS_REPOSITORY=/workspace \
     COMPASS_UPDATE_STATE=/state
 ENTRYPOINT ["python3", "/opt/compass/scheduled-update.py"]

@@ -184,6 +184,8 @@ def test_enabled_api_authentication_accepts_credentials_and_protects_api_routers
             "test-password",
         )
         public_health = _get("/health/live")
+        private_version = _get("/api/v1/system/version")
+        version = _get_with_auth("/api/v1/system/version", "mobile-user", "test-password")
     finally:
         app.dependency_overrides.clear()
 
@@ -194,6 +196,10 @@ def test_enabled_api_authentication_accepts_credentials_and_protects_api_routers
         "auth_enabled": True,
     }
     assert public_health.status_code == 200
+    assert private_version.status_code == 401
+    assert version.status_code == 200
+    assert version.json() == {"backend_version": app.version, "api_version": "v1"}
+    assert public_health.json()["version"] == app.version
 
 
 def test_openapi_documents_basic_authentication_without_protecting_health() -> None:

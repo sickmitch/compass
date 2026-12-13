@@ -2256,7 +2256,7 @@
             "type": "string"
           },
           "version": {
-            "default": "0.1.0",
+            "default": "0.2.0",
             "title": "Version",
             "type": "string"
           }
@@ -6727,6 +6727,25 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "VersionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "api_version": {
+            "title": "Api Version",
+            "type": "string"
+          },
+          "backend_version": {
+            "title": "Backend Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "backend_version",
+          "api_version"
+        ],
+        "title": "VersionResponse",
+        "type": "object"
+      },
       "compass__api__along_route_search__NavigationTargetResponse": {
         "additionalProperties": false,
         "properties": {
@@ -6941,7 +6960,7 @@
   "info": {
     "description": "CNG-aware navigation API foundations for Italy.",
     "title": "Compass CNG API",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8932,6 +8951,45 @@
         "summary": "Route With Intermediate Stops",
         "tags": [
           "routing"
+        ]
+      }
+    },
+    "/api/v1/system/version": {
+      "get": {
+        "operationId": "backend_version_api_v1_system_version_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid Compass API credentials."
+          }
+        },
+        "security": [
+          {
+            "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Backend Version",
+        "tags": [
+          "operations"
         ]
       }
     },

@@ -54,6 +54,7 @@ def compose(*args: str, capture: bool | None = None) -> str:
         "--profile",
         "offline-build",
         *args,
+        env=dict(os.environ, COMPASS_COMPOSE_SERVICES_FILE=str(ROOT / "compose.services.yaml")),
         capture=(args[0] == "ps") if capture is None else capture,
     )
 

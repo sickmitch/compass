@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "compass-cng"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Open-source, CNG-aware navigation foundations for Italy"
 readme = "README.md"
 license = "GPL-3.0-only"
@@ -34,6 +34,12 @@ dev = [
 
 [project.scripts]
 compass-etl = "compass.etl.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "compass.__version__"}
+
+[tool.setuptools.package-data]
+compass = ["backend-version.env"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
