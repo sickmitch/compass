@@ -2,20 +2,16 @@
 
 ## Inventory
 
-The importer reuses the existing bounded Overpass downloader, country configuration,
-timeouts and Docker ETL image. Fixed camera nodes and maxspeed/average_speed relations
-retain original tags and resolved members. Source-qualified identities permit a future MIT
-adapter; MIT schema, licensing and availability are not yet verified. Nearby features are
-not merged by distance; node/relation duplicates representing one device remain distinct
-source records until semantic association, and must not produce duplicate driving alerts.
-Unknown direction/speed stays null. Numeric direction is source metadata, not a verified
-Valhalla travel direction. A Tutor relation is not converted to a straight-line section.
+The importer uses the cached Geofabrik Italy PBF. Fixed camera nodes and
+maxspeed or average-speed enforcement relations retain original tags, member
+roles, node references and incident road geometries. Direction and speed remain
+unknown unless present in the source. Graph association still validates
+carriageway and direction before an alert can be eligible.
 
-Imports are transactional, same-scope locked and content-hashed. Empty/explicitly partial
-Overpass responses fail without modifying inventory. Complete changed snapshots retire
-absent records in the imported scope. --input-file MUST be a complete extraction for the
-configured country, never an arbitrary subset. Identical content reuses its import ID and
-original fetch timestamp. Fetch time is not an observation of camera operational status.
+Imports are transactional and serialized. An empty or invalid extraction leaves
+the previous inventory in place. A complete new extraction can retire absent
+records in the Italy scope. Identical cached input reuses its import ID. Fetch
+time records source acquisition and does not attest that a device is operational.
 
 GET /api/v1/enforcement accepts latitude, longitude and radius_meters (100–10000), returns
 at most 500 records plus a truncation flag and OSM attribution. Geography/GiST supports
@@ -76,18 +72,9 @@ invalidation after GPS gaps or deviations.
 
 ## Acquisition failure and legacy data
 
-Only transient HTTP 429/502/503/504 and selected transport failures are retried, at most three
-attempts per request with 10/30-second backoff. Retry-After is respected up to 120 seconds;
-a longer or invalid server delay aborts instead of retrying too early. No parallel requests
-or automatic rotation across public instances is used. The configured OVERPASS_URL,
-HTTP_TIMEOUT_SECONDS and OVERPASS_MAX_DOWNLOAD_BYTES remain applicable; the byte budget
-covers all successful batch responses together and the combined catalog.
-
-A failed batch, invalid JSON or Overpass remark aborts acquisition before opening the importer
-transaction. Previously imported controls and associations remain in the database. Smaller
-queries/retries mitigate transient failures; they do not guarantee public provider availability.
-The final fetched_at is acquisition completion time; runtime timestamps are excluded from the
-combined content hash so identical inventories remain idempotent.
+The [shared cache](scheduled-updates.md#shared-geofabrik-extract) validates both
+inventories before replacing the active extract. A failed refresh leaves
+the previous database inventory available for association with a new graph.
 
 Relations from legacy imports without the road_ways key are reported as missing_source_geometry
 with reason enriched_import_required, even if an old stored association said ambiguous.
@@ -150,8 +137,7 @@ proof that no enforcement exists in the area. There is no per-control Valhalla c
 
 Two internal Valhalla /status reads bracket the query/serialization. A graph change rejects the
 entire response with 503 enforcement_graph_changed. Graph/DB failures return sanitized 503
-errors, not an apparently empty successful snapshot. This endpoint never calls Overpass,
-TomTom or another external provider and never writes database records.
+errors, not an apparently empty successful snapshot. This endpoint reads the imported inventory and the serving routing graph.
 
 The spatial basis is explicitly control_location: a long Tutor section intersecting the radius
 may be omitted if its inventory anchor is outside. This is a local control snapshot, not a

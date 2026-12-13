@@ -221,7 +221,7 @@ def ingest_osm(
     fetched_at = fetched_at or datetime.now(UTC)
     snapshot = _snapshot(
         session,
-        source_name="osm_overpass_cng",
+        source_name="osm_geofabrik_cng",
         content=content,
         source_url=source_url,
         content_type=content_type,

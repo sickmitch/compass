@@ -63,7 +63,7 @@ def test_enforcement_import_is_atomic_idempotent_and_spatial(monkeypatch):
             assert not outside.controls
             session.rollback()
             with pytest.raises(ValueError):
-                ingest(session, DownloadedPayload(b'{"remark":"timeout","elements":[]}',
+                ingest(session, DownloadedPayload(b'{"elements":[]}',
                        data.source_url, data.content_type, data.fetched_at), "TEST")
             assert session.execute(text(
                 "SELECT count(*) FROM enforcement_controls WHERE scope='TEST' AND active"

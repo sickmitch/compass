@@ -63,7 +63,16 @@ def update_cng() -> None:
     compose("run", "--rm", "--no-deps", "etl", "cng")
 
 
+def refresh_osm_for_graph() -> None:
+    try:
+        compose("run", "--rm", "--no-deps", "etl", "osm-cache")
+    except subprocess.CalledProcessError:
+        print("Geofabrik refresh failed; using the available graph input with the available input",
+              flush=True)
+
+
 def update_offline_assets() -> datetime:
+    refresh_osm_for_graph()
     slot = offline_slot(datetime.now(UTC))
     compose("run", "--rm", "--no-deps", "-T", "offline-assets", "--date", slot.strftime("%d%m%Y"))
     return slot
@@ -163,6 +172,7 @@ def activate_graph(generation: str, old_state: dict, *, restart: bool = True) ->
 
 def update_map() -> None:
     # recover also adopts an existing flat volume, without changing .env or copying its files.
+    refresh_osm_for_graph()
     old_state = dataset("recover")
     generation = f"map-{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:12]}"
     try:

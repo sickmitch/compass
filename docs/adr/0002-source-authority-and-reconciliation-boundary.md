@@ -20,7 +20,7 @@ ambiguous outcomes.
 
 ## Consequences
 
-Raw imports can succeed independently. An Overpass outage cannot erase valid MIMIT state. Downstream
+Raw imports can succeed independently. An OSM acquisition failure cannot erase valid MIMIT state. Downstream
 consumers can identify provenance and price freshness. Storage is larger because exact source payloads
 are retained, but imports remain reproducible and auditable.
 

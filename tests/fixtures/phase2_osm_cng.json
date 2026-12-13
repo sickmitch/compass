@@ -1,7 +1,7 @@
 {
   "version": 0.6,
   "generator": "Phase 2 deterministic fixture",
-  "osm3s": {"timestamp_osm_base": "2026-08-26T20:00:00Z"},
+  "observed_at": "2026-08-26T20:00:00Z",
   "elements": [
     {
       "type": "node",

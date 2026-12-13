@@ -11,9 +11,9 @@ no cron, systemd units or host Python installation are required.
 | CNG | Hourly, 07:00 through 20:00 inclusive | One `etl cng` container: MIMIT station/prices, OSM enrichment, normalization |
 | Offline Android ZIPs | Sunday at 01:00 | Four compatible regional ZIPs in `./offline_assets`, published through Git LFS |
 
-The scheduler polls every 15 seconds and follows Italian daylight saving time. Map/CNG/offline jobs
-are queued within the scheduled minute; enforcement follows the map job. Missed slots while
-the container is off are not replayed.
+The scheduler polls every 15 seconds and follows Italian daylight saving time.
+Map and CNG jobs start in their scheduled minute. Enforcement follows the map job.
+The weekly offline job catches up the most recent unfinished slot.
 Attempt slots and last-success timestamps persist in `scheduled_update_state`, preventing
 a restart within the same minute from launching the same slot again. CNG runs independently.
 Map and offline builds share a blocking build lock: if the weekly export is still running at
@@ -37,9 +37,31 @@ using `compass-etl cng`. Each existing importer retains its own DB session and t
 boundary. The final JSON contains stage results and `osm_refresh_failed`; MIMIT or
 normalization failure makes the job fail, while OSM failure is logged and normalization
 still runs. Standalone `mimit`, `osm` and `normalize` commands remain available.
-Docker event views still show creation, start, exit and removal for that single container;
-these are lifecycle events, not four separate updates. Downloads have the same frequency;
-this change reduces container/process startup overhead, not source refresh frequency.
+## Shared Geofabrik extract
+
+`etl osm-cache` streams the national PBF to a candidate file, checks the byte
+count and extracts both inventory sets before atomically switching the cache.
+The builder mounts the cache read-only and uses its verified file for the default
+daily map and weekly offline jobs. A file lock serializes refreshes. The cache
+rechecks after 45 minutes with conditional HTTP and retains the prior snapshot.
+Failed refreshes wait at least ten minutes before a new acquisition attempt.
+The CNG, map and enforcement schedules keep their existing times.
+
+Keep `OSM_PBF_MAX_DOWNLOAD_BYTES` above the expected extract size, with a default
+of 5 GiB. Allow disk space for three copies of the compressed PBF during refresh.
+The 0.2.1 deploy creates the cache volume automatically. Clear previous OSM
+acquisition overrides from the private configuration and clear a redundant
+national `VALHALLA_TILE_URLS` override to share the default cached file.
+
+To prime the cache in the deployment directory after loading the new API image:
+
+```bash
+docker compose --profile jobs run --rm --no-deps etl osm-cache
+```
+
+Expect a Geofabrik replication date and nonzero CNG and enforcement counts in
+the logs. Import failure leaves the previous database snapshots available.
+Manual nightly and offline jobs should run through the scheduler CLI.
 
 ## Weekly offline packages
 
@@ -425,7 +447,6 @@ Expected volume: `compass_valhalla_datasets`, entrypoint:
 `["python3", "/usr/local/bin/valhalla-datasets.py"]`, command: `["prepare"]`.
 Keep the existing router running, rebuild `scheduled-updates`, then repeat `map-import`
 using the upgrade procedure above. Do not recreate Valhalla until import is verified.
-Overpass 502 errors in previous CNG updates are independent of this configuration mismatch.
 
 ## Verify the hourly CNG job
 

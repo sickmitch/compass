@@ -6,6 +6,14 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
+### Fixed
+
+- Acquire OSM CNG enrichment and enforcement data from a validated Geofabrik
+  Italy PBF shared with the default Valhalla builds. Preserve the last valid
+  dataset if acquisition or import fails.
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
