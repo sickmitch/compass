@@ -2,13 +2,13 @@ package org.compass.cng.voice
 
 import kotlin.math.*
 
-data class VoiceTiming(val initialSilenceMs: Int = 8000, val trailingSilenceMs: Int = 1200,
-    val minimumSpeechMs: Int = 224, val maximumSpeechMs: Int = 20000, val preRollMs: Int = 500) {
+data class VoiceTiming(val initialSilenceMs: Int = 8000, val trailingSilenceMs: Int = 1500,
+    val minimumSpeechMs: Int = 224, val maximumRecordingMs: Int = 30000, val preRollMs: Int = 500) {
     init {
         require(initialSilenceMs in 1000..15000 && trailingSilenceMs in 600..3000)
-        require(minimumSpeechMs in 96..1000 && maximumSpeechMs in 3000..25000 && preRollMs in 200..1000)
+        require(minimumSpeechMs in 96..1000 && maximumRecordingMs in 3000..30000 && preRollMs in 200..1000)
     }
-    val maximumSamples get() = (initialSilenceMs + maximumSpeechMs + 2000) * 16
+    val maximumSamples get() = maximumRecordingMs * 16
 }
 
 /** Probability comes from Silero; timeouts are measured in captured audio, not inference latency. */
@@ -20,21 +20,20 @@ class SpeechEndpoint(private val timing: VoiceTiming) {
     var complete = false; private set
     fun accept(probability: Float, count: Int = 512) {
         samples += count
-        if (probability >= .5f) {
+        val threshold = if (speechStart < 0) .6f else .5f
+        if (probability >= threshold) {
             if (runStart < 0) runStart = samples - count
             lastSpeech = samples
             if (speechStart < 0 && samples - runStart >= timing.minimumSpeechMs * 16) speechStart = runStart
         } else runStart = -1
-        if (speechStart < 0 && samples >= (timing.initialSilenceMs + timing.minimumSpeechMs) * 16)
+        if (speechStart < 0 && samples >= minOf(timing.initialSilenceMs * 16, timing.maximumSamples))
             throw VoiceFailure("no_speech", "Non ho sentito una richiesta. Riprova.")
         if (speechStart >= 0) {
-            if (samples - lastSpeech >= timing.trailingSilenceMs * 16) complete = true
-            if (!complete && samples - speechStart >= timing.maximumSpeechMs * 16)
-                throw VoiceFailure("too_long", "Richiesta troppo lunga. Ripeti con una frase più breve.")
+            complete = samples >= timing.maximumSamples || samples - lastSpeech >= timing.trailingSilenceMs * 16
         }
     }
     // Retain a short acoustic tail without decoding the full endpoint wait.
-    val lastSample get() = minOf(samples, lastSpeech + 320 * 16)
+    val lastSample get() = minOf(samples, timing.maximumSamples, lastSpeech + 320 * 16)
     val firstSample get() = (speechStart - timing.preRollMs * 16).coerceAtLeast(0)
 }
 

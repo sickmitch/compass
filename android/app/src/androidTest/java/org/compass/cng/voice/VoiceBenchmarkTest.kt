@@ -26,7 +26,7 @@ class VoiceBenchmarkTest {
             file.readText(Charsets.UTF_8).trim().also { value -> require(value.isNotBlank()) }
         }
         val wav = File(root, requireNotNull(argument)).canonicalFile
-        require(wav.parentFile == root && wav.length() in 44..700_000)
+        require(wav.parentFile == root && wav.length() in 44..1_000_000)
         val bytes = wav.readBytes()
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         fun ascii(offset: Int, length: Int) = String(bytes, offset, length, Charsets.US_ASCII)

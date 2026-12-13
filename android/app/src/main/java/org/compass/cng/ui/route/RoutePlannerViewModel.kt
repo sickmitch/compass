@@ -1125,12 +1125,15 @@ class RoutePlannerViewModel(
         if (favorites.candidates.isNotEmpty() || favorites.explicitFavoriteRequest) {
             destinationSearchJob?.cancel()
             openFavoritePlaces(state.placeSearchTarget)
-            if (favorites.selected != null) selectFavoritePlace(favorites.selected.id)
-            else if (favorites.candidates.isNotEmpty()) mutableUiState.value = mutableUiState.value.copy(
-                favoritePlaces = favorites.candidates,
-                message = "Ho trovato questi preferiti corrispondenti o simili: conferma quale usare.")
-            else mutableUiState.value = mutableUiState.value.copy(
-                message = "Non ho riconosciuto il nome del preferito. Sceglilo dall’elenco dei luoghi salvati.")
+            val choices = favorites.selected?.let(::listOf) ?: favorites.candidates
+            mutableUiState.value = mutableUiState.value.copy(
+                favoritePlaces = choices.ifEmpty { mutableUiState.value.favoritePlaces },
+                message = if (choices.isEmpty()) {
+                    "Non ho riconosciuto il nome del preferito. Sceglilo dall’elenco dei luoghi salvati."
+                } else {
+                    "Conferma quale preferito usare."
+                },
+            )
             return
         }
         if (org.compass.cng.voice.ItalianVoiceQuery.isCng(query)) {
@@ -1146,12 +1149,14 @@ class RoutePlannerViewModel(
             }
             return
         }
-        if (query == state.placeSearchQuery) searchDestinations() else updatePlaceSearchQuery(query)
+        updatePlaceSearchQuery(query, refresh = true)
     }
 
-    fun updatePlaceSearchQuery(value: String) {
+    fun updatePlaceSearchQuery(value: String) = updatePlaceSearchQuery(value, refresh = false)
+
+    private fun updatePlaceSearchQuery(value: String, refresh: Boolean) {
         if (!requirePlaceSearchServer()) return
-        if (value.length <= 200 && value != mutableUiState.value.placeSearchQuery) {
+        if (value.length <= 200 && (refresh || value != mutableUiState.value.placeSearchQuery)) {
             val nextRevision = mutableUiState.value.destinationSearchRevision + 1
             mutableUiState.value = mutableUiState.value.copy(
                 placeSearchQuery = value,

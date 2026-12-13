@@ -67,12 +67,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -153,9 +157,22 @@ fun RoutePlannerScreen(
     onStopNavigation: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var voiceSettingsOpen by rememberSaveable { mutableStateOf(false) }
+    val onBack: () -> Unit = {
+        if (state.stage == PlannerStage.OPTIONS && voiceSettingsOpen) {
+            voiceSettingsOpen = false
+        } else if (shouldStopNavigationOnBack(state.stage, viewModel.navigationState.value.phase)) {
+            onStopNavigation()
+        } else {
+            viewModel.navigateBack()
+        }
+    }
     val cngAvailable by viewModel.cngAvailable.collectAsStateWithLifecycle()
     val searchAvailable by viewModel.placeSearchAvailable.collectAsStateWithLifecycle()
     val navigationState by viewModel.navigationState.collectAsStateWithLifecycle()
+    LaunchedEffect(state.stage) {
+        if (state.stage != PlannerStage.OPTIONS) voiceSettingsOpen = false
+    }
     LaunchedEffect(state.directNavigationRequested, state.isBusy, state.highwayConfirmationPromptVisible) {
         if (state.directNavigationRequested && !state.isBusy && !state.highwayConfirmationPromptVisible &&
             state.stage == PlannerStage.NAVIGATION_PREVIEW) {
@@ -198,13 +215,7 @@ fun RoutePlannerScreen(
     val systemUsesGestures = systemUsesGestureNavigation(LocalContext.current.resources)
     BackHandler(
         enabled = state.stage != PlannerStage.FOLLOW,
-        onBack = {
-            if (shouldStopNavigationOnBack(state.stage, navigationState.phase)) {
-                onStopNavigation()
-            } else {
-                viewModel.navigateBack()
-            }
-        },
+        onBack = onBack,
     )
     if (state.gasolineFallbackPromptVisible) {
         AlertDialog(
@@ -325,6 +336,7 @@ fun RoutePlannerScreen(
         }
         return
     }
+    val voiceSnackbar = remember(state.stage, state.placeSearchTarget) { SnackbarHostState() }
     Surface(modifier = modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -343,13 +355,7 @@ fun RoutePlannerScreen(
                     canNavigateBack = state.stage != PlannerStage.FOLLOW,
                     systemUsesGestures = systemUsesGestures,
                     onOpenOptions = viewModel::openOptions,
-                    onNavigateBack = {
-                        if (shouldStopNavigationOnBack(state.stage, navigationState.phase)) {
-                            onStopNavigation()
-                        } else {
-                            viewModel.navigateBack()
-                        }
-                    },
+                    onNavigateBack = onBack,
                 )
             AnimatedContent(
                 targetState = state,
@@ -361,6 +367,7 @@ fun RoutePlannerScreen(
                 label = "creazione-viaggio",
                 modifier = Modifier.weight(1f),
             ) { animatedState ->
+                val isCurrentScreen = animatedState.stage == state.stage
                 val state = animatedState
                 val visibleStage = state.stage
                 val baseRoute = state.baseRoute
@@ -377,6 +384,8 @@ fun RoutePlannerScreen(
                     onAllowInsecureHttpChanged = viewModel::updateServerAllowInsecureHttp,
                     onSave = viewModel::saveServerConnection,
                 )
+                visibleStage == PlannerStage.OPTIONS && isCurrentScreen && voiceSettingsOpen ->
+                    org.compass.cng.voice.VoiceSettings()
                 visibleStage == PlannerStage.OPTIONS -> OptionsContent(
                     theme = state.appTheme,
                     voiceGuidanceDefault = state.voiceGuidanceDefault,
@@ -394,6 +403,7 @@ fun RoutePlannerScreen(
                     onFavoritePlaces = viewModel::openFavoritePlaceManagement,
                     onConnection = viewModel::openServerConnection,
                     onRefreshInfo = viewModel::refreshBackendSystemInfo,
+                    onOpenVoiceSettings = { voiceSettingsOpen = true },
                 )
                 visibleStage == PlannerStage.CONFIGURE_ROUTE -> ConfigureRouteContent(
                     searchAvailable = searchAvailable,
@@ -449,6 +459,12 @@ fun RoutePlannerScreen(
                     canLoadMore = state.alongRouteSearchResults?.nextPageCursor != null,
                     onQueryChanged = viewModel::updatePlaceSearchQuery,
                     onVoiceQuery = viewModel::acceptVoiceQuery,
+                    showVoiceControl = isCurrentScreen,
+                    voiceSnackbar = voiceSnackbar,
+                    onOpenVoiceSettings = {
+                        viewModel.openOptions()
+                        if (viewModel.uiState.value.stage == PlannerStage.OPTIONS) voiceSettingsOpen = true
+                    },
                     onSearch = viewModel::searchDestinations,
                     onSelect = viewModel::selectDestinationSuggestion,
                     onLoadMore = viewModel::loadMoreAlongRouteResults,
@@ -658,6 +674,7 @@ fun RoutePlannerScreen(
                 }
             }
             }
+            if (state.stage == PlannerStage.DESTINATION_SEARCH) SnackbarHost(voiceSnackbar)
         }
     }
 }
@@ -694,7 +711,7 @@ private fun Header(
         PlannerStage.CONFIGURE_PREDICTIVE -> "Imposta piano CNG"
         PlannerStage.VEHICLE_PROFILES -> "Profili dei mezzi"
         PlannerStage.SERVER_CONNECTION -> "Connessione al server"
-        PlannerStage.OPTIONS -> "Opzioni"
+        PlannerStage.OPTIONS -> "Impostazioni generali"
         PlannerStage.CNG_CANDIDATES -> "Seleziona tappa CNG"
         PlannerStage.PREDICTIVE_ITINERARY -> "Piano rifornimenti"
         PlannerStage.PREDICTIVE_STATUS -> "Autonomia CNG"
@@ -806,12 +823,18 @@ private fun OptionsContent(
     onFavoritePlaces: () -> Unit,
     onConnection: () -> Unit,
     onRefreshInfo: () -> Unit,
+    onOpenVoiceSettings: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        item {
+            CompassOutlinedButton(onClick = onOpenVoiceSettings, modifier = Modifier.fillMaxWidth()) {
+                Text("Ricerca vocale")
+            }
+        }
         item {
             SettingsSection(title = "Tema") {
                 FlowRow(
@@ -2433,6 +2456,9 @@ private fun DestinationSearchContent(
     canLoadMore: Boolean,
     onQueryChanged: (String) -> Unit,
     onVoiceQuery: (String) -> Unit,
+    showVoiceControl: Boolean,
+    voiceSnackbar: SnackbarHostState,
+    onOpenVoiceSettings: () -> Unit,
     onSearch: () -> Unit,
     onSelect: (DestinationSuggestion) -> Unit,
     onLoadMore: () -> Unit,
@@ -2494,10 +2520,19 @@ private fun DestinationSearchContent(
             OutlinedTextField(
                 enabled = searchAvailable,
                 trailingIcon = {
-                    if (searchAvailable) org.compass.cng.voice.VoiceSearchButton(!isBusy) { spoken ->
-                        // A confirmed voice query replaces any unfinished IME composition.
-                        input = input.copy(composition = null)
-                        onVoiceQuery(spoken)
+                    if (searchAvailable && showVoiceControl) key(target, input.text) {
+                        org.compass.cng.voice.VoiceSearchButton(
+                            enabled = !isResolving,
+                            onQuery = { spoken ->
+                                input = input.copy(composition = null)
+                                onVoiceQuery(spoken)
+                            },
+                            onNotice = { text, settings ->
+                                val action = if (settings) "Impostazioni" else null
+                                if (voiceSnackbar.showSnackbar(text, actionLabel = action, withDismissAction = true) ==
+                                    SnackbarResult.ActionPerformed) onOpenVoiceSettings()
+                            },
+                        )
                     }
                 },
                 value = input,

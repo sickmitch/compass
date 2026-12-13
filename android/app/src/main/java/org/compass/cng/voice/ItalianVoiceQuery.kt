@@ -19,15 +19,37 @@ object ItalianVoiceQuery {
         }
         put("cento", 100)
     }
-    private val numberWords = """([\p{L}\d]+(?: [\p{L}\d]+){0,5})(?![\p{L}\d°ºª/.-])"""
+    private val numberWords = """([\p{L}\d]+(?: [\p{L}\d]+){0,9})(?![\p{L}\d°ºª/.-])"""
     private val numberedRoad = Regex(
         """\b(strada (?:statale|provinciale|regionale)|SS|SP|SR) (?:numero )?$numberWords""",
         RegexOption.IGNORE_CASE,
     )
     private val civicMarker = Regex("""\b(?:numero civico|civico|numero) $numberWords""", RegexOption.IGNORE_CASE)
+    private val slash = Regex("""^ barra (.+)$""", RegexOption.IGNORE_CASE)
+    private val letter = Regex("""^ lettera ([a-z])(?= |$)""", RegexOption.IGNORE_CASE)
+    private val finalLetter = Regex("""^ ([a-z])$""", RegexOption.IGNORE_CASE)
+
+    /** Read civic suffixes only where the surrounding text identifies a civic or a number. */
+    private fun leadingCivic(text: String): Pair<String, String>? {
+        val (number, tail) = leadingNumber(text) ?: return null
+        slash.matchEntire(tail)?.let { match ->
+            val rest = match.groupValues[1]
+            val subNumber = leadingNumber(rest)
+            if (subNumber != null) return "$number/${subNumber.first}" to subNumber.second
+            val subLetter = rest.removePrefix("lettera ").takeIf { it.matches(Regex("[a-zA-Z]")) }
+            if (subLetter != null) return "$number/${subLetter.uppercase(Locale.ITALIAN)}" to ""
+            return null
+        }
+        val suffix = letter.find(tail) ?: finalLetter.matchEntire(tail)
+        if (suffix != null) {
+            return number + suffix.groupValues[1].uppercase(Locale.ITALIAN) to tail.drop(suffix.value.length)
+        }
+        return number to tail
+    }
 
     /** Parse only after an explicit marker. Never join separate digit groups. */
     private fun leadingNumber(text: String): Pair<String, String>? {
+        if (text.isEmpty()) return null
         val words = text.split(' ')
         val first = words.first()
         if (first.all { it in '0'..'9' }) {
@@ -56,10 +78,18 @@ object ItalianVoiceQuery {
                 "${match.groupValues[1]} ${number.first}${number.second}"
         }
         text = civicMarker.replace(text) { match ->
-            val number = leadingNumber(match.groupValues[1])
+            val number = leadingCivic(match.groupValues[1])
             if (number == null) match.value else ", ${number.first}${number.second}"
         }
         text = text.replace(Regex("\\s+,"), ",").replace(Regex(",\\s*,"), ",")
+        // A whole number-only query or comma-delimited segment has an explicit boundary.
+        // Leave unrestricted words inside a street, locality or business name intact.
+        text = text.split(',').joinToString(",") { segment ->
+            val trimmed = segment.trim()
+            val number = leadingCivic(trimmed)
+            if (number != null && number.second.isEmpty()) segment.replace(trimmed, number.first)
+            else segment
+        }
         // Normalize street markers without rewriting names such as Via Quattro Novembre.
         text = text.replace(Regex("^viale\\s+", RegexOption.IGNORE_CASE), "Viale ")
             .replace(Regex("^piazza\\s+", RegexOption.IGNORE_CASE), "Piazza ")

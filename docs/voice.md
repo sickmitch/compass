@@ -5,31 +5,36 @@ Compass uses FastConformer Italian INT8 through Sherpa-ONNX `nemo_ctc` with
 tokens and Silero VAD. Files live in private, versioned storage outside Android backup.
 The app checks sizes and SHA-256 and installs each complete file atomically.
 
-After upgrading from Whisper, open the microphone and approve the new download.
-A failed or cancelled download leaves the old files for rollback. The app removes those
-files after the new model is verified. If space is tight, use `Rimuovi vecchio modello`
-before retrying. This affects the voice models only. App data and user settings
-remain available, as does typed search while the new model is downloading.
+Open **Impostazioni generali → Ricerca vocale** for model download and removal,
+microphone permission, privacy information and licenses. A failed or cancelled model
+migration retains the previous files. The app removes those files after verifying the
+new model. Model management affects voice files only.
 
-Say the type and full name of the street, then `civico` and the number, then the
-municipality or hamlet. In that explicit civic context, Compass converts unambiguous
-cardinals to digits. Road identifiers such as `Strada statale sedici` stay attached
-to their road type. Street names such as `Via Primo Maggio` and `Via Quattro Novembre`
-retain their original form. Check and edit the transcription before pressing `Usa testo`.
-The app sends only the confirmed text through the existing search flow.
+Tap the field microphone once to listen. The pulse follows input intensity and a
+haptic cue marks the start and end. Tap again to finish early. Silero listens locally,
+with optional Android noise suppression when supported. The recorder ends at 1.5 s
+of continuous non-speech after speech begins, returns an error after 8 s without
+speech, and ends any recording at 30 s. During transcription the microphone shows
+progress. The text appears in the field and the app requests suggestions. Confirm a
+result before selecting a destination or modifying a route.
+
+Say the full street name, then `civico` and the number, then the municipality or hamlet.
+The offline numeric rules accept forms such as `centoventitré`, `trentaquattro barra due`
+and `trentaquattro lettera B`. They preserve road names such as `Via Primo Maggio`
+and `Via Quattro Novembre`. The app uses the existing backend for external suggestions.
 
 ## Operator phone checks
 
 Run these checks while stationary:
 
-1. In destination search open the microphone, approve the approximately 174 MB model download,
-   then `Parla` and grant microphone access. Wait for `Parla usando il microfono del telefono`
-   before speaking. Say `Portami in Via Roma numero ventotto Verona`, pause, inspect/edit the
-   transcript and choose `Usa testo`. Expect the existing result list and manual selection.
-2. Save a favorite named `Lavoro`, then say `Portami al lavoro`. After `Usa testo`, expect that
-   favorite's saved coordinates selected, without automatic navigation or a Places lookup.
-   Test `Portami al parcheggio` if a parking location exists. With only `Lavoro Milano` and
-   `Lavoro Verona`, expect a favorites choice. A partial single match still requires selection.
+1. With the model missing, tap the microphone. The Snackbar action opens **Ricerca vocale**.
+   Approve the 174 MB download and grant microphone access there. Return to search, tap
+   the microphone once and say `Via Roma civico trentaquattro barra due a Roverchiara`.
+   Confirm the active pulse and haptic cues, followed by progress, editable text and suggestions.
+   Repeat for origin, destination and ordinary stops. Check that the selected place requires a tap.
+2. Save a favorite named `Lavoro`, then say `Portami al lavoro`. Choose it from the local list.
+   Confirm that the favorite's coordinates are used and the phrase stays out of Places.
+   Repeat with ambiguous and partially matching names.
 3. With a valid driving route, say `Cerca un distributore di metano`: expect the existing CNG
    planning controls. Without a valid route, expect an instruction to set one first, not a
    generic Places result masquerading as the CNG inventory. Test ordinary intermediate-stop
@@ -37,24 +42,25 @@ Run these checks while stationary:
 4. Run the WAV benchmark in airplane mode after installing the model. Offline transcription
    requires only the local model files. The destination search screen still follows backend
    availability, so testing Places results requires a connected backend.
-5. Pause for less than 1.2 s inside a phrase: recording should continue. Silence at the start
-   should report no speech after about 8 s; speech beyond 20 s should ask for a shorter request.
-   Check that the first/last words survive ordinary pauses. Try backgrounding while listening
-   and while processing: capture must stop, no result may subsequently navigate/change the query.
+5. Finish one request with a second tap. In another request, wait for the 1.5 s of silence.
+   Check the 8 s initial timeout and the 30 s recording cap. Test ordinary pauses and
+   the first and last words in a parked car with ventilation and with the engine running
+   where safe. During recording or processing, background the app, switch fields or
+   type a replacement query. The cancelled recording must produce no suggestions.
 6. Deny the microphone permission; typing must remain usable. Retry after allowing it in app
    settings. Test an incoming call and Bluetooth connection/disconnection during capture. The
    supported input is the **phone microphone**, including with a headset connected. An unavailable
    route or call must yield an interruption/error, not a silent successful result.
 7. Cancel a model download and retry: verified complete files are reused, partial ones restarted.
    Delete via `Rimuovi modelli scaricati`: the next voice request must offer download again.
-   Check the dialog and license viewer in both themes and with the keyboard visible.
+   Check the field controls, settings, and license viewer in both themes and with the keyboard visible.
 
 ## Reproducible CPU benchmark (optional device test)
 
 This compares repeated native loads/decodes with the **same** audio instead of variable speech.
 It does not replace microphone/VAD or recognition-quality checks. Prerequisites: an authorized
 ADB device, the matching app/test APKs from the local build, model already installed through the
-app, and a personal 0.1–20 second Italian WAV called `voice-benchmark.wav` in the repository root.
+app, and a personal 0.1–30 second Italian WAV called `voice-benchmark.wav` in the repository root.
 The WAV must be RIFF PCM16, mono, 16 kHz; do not commit it. No cloud transcription or provider API
 is called. From the repository root (`adb` from Android Platform-Tools on PATH):
 
@@ -97,7 +103,7 @@ Return the failing numbered scenario, phone/Android version, visible error and t
 after checking for unrelated sensitive information. Do not return server credentials or private
 audio. Missing models/network failures must leave typed search available. The download needs
 GitHub/Hugging Face access but does not send recordings. The model can misrecognize short proper names. Check the editable transcription. Very short words/noise may fail VAD onset;
-thresholds require device/cabin evidence before tuning.
+Check cabin conditions on the target device to validate the endpoint and suppression.
 
 The synchronous JNI decoder cannot be killed safely mid-call. Cancellation suppresses delivery
 and waits for that call to return before unloading; the UI remains responsive but starting another

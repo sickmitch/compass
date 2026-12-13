@@ -12,7 +12,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 enum class VoicePhase { IDLE, LISTENING, PROCESSING, SUCCESS, ERROR }
 data class VoiceUiState(val phase: VoicePhase = VoicePhase.IDLE, val busy: Boolean = false,
     val hasModel: Boolean = false, val text: String = "", val message: String = "",
-    val downloadPercent: Int? = null, val hasLegacyModel: Boolean = false)
+    val downloadPercent: Int? = null, val hasLegacyModel: Boolean = false,
+    val level: Float = 0f, val errorCode: String? = null)
 
 /** One serialized CPU/native owner for the application; microphone lives only during an explicit request. */
 class VoiceSearchController(context: Context, private val models: VoiceModels) {
@@ -31,13 +32,14 @@ class VoiceSearchController(context: Context, private val models: VoiceModels) {
         val token = VoiceCancellation()
         cancellation = token
         mutable.value = mutable.value.copy(phase = VoicePhase.PROCESSING, busy = true,
-            text = "", message = message, downloadPercent = null)
+            text = "", message = message, downloadPercent = null, level = 0f, errorCode = null)
         scope.launch {
             val started = SystemClock.elapsedRealtime()
             try {
                 val next = withContext(worker) {
                     body(token).copy(hasLegacyModel = models.hasLegacyModel()).also { token.check() }
                 }
+                token.check()
                 mutable.value = next
             } catch (_: VoiceCancelled) {
                 mutable.value = VoiceUiState(hasModel = mutable.value.hasModel, hasLegacyModel = mutable.value.hasLegacyModel)
@@ -52,7 +54,7 @@ class VoiceSearchController(context: Context, private val models: VoiceModels) {
                 }
                 Log.w("CompassVoice", "error=$code") // Never log exception messages, audio or recognized text.
                 mutable.value = if (token.cancelled.get()) VoiceUiState(hasModel = mutable.value.hasModel, hasLegacyModel = mutable.value.hasLegacyModel)
-                else VoiceUiState(phase = VoicePhase.ERROR,
+                else VoiceUiState(phase = VoicePhase.ERROR, errorCode = code,
                     hasLegacyModel = mutable.value.hasLegacyModel,
                     hasModel = mutable.value.hasModel && code !in setOf("model_missing", "checksum"),
                     message = (error as? VoiceFailure)?.userMessage ?: when (code) {
@@ -74,28 +76,32 @@ class VoiceSearchController(context: Context, private val models: VoiceModels) {
     fun checkModel() = operation("Verifico il modello…") { token -> VoiceUiState(hasModel = models.valid(token)) }
     fun download() = operation("Scarico il modello vocale…") { token ->
         models.install(token) { percent -> post(token) { it.copy(downloadPercent = percent) } }
-        VoiceUiState(hasModel = true, message = "Modello pronto. Tocca Parla per iniziare.")
+        VoiceUiState(hasModel = true, message = "Modello pronto per la ricerca vocale.")
     }
     fun removeModel() = operation("Rimuovo il modello…") { token -> token.check(); models.remove(); VoiceUiState() }
-    fun start() {
-        if (mutable.value.busy) return
+    fun start(): Boolean {
+        if (mutable.value.busy) return false
         finish.set(false)
         operation("Preparo il riconoscimento…") { token ->
             val raw = OfflineVoiceEngine(appContext, models).recognize(token, finish, { phase ->
                 post(token) { it.copy(phase = phase, message = if (phase == VoicePhase.LISTENING)
                     "Parla usando il microfono del telefono." else "Elaboro sul telefono…") }
-            }, ::metric)
+            }, ::metric, level = { value ->
+                post(token) { it.copy(level = value) }
+            })
             token.check()
             if (raw.length > 200) throw VoiceFailure("query_long", "Richiesta troppo lunga. Usa una frase più breve.")
             if (raw.isBlank()) throw VoiceFailure("empty", "Richiesta vuota. Riprova.")
             VoiceUiState(VoicePhase.SUCCESS, hasModel = true, text = raw)
         }
+        return true
+    }
+    fun clearResult() {
+        if (!mutable.value.busy) mutable.value = VoiceUiState(
+            hasModel = mutable.value.hasModel, hasLegacyModel = mutable.value.hasLegacyModel,
+        )
     }
     fun finishSpeech() { finish.set(true) }
     fun cancel() { cancellation?.cancel() }
-    fun permissionDenied() {
-        mutable.value = mutable.value.copy(phase = VoicePhase.ERROR,
-            message = "Permesso microfono negato. Puoi continuare a scrivere o abilitarlo nelle impostazioni dell’app.")
-    }
     private fun metric(name: String, value: Long) { Log.i("CompassVoice", "$name=$value") }
 }

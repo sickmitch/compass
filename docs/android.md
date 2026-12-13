@@ -13,16 +13,15 @@ when the backend is unavailable; see [offline routing](offline-routing.md) for i
 
 Automatic place search waits 800 ms after the last edit; explicit search remains immediate.
 The search microphone transcribes Italian locally with NVIDIA FastConformer INT8 and
-Sherpa-ONNX after a one-time download of about 174 MB. Review/edit the recognized text before `Usa testo`.
-Voice favorite resolution uses the whole saved catalog, including articles/possessives, number
-forms and joined/split words. Partial names, minor spelling errors and ambiguous favorites require
-a choice. The FP4 field test exposed poor raw recognition quality, which remains under
-[investigation](voice.md); improved favorite lookup is not a claim
-that acoustic transcription is fixed.
-External POIs use the existing online search; metano requests use CNG planning for an existing
-driving route. Models can be removed in the voice dialog. The supported recording input is the
-phone microphone, including with Bluetooth connected. See the
-[voice acceptance and benchmark](voice.md) for limits and diagnostics.
+Sherpa-ONNX. Tap once to listen and again to finish early. The transcript fills the field
+and starts suggestions. The user selects the result, including exact local favorites.
+Model download and removal, permissions, privacy information and licenses are in
+**Impostazioni generali → Ricerca vocale**. The download is about 174 MB.
+
+The handset microphone is used even with a Bluetooth headset. External places use the
+existing online search, and explicit metano requests open CNG planning for an existing
+driving route. See [voice acceptance and benchmark](voice.md) for timing checks,
+normalization, offline limits and diagnostics.
 
 Camera look-ahead reads only the required route points instead of copying the complete
 geometry on each frame. See [performance validation](#device-validation-and-diagnostics)

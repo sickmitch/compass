@@ -12,7 +12,8 @@ before loading the recognizer.
 Keep the versioned download manager and validate every model file. Leave Whisper files
 in place until the new files are installed, or until the user removes the old model.
 The app ships no weights. Use explicit numeric context for civic numbers and numbered
-roads. Preserve uncertain words for the existing editable confirmation and search flow.
+roads. Preserve uncertain words. The search field displays the editable transcript and fetches suggestions.
+The operator chooses the resulting place.
 Keep the existing search bias and allow the same destination coverage as typed queries.
 
 ## Evidence and limits

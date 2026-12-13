@@ -146,7 +146,7 @@ those device results.
 Place search now uses the existing backend-availability signal, just like CNG features.
 Search buttons for origin, destination and ordinary stops are disabled when the network or
 server is unavailable. An already open search disables its field, submit, result selection
-and pagination; its voice dialog is disposed and recording cancelled. A short message points
+and pagination; the microphone control is disposed and recording cancelled. A short message points
 to favorites, current location and map selection, which remain available offline.
 
 The ViewModel also rejects search/resolution actions, cancels pending debounce and HTTP work,

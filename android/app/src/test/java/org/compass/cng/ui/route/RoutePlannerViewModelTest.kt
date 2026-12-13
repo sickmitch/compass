@@ -271,7 +271,7 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
-    fun spokenWorkSelectsPrivateFavoriteWithoutProviderCallsOrAutomaticNavigation() = runTest {
+    fun spokenWorkSuggestsPrivateFavoriteWithoutProviderCallsOrAutomaticNavigation() = runTest {
         val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
         val work = FavoritePlace("work", "Lavoro", Coordinate(45.3, 10.8))
         val viewModel = RoutePlannerViewModel(repository,
@@ -279,6 +279,10 @@ class RoutePlannerViewModelTest {
             serverConnectionRepository = configuredServerRepository(), startInFollowMode = true)
         viewModel.openDestinationSearch()
         viewModel.acceptVoiceQuery("Portami al lavoro")
+        assertEquals(PlannerStage.FAVORITE_PLACES, viewModel.uiState.value.stage)
+        assertEquals(listOf(work), viewModel.uiState.value.favoritePlaces)
+        assertNull(viewModel.uiState.value.destinationLocationMethod)
+        viewModel.selectFavoritePlace(work.id)
         advanceTimeBy(1000); runCurrent()
         assertEquals("Lavoro", viewModel.uiState.value.destinationDisplayName)
         assertEquals(RouteLocationMethod.FAVORITES, viewModel.uiState.value.destinationLocationMethod)
@@ -309,7 +313,7 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
-    fun spokenSplitPortaMiSelectsWorkInsteadOfSearchingTheLiteralTranscript() = runTest {
+    fun spokenSplitPortaMiSuggestsWorkInsteadOfSearchingTheLiteralTranscript() = runTest {
         val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
         val work = FavoritePlace("work", "Lavoro", Coordinate(45.3, 10.8))
         val viewModel = RoutePlannerViewModel(repository,
@@ -317,6 +321,10 @@ class RoutePlannerViewModelTest {
             serverConnectionRepository = configuredServerRepository(), startInFollowMode = true)
         viewModel.openDestinationSearch()
         viewModel.acceptVoiceQuery("porta mi al lavoro")
+        assertEquals(PlannerStage.FAVORITE_PLACES, viewModel.uiState.value.stage)
+        assertEquals(listOf(work), viewModel.uiState.value.favoritePlaces)
+        assertNull(viewModel.uiState.value.destinationLocationMethod)
+        viewModel.selectFavoritePlace(work.id)
         advanceTimeBy(1000); runCurrent()
         assertEquals("Lavoro", viewModel.uiState.value.destinationDisplayName)
         assertEquals(RouteLocationMethod.FAVORITES, viewModel.uiState.value.destinationLocationMethod)
@@ -339,6 +347,9 @@ class RoutePlannerViewModelTest {
                 serverConnectionRepository = configuredServerRepository(), startInFollowMode = true)
             viewModel.openDestinationSearch()
             viewModel.acceptVoiceQuery(spoken)
+            assertEquals(PlannerStage.FAVORITE_PLACES, viewModel.uiState.value.stage)
+            assertEquals(listOf(expected), viewModel.uiState.value.favoritePlaces)
+            viewModel.selectFavoritePlace(expected.id)
             advanceTimeBy(1000); runCurrent()
             assertEquals(expected.name, viewModel.uiState.value.destinationDisplayName)
             assertEquals(expected.location.latitude, viewModel.uiState.value.destinationLatitudeInput.toDouble(), 0.000001)
@@ -403,6 +414,17 @@ class RoutePlannerViewModelTest {
         assertEquals(1, repository.destinationSuggestCalls)
         assertEquals("Via Roma, 28 a Palermo", repository.lastDestinationSuggestRequest!!.query)
         assertEquals(here, repository.lastDestinationSuggestRequest!!.context.location)
+        assertEquals("Via Roma, 28 a Palermo", viewModel.uiState.value.placeSearchQuery)
+
+        viewModel.acceptVoiceQuery("Portami in Via Roma civico ventotto a Palermo")
+        runCurrent(); advanceTimeBy(799); runCurrent()
+        assertEquals(1, repository.destinationSuggestCalls)
+        advanceTimeBy(1); runCurrent()
+        assertEquals(2, repository.destinationSuggestCalls)
+        assertEquals(
+            org.compass.cng.domain.model.DestinationSearchOperation.TEXT_SEARCH,
+            repository.lastDestinationSuggestRequest!!.operation,
+        )
         assertEquals(0, repository.destinationResolveCalls)
     }
 

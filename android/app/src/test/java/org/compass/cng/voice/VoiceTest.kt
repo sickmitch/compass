@@ -79,17 +79,41 @@ class VoiceTest {
         repeat(20) { endpoint.accept(.1f) } // 640 ms: not an end-of-speech yet.
         assertFalse(endpoint.complete)
         endpoint.accept(.8f)
-        repeat(37) { endpoint.accept(.1f) }
+        repeat(46) { endpoint.accept(.1f) }
         assertFalse(endpoint.complete)
         endpoint.accept(.1f)
         assertTrue(endpoint.complete)
         assertEquals(0, endpoint.firstSample)
     }
-    @Test fun silenceAndTooLongSpeechFailInsteadOfDecodingPartialAudio() {
-        val noSpeech = SpeechEndpoint(VoiceTiming(initialSilenceMs = 1000))
-        assertThrows(VoiceFailure::class.java) { repeat(60) { noSpeech.accept(.1f) } }
-        val endless = SpeechEndpoint(VoiceTiming(maximumSpeechMs = 3000))
-        assertThrows(VoiceFailure::class.java) { repeat(100) { endless.accept(.9f) } }
+    @Test fun numericNormalizationHandlesItalianCivicSuffixesAndPreservesNames() {
+        for ((spoken, expected) in mapOf(
+            "trentaquattro" to "34",
+            "centoventitré" to "123",
+            "trentaquattro barra due" to "34/2",
+            "Via Roma civico trentaquattro barra due a Nuoro" to "Via Roma, 34/2 a Nuoro",
+            "Via Roma civico trentaquattro lettera B a Nuoro" to "Via Roma, 34B a Nuoro",
+            "Via Roma civico trentaquattro b" to "Via Roma, 34B",
+            "Via Roma civico trentaquattro a Nuoro" to "Via Roma, 34 a Nuoro",
+            "Via dei Mille, trentaquattro barra due, Trapani" to "Via dei Mille, 34/2, Trapani",
+            "Piazza Quattro Novembre" to "Piazza Quattro Novembre",
+            "Via Ventiquattro Maggio a Roma" to "Via Ventiquattro Maggio a Roma",
+            "Bar Tre Bicchieri" to "Bar Tre Bicchieri",
+            "Tre Case" to "Tre Case",
+        )) assertEquals(expected, ItalianVoiceQuery.normalize(spoken))
+    }
+
+    @Test fun noiseDoesNotExtendInitialTimeoutAndCaptureStopsAtThirtySeconds() {
+        val noSpeech = SpeechEndpoint(VoiceTiming())
+        repeat(249) { noSpeech.accept(if (it % 2 == 0) .7f else .3f) }
+        assertThrows(VoiceFailure::class.java) { noSpeech.accept(.2f) }
+        assertEquals(8000 * 16, noSpeech.samples)
+
+        val recording = SpeechEndpoint(VoiceTiming())
+        repeat(937) { recording.accept(.9f) }
+        assertFalse(recording.complete)
+        recording.accept(.9f)
+        assertTrue(recording.complete)
+        assertEquals(30000 * 16, recording.lastSample)
     }
     @Test fun resamplingMaintainsTimeAndRejectsAliasFrequenciesAcrossIrregularReads() {
         for (rate in listOf(16000, 44100, 48000)) {

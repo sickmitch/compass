@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.*
+import android.media.audiofx.NoiseSuppressor
+import kotlin.math.sqrt
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -18,18 +20,18 @@ class OfflineVoiceEngine(private val context: Context, private val models: Voice
     private val timing: VoiceTiming = VoiceTiming()) {
     fun recognize(cancel: VoiceCancellation, finish: AtomicBoolean,
         phase: (VoicePhase) -> Unit, metric: (String, Long) -> Unit,
-        benchmarkAudio: FloatArray? = null): String {
+        benchmarkAudio: FloatArray? = null, level: (Float) -> Unit = {}): String {
         cancel.check()
         val verify = SystemClock.elapsedRealtime()
         if (!models.valid(cancel)) throw VoiceFailure("model_missing", "Scarica prima il modello vocale.")
         metric("verify_ms", SystemClock.elapsedRealtime() - verify)
-        require(benchmarkAudio == null || benchmarkAudio.size in 1600..320000)
+        require(benchmarkAudio == null || benchmarkAudio.size in 1600..480000)
         val recording = SystemClock.elapsedRealtime()
         val audio = benchmarkAudio?.copyOf() ?: run {
             val vad = Vad(config = VadModelConfig(sileroVadModelConfig = SileroVadModelConfig(
                 model = models.file(models.spec.vad).path), sampleRate = 16000, numThreads = 1, debug = false))
             try {
-                capture(vad, cancel, finish) { phase(VoicePhase.LISTENING) }
+                capture(vad, cancel, finish, { phase(VoicePhase.LISTENING) }, level)
             } finally {
                 vad.release()
             }
@@ -74,7 +76,7 @@ class OfflineVoiceEngine(private val context: Context, private val models: Voice
 
     @SuppressLint("MissingPermission") // Explicit permission check immediately before AudioRecord creation.
     private fun capture(vad: Vad, cancel: VoiceCancellation, finish: AtomicBoolean,
-        listening: () -> Unit): FloatArray {
+        listening: () -> Unit, level: (Float) -> Unit): FloatArray {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             throw VoiceFailure("permission", "Consenti l’accesso al microfono per la ricerca vocale.")
         val manager = context.getSystemService(AudioManager::class.java)
@@ -87,10 +89,11 @@ class OfflineVoiceEngine(private val context: Context, private val models: Voice
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setOnAudioFocusChangeListener({ if (it < 0) interrupted.set(true) }, handler).build()
-        val captured = FloatArray(timing.maximumSamples)
+        val captured = FloatArray(timing.maximumSamples + 512)
         if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
             throw VoiceFailure("focus", "Audio occupato. Riprova tra poco.")
         var recorder: AudioRecord? = null
+        var noiseSuppressor: NoiseSuppressor? = null
         var callback: AudioManager.AudioRecordingCallback? = null
         var routeListener: AudioRouting.OnRoutingChangedListener? = null
         try {
@@ -126,6 +129,10 @@ class OfflineVoiceEngine(private val context: Context, private val models: Voice
                 record.registerAudioRecordingCallback(context.mainExecutor, callback)
             }
             cancel.check()
+            if (NoiseSuppressor.isAvailable()) {
+                noiseSuppressor = runCatching { NoiseSuppressor.create(record.audioSessionId) }.getOrNull()
+                runCatching { noiseSuppressor?.setEnabled(true) }
+            }
             record.startRecording()
             if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING)
                 throw VoiceFailure("microphone", "Impossibile avviare il microfono.")
@@ -154,9 +161,10 @@ class OfflineVoiceEngine(private val context: Context, private val models: Voice
                 resampler.accept(pcm, n).forEach { frames.addLast(it) }
                 while (frames.size >= 512 && !endpoint.complete) {
                     val frame = FloatArray(512) { frames.removeFirst() }
-                    if (count + frame.size > captured.size) throw VoiceFailure("too_long", "Richiesta troppo lunga. Riprova.")
                     frame.copyInto(captured, count); count += frame.size
                     endpoint.accept(vad.compute(frame))
+                    val rms = sqrt(frame.sumOf { (it * it).toDouble() } / frame.size).toFloat()
+                    level((sqrt(rms) * 2f).coerceIn(0f, 1f))
                 }
             }
             if (endpoint.speechStart < 0) throw VoiceFailure("no_speech", "Non ho sentito una richiesta. Riprova.")
@@ -167,7 +175,9 @@ class OfflineVoiceEngine(private val context: Context, private val models: Voice
             recorder?.let { record ->
                 if (Build.VERSION.SDK_INT >= 29) callback?.let { runCatching { record.unregisterAudioRecordingCallback(it) } }
                 routeListener?.let { runCatching { record.removeOnRoutingChangedListener(it) } }
-                runCatching { record.stop() }; runCatching { record.release() }
+                runCatching { record.stop() }
+                runCatching { noiseSuppressor?.release() }
+                runCatching { record.release() }
             }
             manager.abandonAudioFocusRequest(focus)
         }
