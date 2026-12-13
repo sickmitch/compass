@@ -15,7 +15,7 @@ import org.compass.cng.domain.server.ServerConnection
 
 data class OfflineDownloadStatus(val catalog: RemoteOfflineCatalog = RemoteOfflineCatalog(),
     val subscribed: Set<String> = emptySet(), val busy: Boolean = false, val message: String? = null,
-    val confirmation: OfflineMobileConfirmation? = null)
+    val confirmation: OfflineMobileConfirmation? = null, val downloadPercent: Int? = null)
 
 class OfflineAssetManager(private val context: Context, private val routing: OfflineRoutingController,
     private val connection: () -> ServerConnection, private val client: OfflineAssetClient,
@@ -79,7 +79,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         catch (error: CancellationException) { throw error }
         catch (_: LinkageError) { mutableStatus.value = mutableStatus.value.copy(message = "Motore offline non disponibile") }
         catch (error: Exception) { mutableStatus.value = mutableStatus.value.copy(message = error.message?.take(180) ?: "Aggiornamento non riuscito") }
-        finally { mutableStatus.value = mutableStatus.value.copy(busy = false) }
+        finally { mutableStatus.value = mutableStatus.value.copy(busy = false, downloadPercent = null) }
     }
 
     private suspend fun refreshLocked(server: ServerConnection): RemoteOfflineCatalog {
@@ -127,13 +127,14 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             if (sub.sha256 == item.sha256 && installed) continue
             check(offlineOwner(connection()) == owner) { "Server cambiato: riprova" }
             val label = offlineAreaLabels.getValue(item.area)
-            mutableStatus.value = mutableStatus.value.copy(message = "Download $label…")
+            mutableStatus.value = mutableStatus.value.copy(message = "Download $label…", downloadPercent = null)
             files[item.area] = client.download(item, directory, checkTransfer = ::checkTransfer) { bytes, total ->
-                mutableStatus.value = mutableStatus.value.copy(message = "$label · ${bytes * 100 / total}%")
+                val percent = (bytes * 100 / total).toInt()
+                mutableStatus.value = mutableStatus.value.copy(message = "$label · $percent%", downloadPercent = percent)
             }
         }
         if (files.isNotEmpty()) {
-            mutableStatus.value = mutableStatus.value.copy(message = "Verifica e importazione delle aree…")
+            mutableStatus.value = mutableStatus.value.copy(message = "Verifica e importazione delle aree…", downloadPercent = null)
             routing.replaceSubscribed(owner, subscriptions, catalog, files) { offlineOwner(connection()) == owner }
         }
         preferences.edit().putString("$owner-asset-generation", created.toString()).apply()
@@ -171,6 +172,6 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             mutableStatus.value = mutableStatus.value.copy(message = "Aggiornamento automatico rinviato; aree precedenti conservate")
             false
         }
-        finally { mutableStatus.value = mutableStatus.value.copy(busy = false) }
+        finally { mutableStatus.value = mutableStatus.value.copy(busy = false, downloadPercent = null) }
     } }
 }

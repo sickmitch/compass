@@ -43,6 +43,16 @@ in-memory corridor. See [the approach device checks](enforcement.md#device-check
 Markers now use a stable 40 dp pastel-yellow camera and larger limit labels; verified approach
 cards share that palette. See [visibility checks](enforcement.md#device-checks).
 
+## Impostazioni
+
+Open the gear icon to access these pages.
+
+- **Tema** selects Sistema, Chiaro, Scuro or Automatico.
+- **Percorso** controls spoken guidance and highways. With highways enabled, Compass still asks for confirmation when a route uses them. **Routing offline** manages area subscriptions, updates, ZIP import and removal.
+- **Ricerca vocale** manages the offline model, microphone permission and complete licenses.
+- **Gestione** opens saved places and the server connection.
+- **Info** shows client and backend versions, the server and its status. Use **Verifica aggiornamenti** in the release build to check GitHub Releases.
+
 ## Build and local validation
 
 Use JDK 17, Android SDK Platform 37, NDK 29.0.14206865 (native symbol stripping),

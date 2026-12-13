@@ -33,9 +33,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -48,6 +50,7 @@ import org.compass.cng.ui.route.PlannerStage
 import org.compass.cng.ui.route.RoutePlannerScreen
 import org.compass.cng.ui.route.RoutePlannerViewModel
 import org.compass.cng.ui.theme.CompassTheme
+import org.compass.cng.ui.theme.LocalCompassDarkTheme
 import org.compass.cng.update.ClientUpdateDialog
 import org.compass.cng.update.ClientUpdateViewModel
 
@@ -122,6 +125,7 @@ class MainActivity : ComponentActivity() {
             updatePipParams()
         }
         enableEdgeToEdge()
+        val systemBars = WindowCompat.getInsetsController(window, window.decorView)
         setContent {
             val plannerState by routePlannerViewModel.uiState.collectAsStateWithLifecycle()
             val navigationPermissions = remember {
@@ -192,6 +196,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CompassTheme(themePreference = plannerState.appTheme) {
+                val darkTheme = LocalCompassDarkTheme.current
+                SideEffect {
+                    systemBars.isAppearanceLightStatusBars = !darkTheme
+                    systemBars.isAppearanceLightNavigationBars = !darkTheme
+                }
                 ClientUpdateDialog(
                     viewModel = clientUpdateViewModel,
                     allowed = plannerState.stage != PlannerStage.NAVIGATION_PREVIEW,
