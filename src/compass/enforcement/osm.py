@@ -18,10 +18,6 @@ class ParseReport:
     rejected: list[dict]
 
 
-def parse(content: bytes) -> list[dict]:
-    return parse_report(content).controls
-
-
 def _invalid_json_constant(value: str):
     raise ValueError(f"Invalid JSON numeric constant: {value}")
 

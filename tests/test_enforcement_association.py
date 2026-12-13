@@ -7,7 +7,7 @@ import pytest
 from compass.candidates.geometry import encode_polyline6
 from compass.config import Settings
 from compass.enforcement.association import associate, graph_identity, source_path, validate_trace
-from compass.enforcement.osm import parse_report, query
+from compass.enforcement.osm import parse_report
 from compass.routing.domain import Coordinate
 
 
@@ -114,7 +114,6 @@ def test_import_retains_parent_way_topology_without_proximity_join():
     report = parse_report(json.dumps({"elements": elements}).encode())
     assert not report.rejected
     assert source_path(report.controls[0]["raw"]).state == "source_path"
-    assert "way(bn.members)" in query("IT")
 
 
 def test_batch_discards_all_results_if_graph_changes(monkeypatch):

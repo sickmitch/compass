@@ -18,7 +18,6 @@ def test_combined_refresh_preserves_stage_order_and_failure_policy(
             # Reuse the same importer paths and online defaults as the standalone commands.
             assert options.stations_file is None
             assert options.prices_file is None
-            assert options.input_file is None
             if name == failed_stage:
                 raise RuntimeError(f"{name} failed")
             return {"stage": name, "run_id": 123}

@@ -74,7 +74,9 @@ def test_routing_jobs_use_the_patched_engine_for_their_graph_version():
         ["docker", "compose", "--env-file", ".env.example", "-f", "compose.yaml",
          "--profile", "*", "config", "--format", "json"],
         cwd=ROOT,
-        env={k: v for k, v in os.environ.items() if k != "VALHALLA_IMAGE"},
+        env={
+            k: v for k, v in os.environ.items() if k not in {"VALHALLA_IMAGE", "VALHALLA_TILE_URLS"}
+        },
     )
     services = json.loads(raw)["services"]
     server = services["valhalla"]
@@ -82,6 +84,15 @@ def test_routing_jobs_use_the_patched_engine_for_their_graph_version():
         assert services[name]["image"] == server["image"]
         assert services[name]["build"] == server["build"]
     offline = services["offline-assets"]
+    for service in ("valhalla-tiles", "offline-assets", "etl"):
+        cache, = [mount for mount in services[service]["volumes"]
+                  if mount["target"] == "/osm-cache"]
+        assert cache["source"] == "osm_cache"
+        assert cache.get("read_only", False) == (service != "etl")
+        if service != "etl":
+            assert services[service]["environment"]["tile_urls"] == (
+                "file:///osm-cache/latest/italy.osm.pbf"
+            )
     assert offline["image"] != server["image"]
     for service, version in ((server, "3.8.3"), (offline, "3.9.0")):
         assert Path(service["build"]["context"]) == ROOT / "deploy/valhalla"

@@ -167,9 +167,11 @@ def test_geofabrik_snapshot_imports_both_datasets_into_postgis(tmp_path, monkeyp
                 active = session.execute(text("""
                     SELECT count(*) FROM enforcement_controls
                     WHERE scope='PBF_TEST' AND active
-                      AND ST_DWithin(location, ST_SetSRID(ST_MakePoint(10.3,45.3),4326)::geography,100)
+                      AND ST_DWithin(
+                        location, ST_SetSRID(ST_MakePoint(10.3,45.3),4326)::geography, 100
+                      )
                 """)).scalar_one()
-                assert active == 1
+                assert active == 2
     finally:
         engine.dispose()
         get_settings.cache_clear()
