@@ -11,6 +11,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_offline_valhalla_rebuilds_git_lfs_with_patched_go_modules():
+    dockerfile = (ROOT / "deploy/valhalla/Dockerfile").read_text()
+    assert "golang.org/x/net@v0.60.0" in dockerfile
+    assert "github.com/klauspost/compress@v1.20.2" in dockerfile
+
+
 @pytest.mark.parametrize("sibling_job", [False, True])
 def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path, sibling_job):
     docker = shutil.which("docker")
