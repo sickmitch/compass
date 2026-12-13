@@ -1,0 +1,2 @@
+offline_assets/*.zip filter=lfs diff=lfs merge=lfs -text
+offline_assets/*.json text eol=lf
