@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from compass import __version__
 from compass.navigation.domain import DEFAULT_CNG_REFUEL_DWELL_SECONDS
 
 
@@ -50,7 +51,7 @@ class Settings(BaseSettings):
     api_auth_username: str = ""
     api_auth_password: SecretStr = SecretStr("")
     http_timeout_seconds: float = Field(default=180, gt=0)
-    http_user_agent: str = "compass-cng/0.1.0"
+    http_user_agent: str = f"compass-cng/{__version__}"
     mimit_stations_url: str = (
         "https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv"
     )

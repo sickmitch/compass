@@ -4,7 +4,7 @@
 
 Run from the synchronized deployment checkout. Before cutover, preserve the current image identifiers, configuration and a verified backup in protected storage. Keep public ingress closed while replacing the previous API. The FP4 login was confirmed with the debug callback; accept the signed release separately.
 
-The API, migration and ETL services share the same image. Its Ubuntu 24.04 base is pinned by digest and receives distribution updates during the build. Python 3.12 runs the installed Compass package from a virtual environment. For a security refresh, rebuild from the repository root with `docker build --pull --no-cache -t compass-security-api .` and run `.security-tools/grype docker:compass-security-api --fail-on high` before deployment.
+The API, migration and ETL services share the same image. Its Ubuntu 24.04 base is pinned by digest and receives distribution updates during the build. Python 3.12 runs the installed Compass package from a virtual environment. For a security refresh, use the [backend release workflow](docs/backend-release.md#publish), which scans both versioned images before publishing them.
 
 On 2026-12-06 the operator confirmed Alembic head `0006` and a successful API image scan at the High threshold.
 
@@ -92,7 +92,7 @@ docker compose --profile routing up -d --no-deps --force-recreate --wait schedul
 
 ```bash
 : "${old_volume:?Set the recorded original volume name}"
-POSTGIS_DATA_VOLUME="$old_volume" docker compose -f compose.yaml -f - up -d --no-deps --no-build --pull never --wait db <<'YAML'
+POSTGIS_DATA_VOLUME="$old_volume" docker compose --env-file src/compass/backend-version.env --env-file .env -f compose.services.yaml -f - up -d --no-deps --no-build --pull never --wait db <<'YAML'
 services:
   db:
     image: compass-postgis:before-noble
@@ -103,7 +103,7 @@ Restore the previous deployment revision before subsequent routine Compose opera
 
 ## Compose and ingress
 
-Use one project, one `compose.yaml` and a private `.env` in the project root. For the existing installation back up both old private files outside the checkout, merge their values manually and set mode 0600. For a fresh install use `install -m 600 .env.example .env` only if .env does not already exist. Remove old shell aliases/functions or exported Compose options pointing to an overlay, another project name or a second env file. Run `docker compose config -q`; expanded configuration contains passwords.
+Use one project with the `compose.yaml` entry point, its included `compose.services.yaml` and a private `.env` in the project root. For the existing installation back up both old private files outside the checkout, merge their values manually and set mode 0600. For a fresh install use `install -m 600 .env.example .env` only if .env does not already exist. Remove old shell aliases/functions or exported Compose options pointing to an overlay, another project name or a second env file. Run `docker compose config -q`; expanded configuration contains passwords.
 
 Populate the private file using the deployment secret manager. Configure distinct database DSNs with URL-encoded passwords, an independent high-entropy admission HMAC key shared across replicas, exact API host names (include 127.0.0.1 for the container probe), HTTPS issuer and JWKS on the same trusted origin and the provider settings needed in this deployment. Allow browser origins only if required. Set provider-side quotas and billing alerts on a production-only Google key restricted to Places API (New) and the server egress IPs. Inventory any older TomTom credentials separately.
 

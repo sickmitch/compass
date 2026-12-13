@@ -28,7 +28,13 @@ def test_production_service_boundaries(bind_address):
     assert (port["host_ip"], str(port["published"]), port["target"], port["protocol"]) == (
         bind_address or "127.0.0.1", "8000", 8000, "tcp"
     )
+    from compass import __version__
+
     api = services["api"]
+    for service in ("api", "scheduled-updates"):
+        assert services[service]["image"].endswith(":" + __version__)
+        assert services[service]["build"]["args"]["COMPASS_BACKEND_VERSION"] == __version__
+    assert all(services[service]["image"] == api["image"] for service in ("migrate", "etl"))
     assert api["environment"]["ENVIRONMENT"] == "production"
     assert api["environment"]["AUTH_MODE"] == "oidc"
     assert api["environment"]["API_AUTH_ENABLED"] == "true"
@@ -45,9 +51,10 @@ def test_production_service_boundaries(bind_address):
     assert scheduler["network_mode"] == "none"
     assert all(v["target"] != "/workspace" for v in scheduler["volumes"])
     inputs = {v["target"] for v in scheduler["volumes"] if v["target"].startswith("/workspace/")}
-    assert inputs == {"/workspace/compose.yaml", "/workspace/.env",
-                      "/workspace/tools/valhalla-datasets.py",
-                      "/workspace/tools/configure-valhalla-runtime.py"}
+    assert inputs == {
+        "/workspace/compose.yaml", "/workspace/compose.services.yaml", "/workspace/.env",
+        "/workspace/tools/valhalla-datasets.py", "/workspace/tools/configure-valhalla-runtime.py",
+    }
     for volume in scheduler["volumes"]:
         if volume["target"].startswith("/workspace/"):
             assert volume["read_only"]

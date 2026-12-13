@@ -4,6 +4,11 @@ The runtime contract is [openapi.json](openapi.json). All distances are metres, 
 timestamps ISO 8601, and CNG prices explicit unit prices (normally EUR/kg). Unknown request fields
 are rejected. Errors use `{"code":"...","message":"..."}` except dependency-state health responses.
 
+`GET /api/v1/system/version` requires the existing API authentication and returns
+`backend_version` (SemVer) and `api_version` (currently `v1`). The contract version is
+independent of the Android build, database migration revision and offline datasets.
+See [backend release compatibility](backend-release.md#compatibility).
+
 ## Ordinary stops along a selected route
 
 `POST /api/v1/places/search-along-route` is reserved for the explicit

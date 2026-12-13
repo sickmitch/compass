@@ -57,7 +57,26 @@ This file defines standing engineering rules. Read the relevant source, tests, c
 - Preserve production application ID and established signing identity, increasing versionCode/versionName and update consent. Reject unsigned, mismatched-package, mismatched-signer, invalid-version or downgrade APKs. Use an independent bounded HTTPS download client without backend/OIDC credentials; never ship debug builds as production updates.
 - Release publication is explicit, never a side effect of ordinary builds or tests. Do not rotate credentials, publish secrets, bypass security checks or rewrite history without operator authorization. If a leak is suspected, report redacted evidence and prioritize rotation/revocation.
 
-For significant completed development milestones, the operator authorizes an Android release as the final delivery step. After validation, increment versionName/versionCode, commit and push the release source and corresponding annotated version tag, dispatch android-release.yml on that tag with source=build, and verify the published signed asset. Keep the existing environment approvals and legacy bridge. Follow any task-specific request to defer publication.
+For significant completed Android development milestones, the operator authorizes an Android release as the final delivery step. After validation, increment versionName/versionCode, commit and push the release source and corresponding annotated version tag, dispatch android-release.yml on that tag with source=build, and verify the published signed asset. Keep the existing environment approvals and legacy bridge. Follow any task-specific request to defer publication.
+
+## Backend versions and releases
+
+- Use Conventional Commits for new changes. Scope backend commits when helpful and use
+  a breaking marker only for an intentional compatibility break. Record user-visible
+  backend changes under Unreleased in `CHANGELOG.backend.md`. Describe compatibility
+  with distributed Android clients, the API contract, and current database revisions.
+- Backend SemVer comes from `src/compass/backend-version.env` and is shared by API, ETL,
+  migrations and scheduled-updates images. Keep Android versions, API contract versions,
+  Alembic revisions and offline graph identifiers independent. Do not copy the backend
+  version into build files or bump it during ordinary feature work.
+- Prepare future versions with `backend-release.yml` and review the resulting PR,
+  including the changelog and exported OpenAPI. Publish only the approved version from
+  `main` after Security Gates pass and the protected `backend-release` environment is
+  approved. Use annotated `backend/vX.Y.Z` tags and keep backend releases out of the
+  Android Latest channel. Never move a published Git tag or overwrite a versioned image.
+- Treat production deployment and database migrations as separate operator decisions.
+  Preserve the matching API and scheduler image pair, previous release digests and
+  rollback constraints. Follow [the backend release guide](docs/backend-release.md).
 
 ## Repository and documentation hygiene
 

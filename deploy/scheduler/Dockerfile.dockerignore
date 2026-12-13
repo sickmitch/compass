@@ -4,3 +4,5 @@
 !deploy/
 !deploy/scheduler/
 !deploy/scheduler/Dockerfile
+
+!src/compass/backend-version.env

@@ -34,6 +34,7 @@ Install the production APK from [GitHub Releases](https://github.com/sickmitch/c
 | [Scheduled updates](docs/scheduled-updates.md) | Stable map storage; maps then velox/Tutor nightly from 03:00; CNG hourly 07:00–20:00; offline ZIPs Sunday 01:00, Europe/Rome |
 | [API](docs/api.md) / [OpenAPI](docs/openapi.json) | Requests, responses, units and errors |
 | [Android](docs/android.md) | Toolchain, configuration and device diagnostics |
+| [Backend releases](docs/backend-release.md) | SemVer, compatibility, publication, deployment and rollback |
 | [Offline routing](docs/offline-routing.md) | Android offline routing, regional subscriptions and Git LFS downloads |
 | [Client updates](docs/client-updates.md) | APK publishing, signing and installation |
 | [Enforcement snapshots](docs/enforcement.md#snapshots) | Backend association evidence and client-integration limits |

@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main, security/public-exposure-hardening]
+  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: '17 5 * * 1'
@@ -133,8 +134,11 @@ jobs:
       - run: python3 scripts/security-tools.py grype
       - name: Build local API and scheduler images without deployment
         run: |
-          docker build --pull -t compass-security-api .
-          docker build --pull -t compass-security-scheduler -f deploy/scheduler/Dockerfile .
+          compose=(docker compose --env-file .env.example --profile routing)
+          "${compose[@]}" build --pull api scheduled-updates
+          config=$("${compose[@]}" config --format json)
+          docker tag "$(jq -er '.services.api.image' <<< "$config")" compass-security-api
+          docker tag "$(jq -er '.services["scheduled-updates"].image' <<< "$config")" compass-security-scheduler
       - name: Scan API image
         run: .security-tools/grype docker:compass-security-api --fail-on high
       - name: Check shared API, migration and ETL runtime
@@ -156,8 +160,10 @@ jobs:
           docker run --rm --network none compass-security-scheduler --help
           docker run --rm --network none --entrypoint python3 compass-security-scheduler \
             -c 'from zoneinfo import ZoneInfo; print(ZoneInfo("Europe/Rome"))'
-          docker run --rm -i --network none --env-file .env.example --entrypoint docker \
-            compass-security-scheduler compose --profile '*' -f - config -q < compose.yaml
+          docker run --rm --network none --env-file .env.example --entrypoint docker \
+            --mount "type=bind,source=$PWD/compose.yaml,target=/workspace/compose.yaml,readonly" \
+            --mount "type=bind,source=$PWD/compose.services.yaml,target=/workspace/compose.services.yaml,readonly" \
+            compass-security-scheduler compose --profile '*' -f /workspace/compose.yaml config -q
       - name: Build and scan both deployed Valhalla images
         if: always()
         shell: bash
