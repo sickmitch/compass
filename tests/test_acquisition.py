@@ -6,9 +6,9 @@ from compass.etl.acquisition import AcquisitionError, download
 
 def test_download_is_bounded_and_identifies_the_operator() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.method == "POST"
+        assert request.method == "GET"
         assert request.headers["user-agent"] == "compass-test/operator@example.test"
-        assert request.content == b"data=query"
+        assert request.content == b""
         return httpx.Response(
             200,
             content=b'{"elements": []}',
@@ -16,17 +16,15 @@ def test_download_is_bounded_and_identifies_the_operator() -> None:
         )
 
     result = download(
-        "https://overpass.example.test/api",
+        "https://source.example.test/data",
         timeout_seconds=5,
         max_bytes=1024,
         user_agent="compass-test/operator@example.test",
-        method="POST",
-        data={"data": "query"},
         transport=httpx.MockTransport(handler),
     )
 
     assert result.content == b'{"elements": []}'
-    assert result.source_url == "https://overpass.example.test/api"
+    assert result.source_url == "https://source.example.test/data"
     assert result.content_type == "application/json"
     assert result.fetched_at.tzinfo is not None
 

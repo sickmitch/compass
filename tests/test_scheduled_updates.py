@@ -465,13 +465,13 @@ def test_offline_schedule_recovers_missed_and_failed_attempt(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_offline_job_uses_one_container_and_records_only_success(tmp_path, monkeypatch, fails):
+def test_offline_job_refreshes_source_and_records_only_success(tmp_path, monkeypatch, fails):
     monkeypatch.setattr(module, "STATE", tmp_path)
     calls = []
 
     def compose(*args):
         calls.append(args)
-        if fails:
+        if fails and "offline-assets" in args:
             raise RuntimeError("build failed")
 
     monkeypatch.setattr(module, "compose", compose)
@@ -480,9 +480,10 @@ def test_offline_job_uses_one_container_and_records_only_success(tmp_path, monke
             module.execute("offline-assets")
     else:
         module.execute("offline-assets")
-    assert calls[0][:-1] == ("run", "--rm", "--no-deps", "-T", "offline-assets", "--date")
-    datetime.strptime(calls[0][-1], "%d%m%Y")
-    assert len(calls) == 1
+    assert calls[0] == ("run", "--rm", "--no-deps", "etl", "osm-cache")
+    assert calls[1][:-1] == ("run", "--rm", "--no-deps", "-T", "offline-assets", "--date")
+    datetime.strptime(calls[1][-1], "%d%m%Y")
+    assert len(calls) == 2
     assert (tmp_path / "offline-assets.last-success").exists() is not fails
 
 

@@ -31,7 +31,8 @@ LABEL org.opencontainers.image.title="Compass API" \
       org.opencontainers.image.version="${COMPASS_BACKEND_VERSION}" \
       org.opencontainers.image.revision="${COMPASS_BUILD_REVISION}"
 RUN groupadd --system --gid 10001 compass \
-    && useradd --system --uid 10001 --gid compass --home-dir /nonexistent compass
+    && useradd --system --uid 10001 --gid compass --home-dir /nonexistent compass \
+    && install -d -o compass -g compass /osm-cache
 COPY --from=build /opt/compass /opt/compass
 RUN test -n "$COMPASS_BACKEND_VERSION" \
     && test "$(python -c 'from compass import __version__; print(__version__)')" = "$COMPASS_BACKEND_VERSION"

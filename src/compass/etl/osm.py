@@ -11,17 +11,7 @@ class OsmParseError(ValueError):
     pass
 
 
-OSM_CONTENT_IDENTITY_VERSION = "osm-cng-v1"
-
-
-def build_cng_query(area_iso3166_1: str) -> str:
-    safe_code = area_iso3166_1.strip().upper()
-    if len(safe_code) != 2 or not safe_code.isalpha():
-        raise ValueError("Overpass ISO 3166-1 area code must contain exactly two letters")
-    return f'''[out:json][timeout:180];
-area["ISO3166-1"="{safe_code}"][admin_level=2]->.searchArea;
-nwr["amenity"="fuel"]["fuel:cng"="yes"](area.searchArea);
-out center tags;'''
+OSM_CONTENT_IDENTITY_VERSION = "osm-cng-pbf-v2"
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -37,11 +27,11 @@ def parse_cng_features(payload: bytes) -> tuple[ParsedDataset[OsmCngFeature], da
     try:
         document = json.loads(payload)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise OsmParseError("Overpass response is not valid JSON") from error
+        raise OsmParseError("OSM extract is not valid JSON") from error
     if not isinstance(document, dict) or not isinstance(document.get("elements"), list):
-        raise OsmParseError("Overpass response has no elements array")
+        raise OsmParseError("OSM extract has no elements array")
 
-    timestamp = document.get("osm3s", {}).get("timestamp_osm_base")
+    timestamp = document.get("observed_at")
     observed_at: datetime | None = None
     if timestamp:
         try:
@@ -49,7 +39,7 @@ def parse_cng_features(payload: bytes) -> tuple[ParsedDataset[OsmCngFeature], da
                 UTC
             )
         except ValueError as error:
-            raise OsmParseError("Overpass response has an invalid OSM timestamp") from error
+            raise OsmParseError("OSM extract has an invalid OSM timestamp") from error
 
     records: list[OsmCngFeature] = []
     seen: set[tuple[str, int]] = set()
@@ -78,6 +68,8 @@ def parse_cng_features(payload: bytes) -> tuple[ParsedDataset[OsmCngFeature], da
                 raw_element=element,
             )
         )
+    if not records:
+        raise OsmParseError("OSM CNG extraction is empty")
     return (
         ParsedDataset(records=records, dataset_date=None, rows_seen=len(document["elements"])),
         observed_at,
@@ -85,7 +77,7 @@ def parse_cng_features(payload: bytes) -> tuple[ParsedDataset[OsmCngFeature], da
 
 
 def cng_feature_collection_sha256(features: list[OsmCngFeature]) -> str:
-    """Hash logical CNG feature content, excluding volatile Overpass metadata."""
+    """Hash logical CNG feature content, excluding snapshot acquisition metadata."""
     canonical_features = [
         {
             "osm_type": feature.osm_type,

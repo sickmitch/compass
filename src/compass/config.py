@@ -57,9 +57,8 @@ class Settings(BaseSettings):
     )
     mimit_prices_url: str = "https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv"
     mimit_max_download_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
-    overpass_url: str = "https://overpass-api.de/api/interpreter"
-    overpass_area_iso3166_1: str = "IT"
-    overpass_max_download_bytes: int = Field(default=100 * 1024 * 1024, gt=0)
+    osm_cache_path: str = "/osm-cache"
+    osm_pbf_max_download_bytes: int = Field(default=5 * 1024**3, gt=0)
     valhalla_url: str = "http://valhalla:8002"
     valhalla_connect_timeout_seconds: float = Field(default=5, gt=0)
     valhalla_read_timeout_seconds: float = Field(default=60, gt=0)

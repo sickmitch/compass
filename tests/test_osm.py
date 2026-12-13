@@ -1,27 +1,9 @@
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
-
-from compass.etl.osm import (
-    build_cng_query,
-    cng_feature_collection_sha256,
-    parse_cng_features,
-)
+from compass.etl.osm import cng_feature_collection_sha256, parse_cng_features
 
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-def test_query_targets_cng_fuel_features_in_configured_country() -> None:
-    query = build_cng_query("it")
-    assert '["ISO3166-1"="IT"]' in query
-    assert '["amenity"="fuel"]["fuel:cng"="yes"]' in query
-    assert "out center tags" in query
-
-
-def test_query_rejects_unsafe_area_code() -> None:
-    with pytest.raises(ValueError):
-        build_cng_query('IT"];out;')
 
 
 def test_parse_osm_nodes_and_way_centers() -> None:

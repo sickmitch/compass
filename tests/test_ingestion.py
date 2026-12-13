@@ -84,7 +84,7 @@ def test_repeated_osm_fixture_ingestion_is_idempotent() -> None:
             "elements_seen": 3,
             "cng_features": 2,
             "features_without_coordinates": 0,
-            "content_identity_version": "osm-cng-v1",
+            "content_identity_version": "osm-cng-pbf-v2",
         }
 
 

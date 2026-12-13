@@ -22,8 +22,6 @@ def download(
     timeout_seconds: float,
     max_bytes: int,
     user_agent: str,
-    method: str = "GET",
-    data: dict[str, str] | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> DownloadedPayload:
     headers = {"User-Agent": user_agent, "Accept": "*/*"}
@@ -35,7 +33,7 @@ def download(
                 headers=headers,
                 transport=transport,
             ) as client,
-            client.stream(method, url, data=data) as response,
+            client.stream("GET", url) as response,
         ):
             response.raise_for_status()
             chunks: list[bytes] = []

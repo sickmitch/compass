@@ -40,19 +40,20 @@ silently combining two daily snapshots during a publication rollover; the operat
 Coordinates are voluntarily supplied to MIMIT and may be missing or inaccurate; later validation
 must not silently improve them with OSM values without provenance.
 
-## OpenStreetMap / Overpass
+## OpenStreetMap via Geofabrik
 
-OSM is a complementary enrichment source for `opening_hours`, phone, brand/operator and related map
-attributes. Phase 1 requests `amenity=fuel` plus `fuel:cng=yes` and stores node, way or relation
-identity separately from MIMIT IDs.
+The [Italy PBF](https://download.geofabrik.de/europe/italy.html) is the source of OSM
+enrichment and enforcement inventory. Select `amenity=fuel` and `fuel:cng=yes` on
+nodes, ways and relations. Retain OSM identities, tags, geometry evidence, the source
+URL, replication time and PBF hash. Ways and relations use a bounding-box center.
+MIMIT remains authoritative for station identity, price and reported availability.
 
-- OpenStreetMap copyright and attribution: <https://www.openstreetmap.org/copyright>
-- ODbL 1.0: <https://opendatacommons.org/licenses/odbl/1-0/>
-- Overpass API: <https://wiki.openstreetmap.org/wiki/Overpass_API>
-
-The default public Overpass instance is configurable. Operators must respect instance resource and
-usage policies, use an identifying `HTTP_USER_AGENT`, and may point `OVERPASS_URL` to a self-hosted or
-alternate compliant instance. A failed OSM import does not delete or invalidate MIMIT data.
+The persistent `osm_cache` volume shares one conditional HTTPS download and one
+extraction between hourly CNG, nightly enforcement and both default Valhalla
+builders. The last verified snapshot survives acquisition and validation failures.
+Reserve room for the previous, active and staging PBF files. See
+[scheduled updates](scheduled-updates.md#shared-geofabrik-extract) and
+[OpenStreetMap attribution](https://www.openstreetmap.org/copyright).
 
 ## Google Places API (New) search corroboration
 
@@ -121,15 +122,10 @@ silently falling back to an automatic link.
 
 ## Valhalla routing graph input
 
-Phase 3 uses OpenStreetMap extracts from Geofabrik as the default Valhalla graph input:
-
-- Italy extract: <https://download.geofabrik.de/europe/italy.html>
-- Geofabrik download server: <https://download.geofabrik.de/>
-
-`VALHALLA_TILE_URLS` is configurable for regional extracts or an operator-hosted PBF. A URL ending in
-`latest` changes as OSM is updated; reproducibility of an exact historical graph requires retaining
-the downloaded PBF/hash or using an immutable operator-controlled URL. The named Valhalla volume
-retains build inputs and metadata separately from application images.
+The default routing and offline graph builders read the verified PBF from the shared
+cache. `VALHALLA_TILE_URLS` remains available for an explicitly configured routing
+graph, such as a regional Geofabrik extract. Deployment-wide OSM enrichment continues
+to use the Italy snapshot.
 
 Routing graph data derives from OSM and remains subject to ODbL attribution obligations.
 
