@@ -49,7 +49,7 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install '.[dev]' bandit==1.9.4 pip-audit==2.10.1
       - name: Static application security analysis
-        run: bandit -r src scripts tools -ll
+        run: bandit -r src scripts tools config -ll
       - name: Dependency vulnerability scan (no automatic fixes)
         run: |
           python -m pip freeze --exclude compass-cng > "$RUNNER_TEMP/compass-resolved.txt"
@@ -75,13 +75,18 @@ jobs:
           docker compose --env-file .env.example build --pull db
           image=$(docker compose --env-file .env.example config --images db)
           docker run --detach --rm --name compass-ci-postgis \
-            -e POSTGRES_PASSWORD -e POSTGRES_DB=compass_ci_test \
-            -p 127.0.0.1::5432 "$image"
+            -e POSTGRES_PASSWORD -e POSTGRES_USER=postgres -e POSTGRES_DB=compass_ci_test \
+            -p 127.0.0.1::5432 \
+            --mount "type=bind,source=$PWD/config/postgres,target=/etc/compass/postgres,readonly" \
+            --entrypoint sh "$image" /etc/compass/postgres/start.sh
           trap 'docker stop compass-ci-postgis >/dev/null' EXIT
           for attempt in {1..60}; do
             if docker exec compass-ci-postgis pg_isready -h 127.0.0.1 -U postgres -d compass_ci_test; then break; fi
             sleep 1
           done
+          docker exec compass-ci-postgis sh /etc/compass/postgres/healthcheck.sh
+          test "$(docker exec compass-ci-postgis psql -XAt -U postgres -d compass_ci_test \
+              -c 'SHOW shared_buffers; SHOW max_parallel_workers')" = $'1GB\n2'
           port=$(docker port compass-ci-postgis 5432/tcp)
           export TEST_DATABASE_URL="postgresql+psycopg://postgres:$POSTGRES_PASSWORD@127.0.0.1:${port##*:}/compass_ci_test"
           pytest -q -m integration
@@ -157,13 +162,24 @@ jobs:
       - name: Check scheduler runtime without starting jobs
         if: always()
         run: |
+          set -euo pipefail
           docker run --rm --network none compass-security-scheduler --help
           docker run --rm --network none --entrypoint python3 compass-security-scheduler \
             -c 'from zoneinfo import ZoneInfo; print(ZoneInfo("Europe/Rome"))'
-          docker run --rm --network none --env-file .env.example --entrypoint docker \
+          docker run --rm --network none --entrypoint docker \
+            -e 'COMPASS_HOST_REPOSITORY=/daemon-only/compass deployment' \
+            -e COMPASS_COMPOSE_SERVICES_FILE=/workspace/compose.services.yaml \
+            -e COMPASS_CONFIG_ENV_DIR=/workspace/config/env \
+            --mount "type=bind,source=$PWD/.env.example,target=/workspace/.env,readonly" \
             --mount "type=bind,source=$PWD/compose.yaml,target=/workspace/compose.yaml,readonly" \
             --mount "type=bind,source=$PWD/compose.services.yaml,target=/workspace/compose.services.yaml,readonly" \
-            compass-security-scheduler compose --profile '*' -f /workspace/compose.yaml config -q
+            --mount "type=bind,source=$PWD/config/env,target=/workspace/config/env,readonly" \
+            compass-security-scheduler compose --env-file /workspace/.env \
+              --project-directory '/daemon-only/compass deployment' \
+              --profile '*' -f /workspace/compose.yaml config --format json \
+          | jq -e '(.services["offline-assets"].environment.server_threads | tonumber) > 0
+            and any(.services["offline-assets"].volumes[];
+              .target == "/offline_assets" and .source == "/daemon-only/compass deployment/offline_assets")'
       - name: Build and scan both deployed Valhalla images
         if: always()
         shell: bash

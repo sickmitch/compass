@@ -20,3 +20,6 @@ docs
 *.pyc
 offline_assets/
 
+config/local/
+compose.override.yaml
+compose.override.yml

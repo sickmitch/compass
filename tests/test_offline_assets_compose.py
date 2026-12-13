@@ -42,7 +42,7 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
         capture_output=True,
         text=True,
         timeout=30,
-        env=dict(os.environ, COMPASS_OFFLINE_ASSETS_DIR="/offline_assets",
+        env=dict(os.environ, COMPASS_CONFIG_ENV_DIR=str(ROOT / "config" / "env"),
                  COMPASS_HOST_REPOSITORY=str(project),
                  COMPASS_COMPOSE_SERVICES_FILE=str(ROOT / "compose.services.yaml"),
                  COMPASS_VERSION_FILE=str(ROOT / "src/compass/backend-version.env")),
@@ -60,7 +60,15 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
     )
     assert api_output["source"] == output["source"]
     assert api_output["read_only"] is True
+    for name in ("valhalla-tiles", "offline-assets"):
+        wrapper, = [v for v in config["services"][name]["volumes"]
+                    if v["target"] == "/etc/compass/with-build-lock.sh"]
+        assert wrapper["source"] == str(project / "config/valhalla/with-build-lock.sh")
+        assert wrapper["read_only"]
     scheduler = config["services"]["scheduled-updates"]
+    env_mount, = [m for m in scheduler["volumes"] if m["target"] == "/workspace/config/env"]
+    assert env_mount["source"] == str(project / "config/env")
+    assert env_mount["read_only"]
     socket = next(m for m in scheduler["volumes"] if m["target"] == "/var/run/docker.sock")
     # Compose v2 omits the false boolean from normalized long-form bind options.
     assert socket["type"] == "bind"

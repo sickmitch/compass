@@ -319,8 +319,9 @@ and `OfflineNativeInitializationTest` (Android instrumentation, device required)
 
 Use the [Nord-Est extract](https://download.geofabrik.de/europe/italy/nord-est.html) for Veneto.
 
-These commands are for the operator's server, from `~/docker/compass`, with Docker access,
-Python 3.12+ and several GiB of free space. They download open Geofabrik data and run a
+Run this standalone acceptance build on a separate test host with Docker access,
+Python 3.12+ and several GiB of free space. On the serving host use the
+[scheduled offline build](scheduled-updates.md#weekly-offline-packages) and its shared lock. They download open Geofabrik data and run a
 separate build; they do not mount or alter `compass_valhalla_datasets`. Use the Nord-Est
 extract (including Veneto) for the initial Verona tests. The digest is pinned to the 3.9.0
 scripted image.
@@ -347,13 +348,10 @@ throughout the rectangle. Both probe endpoints must be routable within the extra
 Build completion and file sizes
 should be checked before export. The exporter refuses an existing output file: choose a
 new filename for updates. `source-date` records the operator-supplied snapshot/build date;
-it is not a live freshness guarantee. Building Nord-Est is intentionally separate from the
-server graph and can take time; do not start it concurrently with a resource-heavy nightly
-build on a constrained host. Additional local space is needed for source data and archives.
+it is not a live freshness guarantee. Allow local space for the source data, graph and archives.
 
 Transfer `nord-est-offline.zip` to the phone's Downloads using your normal file-transfer
-method. Install the versioned APK, open **Opzioni → Routing offline → Importa pacchetto
-offline**, select the ZIP and remain on this screen until verification finishes. Expect
+method. Install the versioned APK, open **Impostazioni → Percorso → Routing offline → Importa ZIP**, select the ZIP and remain on this screen until verification finishes. Expect
 `Pacchetto verificato` and the package label/date. Manual import requires no public dataset URL.
 
 Package structure: `manifest.json` first, then `tiles.tar`; no other entries. Schema version

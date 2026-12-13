@@ -26,6 +26,31 @@ The same Compose project and volumes are used for local builds and published ima
 
 Use the single Compose deployment and private project-root `.env`. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API also publishes TCP 8000 on the Docker host. It binds to 127.0.0.1 by default. Set API_BIND_ADDRESS in .env to the host’s private address for a connector reaching it over the LAN. Only the ingress publishes HTTPS.
 
+### Layout and local overrides
+
+Compose describes service topology, health timings and resource limits.
+[Public runtime defaults](../config/env/) are loaded per service through `env_file`.
+The API and ETL share the Valhalla endpoint default. The two graph builders share
+their upstream build flags and keep separate thread settings. The files accept
+the existing deployment overrides from the private `.env`. Keep credentials,
+custom endpoints, host paths and deployment-specific tuning there. Each service
+receives only its own database role or credentials. Start from
+[.env.example](../.env.example) for a new deployment.
+
+[PostgreSQL](../config/postgres/postgresql.conf) reads the cluster's existing
+configuration and applies the Compass profile. Explicit `POSTGRES_*` tuning
+from older `.env` files still takes priority. PostgreSQL also reads its native
+`postgresql.auto.conf`. If a value differs from the profile, check `sourcefile`
+in `pg_settings` before adjusting it. The startup script delegates to the
+image's existing cluster validation and initialization.
+
+The scheduler mounts the public `config/env/` directory read-only to load Compose
+environment files in its own filesystem. Sibling container bind sources are still
+resolved relative to the deployment checkout on the Docker host. Keep
+`compose.yaml`, `compose.services.yaml`, `config/`, `tools/` and the scheduler image
+from the same revision. Host-only Compose overrides are outside the scheduler's
+explicit file list. Use `.env` for overrides that must apply to scheduler jobs.
+
 ## Automatic updates
 
 Weekly offline Android packages are generated on Sunday at 01:00 in the deployment
@@ -80,6 +105,93 @@ their identity. Verify healthy routing with nominal graph costs and run the
 [device checks](android.md#routing-and-recovery). Publish Android updates using
 [the distribution workflow](client-updates.md). Do not delete volumes during upgrades.
 
+## Resource profile for the Xeon E5-2680 v4
+
+Compose defaults assume 28 logical CPUs and about 30 GB available to Compass.
+Set overrides in the existing private `.env` only when the default profile differs
+from the host's needs. Docker CPU quotas are shared capacity on logical CPUs; they do not
+pin cores.
+
+| Service | CPU quota | RAM cap | PID cap | Process parallelism |
+| --- | ---: | ---: | ---: | --- |
+| PostgreSQL/PostGIS (`POSTGRES_*`) | 3 | 4 GiB | 256 | 2 parallel workers total, 1 per query gather, 2 per maintenance command |
+| API (`API_*`) | 3 | 1.5 GiB | 128 | One Uvicorn worker |
+| Routing (`VALHALLA_RUNTIME_*`) | 6 | 4 GiB | 128 | 6 workers per Valhalla pipeline stage |
+| Graph build (`VALHALLA_BUILD_*`) | 12 | 14 GiB | 256 | 12 native build threads |
+| Android offline (`COMPASS_OFFLINE_*`) | 12 | 14 GiB | 256 | 12 native build threads, up to 4 independent regional ZIP writers |
+| ETL (`ETL_*`) | 2 | 1.5 GiB | 128 | 2 libosmium pool threads, plus the reader and application |
+| Scheduler (`SCHEDULER_*`) | 0.5 | 256 MiB | 64 | Existing scheduler workers and schedules |
+
+PostgreSQL starts with `shared_buffers=1GB`, `effective_cache_size=3GB`,
+`work_mem=4MB`, `maintenance_work_mem=256MB`, `autovacuum_work_mem=64MB`,
+`max_worker_processes=8` and 256 MiB of `/dev/shm`. The cache size estimate
+guides the planner. PostgreSQL can allocate work memory per operation and worker,
+so increase it only against measured query concurrency and temp-file usage.
+Uvicorn explicitly uses one worker because admission counters, concurrency limits
+and search sessions are process-local. PostgreSQL-backed budgets and OIDC checks
+continue to use the existing paths.
+
+Set `VALHALLA_RUNTIME_THREADS`, `VALHALLA_BUILD_THREADS` and `COMPASS_OFFLINE_THREADS`
+independently. `VALHALLA_THREADS` is a compatibility fallback for runtime only.
+Replace old runtime and offline thread values in `.env` to opt into six and twelve.
+The runtime defaults to a 64 MiB tile-cache target **per reader**, with a 16 MiB minimum,
+and keeps each graph
+generation immutable. That target excludes other allocations, mapped tiles and filesystem
+cache. Keep `COMPASS_OFFLINE_ZIP_WORKERS` at 4 on fast storage. On a shared disk, test
+2 or 1 against route latency while compressing. The archive is indexed and hashed once
+before the workers read their tiles, so a larger worker count cannot exceed the number of
+regions. The upstream graph builder also has serial phases and may use fewer threads
+when there are fewer tiles.
+
+One heavy job plus DB, API, routing, one ETL and the scheduler sums to 25.25 GiB
+and 26.5 logical CPUs at the configured ceilings. Builds use lower CPU shares under
+contention (`VALHALLA_BUILD_CPU_SHARES` for both jobs) and have a swap limit equal to their RAM cap. Account separately for overlaps
+such as a routing candidate or another ETL container. On a smaller host reduce build
+threads, quotas and ZIP concurrency together and validate memory before increasing
+load. Keep disk space for the staged PBF, retained cache versions, graph tiles, tar,
+probes and ZIP staging. Keep filesystem cache enabled and prefer SSD storage for the
+Docker data root and offline output. Inspect `io.stat`, `io.pressure` and device
+latency before increasing compression concurrency. CPU and memory figures above are
+ceilings, not reservations.
+
+### Applying and observing the profile
+
+Use the existing Compose project and volumes. Wait for any old map, offline and ETL
+containers to finish before upgrading the scheduler and its job definitions. Review
+`docker ps` and scheduler logs for running work. A builder started with an older
+Compose file cannot participate in the new shared lock. Apply the profile in a
+maintenance window because Compose may recreate PostgreSQL, the API and Valhalla
+when their parameters change. Follow the [scheduler deployment](scheduled-updates.md#deploy--operator-only)
+and existing [backend release procedure](backend-release.md) for registry-based deployments.
+
+From the deployment checkout after applying the profile:
+
+```bash
+docker compose --profile routing config --quiet
+docker compose exec -T db sh -ec 'exec psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT name, setting, unit, source FROM pg_settings
+WHERE name IN ('shared_buffers', 'effective_cache_size', 'work_mem',
+  'maintenance_work_mem', 'autovacuum_work_mem', 'max_worker_processes',
+  'max_parallel_workers', 'max_parallel_workers_per_gather',
+  'max_parallel_maintenance_workers') ORDER BY name;
+SQL
+docker compose exec -T api sh -c 'tr "\000" " " </proc/1/cmdline; echo'
+docker compose exec -T valhalla sh -c 'grep ^Threads /proc/1/status'
+docker compose logs --tail 25 valhalla
+docker stats --no-stream
+```
+
+On cgroup v2, inspect each active container with `docker exec CONTAINER cat
+/sys/fs/cgroup/cpu.max /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.peak
+/sys/fs/cgroup/memory.events /sys/fs/cgroup/pids.peak /sys/fs/cgroup/io.stat`.
+If the kernel lacks peak counters, sample `memory.current` and `pids.current`.
+High `nr_throttled` or growing I/O pressure alongside rising route latency identifies
+contention. Check `oom_kill` and the gap between PID peak and cap. Compare API and
+route latency during an ordinary build and keep an eye on host `MemAvailable`,
+swap-in and swap-out. On rootless Docker, verify the CPU, memory and PID controllers
+are delegated and effective. Valhalla logs the configured worker count; PID counts
+include pipeline stages and native support threads.
+
 ## Valhalla graph bootstrap and recovery
 
 Valhalla always uses the named persistent volume **`compass_valhalla_datasets`**.
@@ -105,7 +217,7 @@ and verifies the live router. It then imports/associates enforcement. If that la
 fails, the map can already be active: inspect `map-status` and logs before requesting another
 lengthy build. Initial Italy downloads/builds may take substantial time and disk space.
 For a regional graph, set `VALHALLA_TILE_URLS` and a matching `COMPASS_MAP_PROBE_LOCATIONS`
-before bootstrap. `VALHALLA_THREADS` defaults to two.
+before bootstrap. See the [resource profile](#resource-profile-for-the-xeon-e5-2680-v4) for serving and build concurrency.
 
 ### Refresh and rollback
 
@@ -208,7 +320,7 @@ server-compatible key restrictions, then rebuild/recreate only the API.
 
 Autocomplete and Details share an ephemeral session token. The service rate limit, provider
 concurrency, timeout, query threshold and bias are controlled by the documented
-`DESTINATION_SEARCH_*` values in `.env.example`. Android debounce is configured only at build time with Gradle property
+`DESTINATION_SEARCH_*` defaults in [the API configuration](../config/env/api.env). Android debounce is configured only at build time with Gradle property
 `DESTINATION_SEARCH_DEBOUNCE_MS` (default 800). Keep `DESTINATION_SEARCH_MIN_CHARS`
 consistent in Gradle and the server environment. Request language comes from the client.
 

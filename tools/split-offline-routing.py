@@ -10,9 +10,11 @@ import math
 import os
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ATTRIBUTION = "© OpenStreetMap contributors — ODbL 1.0"
@@ -52,11 +54,39 @@ def intersects(path, bounds):
     return s < c + 0.25 and n > a - 0.25 and w < d + 0.25 and e > b - 0.25
 
 
+def write_region(archive, members, output, manifest, header):
+    temporary = output.with_suffix(".zip.part")
+    stream = temporary.open("xb")
+    try:
+        # Each worker needs its own tar file position.
+        with stream, tarfile.open(archive, "r:") as source:
+            with zipfile.ZipFile(
+                stream, "w", compression=zipfile.ZIP_DEFLATED,
+                compresslevel=1, allowZip64=True,
+            ) as package:
+                package.writestr("manifest.json", header)
+                for tile in manifest["tiles"]:
+                    with (
+                        source.extractfile(members[tile["path"]]) as src,
+                        package.open(tile["path"], "w", force_zip64=True) as dst,
+                    ):
+                        shutil.copyfileobj(src, dst, 1024 * 1024)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(temporary, output)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return dict(file=output.name, graphFamily=manifest["graphFamily"],
+                tile_count=len(manifest["tiles"]), bytes=manifest["bytes"])
+
+
 def export_regions(
-    archive: Path, output_dir: Path, regions: list[dict], source_date: str
+    archive: Path, output_dir: Path, regions: list[dict], source_date: str, *, workers: int = 1
 ) -> list[dict]:
     if not regions or not 1 <= len(source_date) <= 40:
         raise ValueError("Regions and source date are required")
+    if workers < 1:
+        raise ValueError("ZIP workers must be positive")
     ids = set()
     for region in regions:
         name = region["id"]
@@ -79,7 +109,6 @@ def export_regions(
         if (output_dir / f"{name}.zip").exists():
             raise FileExistsError(output_dir / f"{name}.zip")
     output_dir.mkdir(parents=True, exist_ok=True)
-    manifests = []
     with tarfile.open(archive, "r:") as source:
         members = {}
         inventory = []
@@ -95,68 +124,52 @@ def export_regions(
             with source.extractfile(member) as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             inventory.append(dict(path=member.name, bytes=member.size, sha256=digest))
-        if not inventory:
-            raise ValueError("No graph tiles")
-        family = inventory_digest(inventory)
-        for region in regions:
-            tiles = sorted(
-                (
-                    t
-                    for t in inventory
-                    if intersects(t["path"], region["bounds"])
-                ),
-                key=lambda t: t["path"],
-            )
-            if not any(t["path"].startswith("2/") for t in tiles):
-                raise ValueError(f"No local road tiles for {region['id']}")
-            size = sum(t["bytes"] for t in tiles)
-            if size > 8 * 1024**3:
-                raise ValueError("Region exceeds the 8 GiB per-package limit")
-            s, w, n, e = region["bounds"]
-            manifest = dict(
-                schemaVersion=2,
-                engineVersion="3.9.0",
-                label=region["label"],
-                sourceDate=source_date,
-                sha256=inventory_digest(tiles),
-                bytes=size,
-                south=s,
-                west=w,
-                north=n,
-                east=e,
-                probe=region["probe"],
-                attribution=ATTRIBUTION,
-                graphFamily=family,
-                tiles=tiles,
-            )
-            header = json.dumps(manifest, ensure_ascii=False).encode()
-            if len(header) > 4 * 1024**2:
-                raise ValueError("Region inventory exceeds manifest limit")
-            output = output_dir / f"{region['id']}.zip"
-            temporary = output.with_suffix(".zip.part")
-            stream = temporary.open("xb")
-            try:
-                with stream:
-                    with zipfile.ZipFile(
-                        stream, "w", compression=zipfile.ZIP_DEFLATED,
-                        compresslevel=1, allowZip64=True,
-                    ) as package:
-                        package.writestr("manifest.json", header)
-                        for tile in tiles:
-                            with (
-                                source.extractfile(members[tile["path"]]) as src,
-                                package.open(tile["path"], "w", force_zip64=True) as dst,
-                            ):
-                                shutil.copyfileobj(src, dst, 1024 * 1024)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.link(temporary, output)
-            finally:
-                temporary.unlink(missing_ok=True)
-            manifests.append(
-                dict(file=output.name, graphFamily=family, tile_count=len(tiles), bytes=size)
-            )
-    return manifests
+    if not inventory:
+        raise ValueError("No graph tiles")
+    family = inventory_digest(inventory)
+    jobs = []
+    for region in regions:
+        tiles = sorted(
+            (
+                t
+                for t in inventory
+                if intersects(t["path"], region["bounds"])
+            ),
+            key=lambda t: t["path"],
+        )
+        if not any(t["path"].startswith("2/") for t in tiles):
+            raise ValueError(f"No local road tiles for {region['id']}")
+        size = sum(t["bytes"] for t in tiles)
+        if size > 8 * 1024**3:
+            raise ValueError("Region exceeds the 8 GiB per-package limit")
+        s, w, n, e = region["bounds"]
+        manifest = dict(
+            schemaVersion=2,
+            engineVersion="3.9.0",
+            label=region["label"],
+            sourceDate=source_date,
+            sha256=inventory_digest(tiles),
+            bytes=size,
+            south=s,
+            west=w,
+            north=n,
+            east=e,
+            probe=region["probe"],
+            attribution=ATTRIBUTION,
+            graphFamily=family,
+            tiles=tiles,
+        )
+        header = json.dumps(manifest, ensure_ascii=False).encode()
+        if len(header) > 4 * 1024**2:
+            raise ValueError("Region inventory exceeds manifest limit")
+        output = output_dir / f"{region['id']}.zip"
+        jobs.append((archive, members, output, manifest, header))
+    worker_count = min(workers, len(jobs))
+    print(f"Compressing {len(jobs)} regions with {worker_count} ZIP workers", file=sys.stderr)
+    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+        futures = [pool.submit(write_region, *job) for job in jobs]
+        return [future.result() for future in futures]
+
 
 
 def main():
@@ -169,6 +182,7 @@ def main():
     parser.add_argument(
         "--regions", type=Path, required=True, help="JSON list of id/label/bounds/probe objects"
     )
+    parser.add_argument("--workers", type=int, default=1, help="Concurrent regional ZIP writers")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     regions = json.loads(args.regions.read_text())
@@ -191,10 +205,13 @@ def main():
                 ):
                     raise ValueError("Original graph checksum mismatch")
             result = export_regions(
-                archive, args.output_dir, regions, args.source_date or header["sourceDate"]
+                archive, args.output_dir, regions, args.source_date or header["sourceDate"],
+                workers=args.workers,
             )
     else:
-        result = export_regions(args.tiles, args.output_dir, regions, args.source_date or "")
+        result = export_regions(
+            args.tiles, args.output_dir, regions, args.source_date or "", workers=args.workers
+        )
     print(json.dumps(result, indent=2))
 
 

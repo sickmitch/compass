@@ -146,7 +146,7 @@ def build_graph(folder: Path) -> None:
         use_tiles_ignore_pbf="False",
     )
     subprocess.run(
-        ["/valhalla/scripts/docker-entrypoint.sh", "build_tiles"],
+        ["python3", "/opt/compass/build-valhalla-graph.py", str(folder)],
         env=env,
         check=True,
         timeout=12 * 60 * 60,
@@ -224,7 +224,8 @@ def generate(folder: Path, staging: Path, regions: list[dict]) -> str:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     results = module.export_regions(
-        folder / "valhalla_tiles.tar", staging, regions, f"snapshot-{now():%Y-%m-%d}"
+        folder / "valhalla_tiles.tar", staging, regions, f"snapshot-{now():%Y-%m-%d}",
+        workers=int(os.environ.get("COMPASS_OFFLINE_ZIP_WORKERS", "4")),
     )
     families = {entry["graphFamily"] for entry in results}
     if len(families) != 1 or {entry["file"] for entry in results} != {f"{n}.zip" for n in NAMES}:

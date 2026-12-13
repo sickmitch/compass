@@ -18,8 +18,12 @@ Attempt slots and last-success timestamps persist in `scheduled_update_state`, p
 a restart within the same minute from launching the same slot again. CNG runs independently.
 Map and offline builds share a blocking build lock: if the weekly export is still running at
 03:00, the map job waits and then continues with enforcement. Three scheduler workers keep
-CNG available while a build is active and another is waiting. Use scheduler commands for
-manual builds too; starting builder services directly bypasses this coordination.
+CNG available while a build is active and another is waiting. Both builder services also
+hold an exclusive lock in the same `compass_valhalla_build_lock` Docker volume. This covers manual
+Compose runs and releases automatically when the container exits. Keep both services in the
+same deployment project and use the scheduler commands for probing and activation. The
+active graph continues serving during build and validation; switching graphs still uses the
+existing checked router recreation.
 Map and enforcement share a maintenance lock: a manual scheduler
 invocation cannot race a graph replacement or another enforcement refresh. The nightly map
 job always attempts enforcement afterwards, even if the map build/activation fails. The
@@ -42,7 +46,9 @@ still runs. Standalone `mimit`, `osm` and `normalize` commands remain available.
 `etl osm-cache` streams the national PBF to a candidate file, checks the byte
 count and extracts both inventory sets before atomically switching the cache.
 The builder mounts the cache read-only and uses its verified file for the default
-daily map and weekly offline jobs. A file lock serializes refreshes. The cache
+daily map and weekly offline jobs. The upstream builder reads a pinned file descriptor to
+the selected PBF, so a later cache refresh can proceed without changing the ongoing build's
+input. No second PBF is staged in the graph volume. A file lock serializes refreshes. The cache
 rechecks after 45 minutes with conditional HTTP and retains the prior snapshot.
 Failed refreshes wait at least ten minutes before a new acquisition attempt.
 The CNG, map and enforcement schedules keep their existing times.
@@ -223,6 +229,13 @@ docker compose --profile routing up -d
 docker compose --profile routing ps
 docker compose logs --tail 50 scheduled-updates
 ```
+
+When upgrading from a checkout without `config/`, synchronize its public files along with
+Compose and the tools, then rebuild the scheduler image. The scheduler resolves public
+environment files under `/workspace/config/env` and uses the host checkout path for the
+bind mounts of the containers it starts. Wait for in-flight builds to finish before
+recreating the scheduler. For a deployment using published images, use the matching
+[backend release](backend-release.md#deploy-an-approved-release).
 
 Expect a healthy scheduler and the log `Scheduler ready: Europe/Rome; map 03:00 then enforcement; CNG hourly
 07:00–20:00`. Starting Compose outside the scheduled minute does not trigger a build/import.

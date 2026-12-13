@@ -6,6 +6,18 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+### Changed
+
+- Tune the Compose resource profile for a dedicated 30 GB host. Separate
+  Valhalla serving and build concurrency, serialize heavy builds across
+  containers, reuse the Geofabrik snapshot without staging another PBF copy,
+  and compress the four regional ZIPs concurrently. API and database contracts
+  are unchanged. Existing Android clients and database revisions remain compatible.
+- Move public Compose defaults and startup checks into per-service configuration
+  files. Keep the existing deployment overrides, service identities and volumes.
+  Synchronize Compose, configuration and the scheduler image when deploying.
+
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed

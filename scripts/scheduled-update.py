@@ -54,7 +54,11 @@ def compose(*args: str, capture: bool | None = None) -> str:
         "--profile",
         "offline-build",
         *args,
-        env=dict(os.environ, COMPASS_COMPOSE_SERVICES_FILE=str(ROOT / "compose.services.yaml")),
+        env=dict(
+            os.environ,
+            COMPASS_COMPOSE_SERVICES_FILE=str(ROOT / "compose.services.yaml"),
+            COMPASS_CONFIG_ENV_DIR=str(ROOT / "config" / "env"),
+        ),
         capture=(args[0] == "ps") if capture is None else capture,
     )
 
@@ -67,7 +71,7 @@ def refresh_osm_for_graph() -> None:
     try:
         compose("run", "--rm", "--no-deps", "etl", "osm-cache")
     except subprocess.CalledProcessError:
-        print("Geofabrik refresh failed; using the available graph input with the available input",
+        print("Geofabrik refresh failed; using the last available graph input",
               flush=True)
 
 
@@ -346,11 +350,16 @@ def validate_dataset_compose() -> None:
     if volume_name != "compass_valhalla_datasets":
         problems.append("volumes.valhalla_data.name must be compass_valhalla_datasets")
     manager = "/usr/local/bin/valhalla-datasets.py"
+    lock_script = "/etc/compass/with-build-lock.sh"
+    build_lock = ["sh", lock_script]
     for name, command in (("valhalla-config", "prepare"), ("valhalla-tiles", "build"),
                           ("valhalla", "serve")):
         service = config.get("services", {}).get(name, {})
-        if service.get("entrypoint") != ["python3", manager]:
-            problems.append(f"{name}.entrypoint must use {manager}")
+        entrypoint = ["python3", manager]
+        if name == "valhalla-tiles":
+            entrypoint = [*build_lock, *entrypoint]
+        if service.get("entrypoint") != entrypoint:
+            problems.append(f"{name}.entrypoint must be {entrypoint}")
         if service.get("command") != [command]:
             problems.append(f"{name}.command must be {command}")
         mounts = {mount.get("target"): mount for mount in service.get("volumes", [])}
@@ -362,7 +371,24 @@ def validate_dataset_compose() -> None:
             problems.append(f"{name} must mount valhalla_data at /custom_files")
         if name == "valhalla" and not data.get("read_only"):
             problems.append("valhalla must mount /custom_files read-only")
-    for filename in ("valhalla-datasets.py", "configure-valhalla-runtime.py"):
+    graph_builder = "/opt/compass/build-valhalla-graph.py"
+    for name in ("valhalla-tiles", "offline-assets"):
+        service = config.get("services", {}).get(name, {})
+        mounts = {mount.get("target"): mount for mount in service.get("volumes", [])}
+        slot = mounts.get("/build-lock", {})
+        if (slot.get("type"), slot.get("source")) != ("volume", "valhalla_build_lock"):
+            problems.append(f"{name} must mount the shared build lock at /build-lock")
+        for target in (lock_script, graph_builder):
+            mount = mounts.get(target, {})
+            if mount.get("type") != "bind" or not mount.get("read_only"):
+                problems.append(f"{name} must mount {target} read-only")
+        if name == "offline-assets" and service.get("entrypoint") != [
+            *build_lock, "python3", "/opt/compass/build-offline-assets.py",
+        ]:
+            problems.append(f"{name} must acquire the shared build lock before running")
+    for filename in (
+        "valhalla-datasets.py", "configure-valhalla-runtime.py", "build-valhalla-graph.py",
+    ):
         if not (ROOT / "tools" / filename).is_file():
             problems.append(f"tools/{filename} is missing from the mounted repository")
     if problems:

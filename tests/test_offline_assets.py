@@ -142,7 +142,7 @@ def test_build_uses_isolated_fresh_directory_and_checks_output(tmp_path, monkeyp
     with pytest.raises(RuntimeError, match="did not produce"):
         module.build_graph(folder)
     args, kwargs = calls[0]
-    assert args[0] == ["/valhalla/scripts/docker-entrypoint.sh", "build_tiles"]
+    assert args[0] == ["python3", "/opt/compass/build-valhalla-graph.py", str(folder)]
     assert kwargs["env"]["path_extension"] == folder.name
     assert kwargs["env"]["serve_tiles"] == "False"
     assert kwargs["check"] is True

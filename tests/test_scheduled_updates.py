@@ -360,7 +360,7 @@ def test_import_invalid_or_missing_source_never_starts_copy(monkeypatch, source)
 
 def dataset_compose_fixture():
     manager = "/usr/local/bin/valhalla-datasets.py"
-    return {
+    config = {
         "volumes": {"valhalla_data": {"name": "compass_valhalla_datasets"}},
         "networks": {"compass-backend": {"external": True}, "proxy": {"external": True}},
         "services": {name: {
@@ -376,9 +376,22 @@ def dataset_compose_fixture():
                                ("valhalla", "serve"))},
     }
 
+    services = config["services"]
+    services["offline-assets"] = {
+        "entrypoint": ["python3", "/opt/compass/build-offline-assets.py"], "volumes": [],
+    }
+    for name in ("valhalla-tiles", "offline-assets"):
+        services[name]["entrypoint"][0:0] = ["sh", "/etc/compass/with-build-lock.sh"]
+        services[name]["volumes"].extend([
+            {"type": "volume", "source": "valhalla_build_lock", "target": "/build-lock"},
+            {"type": "bind", "target": "/opt/compass/build-valhalla-graph.py", "read_only": True},
+            {"type": "bind", "target": "/etc/compass/with-build-lock.sh", "read_only": True},
+        ])
+    return config
+
 
 @pytest.mark.parametrize(
-    "failure", [None, "old_compose", "missing_mount", "writable", "missing_tool"],
+    "failure", [None, "old_compose", "missing_mount", "writable", "missing_tool", "split_lock"],
 )
 def test_dataset_preflight_accepts_custom_networks_and_rejects_incompatible_compose(
     monkeypatch, tmp_path, failure,
@@ -387,7 +400,8 @@ def test_dataset_preflight_accepts_custom_networks_and_rejects_incompatible_comp
 
     config = dataset_compose_fixture()
     (tmp_path / "tools").mkdir()
-    for tool in ("valhalla-datasets.py", "configure-valhalla-runtime.py"):
+    for tool in ("valhalla-datasets.py", "configure-valhalla-runtime.py",
+                 "build-valhalla-graph.py"):
         (tmp_path / "tools" / tool).touch()
     monkeypatch.setattr(module, "ROOT", tmp_path)
     if failure == "old_compose":
@@ -399,6 +413,8 @@ def test_dataset_preflight_accepts_custom_networks_and_rejects_incompatible_comp
         config["services"]["valhalla-tiles"]["volumes"].pop(0)
     elif failure == "writable":
         config["services"]["valhalla"]["volumes"][-1]["read_only"] = False
+    elif failure == "split_lock":
+        config["services"]["offline-assets"]["volumes"][0]["source"] = "other"
     elif failure == "missing_tool":
         (tmp_path / "tools" / "valhalla-datasets.py").unlink()
 

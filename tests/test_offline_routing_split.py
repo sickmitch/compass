@@ -50,10 +50,11 @@ def regions():
     ]
 
 
-def test_regions_reunite_original_tiles_without_changing_cross_region_ids(tmp_path):
+@pytest.mark.parametrize("workers", [1, 4])
+def test_regions_reunite_original_tiles_without_changing_cross_region_ids(tmp_path, workers):
     archive, original = source(tmp_path)
     output = tmp_path / "regions"
-    results = module.export_regions(archive, output, regions(), "2026-11-21")
+    results = module.export_regions(archive, output, regions(), "2026-11-21", workers=workers)
     assert len({r["graphFamily"] for r in results}) == 1
     combined = {}
     for result in results:
