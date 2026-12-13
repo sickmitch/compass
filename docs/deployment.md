@@ -23,8 +23,8 @@ Use the single Compose deployment and private project-root `.env`. Follow the [O
 ## Automatic updates
 
 Weekly offline Android packages are generated on Sunday at 01:00 in the deployment
-project's `./offline_assets` directory;
-see [output-directory setup and validation](scheduled-updates.md#weekly-offline-packages).
+project's `./offline_assets` directory and published to GitHub LFS on `offline-assets`.
+See [token provisioning and verification](scheduled-updates.md#enable-and-validate-on-the-server).
 
 The [container scheduler](scheduled-updates.md) runs map rebuilds at 03:00, followed by autovelox/Tutor
 import and road association, and CNG imports every hour from 07:00 through 20:00, Europe/Rome. Build `scheduled-updates`

@@ -387,6 +387,9 @@ See [eligibility, timing and offline limits](enforcement.md#approaches).
 
 ## Offline routing packages
 
+These authenticated endpoints remain available for older clients. Current Android clients
+use the [public Git LFS catalog](offline-routing.md#catalog-and-device-acceptance).
+
 `GET /api/v1/offline-routing/packages` returns the latest complete publication with
 `graph_family`, `created_at`, and `packages` (area, geographic label, filename, bytes, SHA-256).
 Before the first publication the two metadata fields are null and the list is empty.

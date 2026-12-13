@@ -2,15 +2,15 @@
 
 ## Download and automatic updates
 
-Options → Routing offline lists Nord-Ovest, Nord-Est, Centro, Sud e isole and Italia from
-Compass. Names contain only the geographic area; archive dates remain in metadata. Choose
+Options → Routing offline lists Nord-Ovest, Nord-Est, Centro, and Sud e Isole from
+the public Compass catalog. Names contain only the geographic area; archive dates remain in metadata. Choose
 **Scarica e sottoscrivi** to download, verify, import and subscribe. **Aggiorna aree** checks
 subscribed areas immediately. **Disattiva aggiornamenti** retains the installed area;
 **Rimuovi** deletes it and its subscription. Manual ZIP import remains available.
 
-Automatic checking starts Monday at 06:00 Europe/Rome, following Sunday's weekly build,
-and catches up when Android allows execution on an unmetered network with sufficient
-battery. If the publication is still old or the request fails, it retries after six hours.
+Opening the app asynchronously checks the public catalog. Automatic transfers are limited
+to subscribed areas on unmetered networks. The persisted job also checks from Monday at
+06:00 Europe/Rome with an unmetered network and sufficient battery. If the publication is still old or the request fails, it retries after six hours.
 Force-stopping the app suspends Android jobs until the app is reopened. These are flexible
 OS-managed jobs, not exact-time alarms. Device acceptance is pending.
 
@@ -20,25 +20,27 @@ including metered Wi-Fi. Automatic updates remain restricted to unmetered networ
 from Wi-Fi to mobile during an unapproved large transfer pauses it and asks for confirmation.
 The displayed size is the full changed-package total (a resumed download may transfer less).
 
-ZIP transfers use authenticated Range requests and verify SHA-256. The client keeps the old
+ZIP transfers use anonymous HTTPS Range requests to GitHub LFS and verify size and SHA-256. The client keeps the old
 subscription set until all new areas have been downloaded, verified and locally route-probed;
 then it swaps the catalog once and removes obsolete graphs. Subscribed areas are updated
 together to preserve cross-region routing. Storage must accommodate old graphs, downloaded
 ZIPs and staged new graphs at the same time. Previously imported packages are not automatically
-subscribed; select their geographic areas explicitly in the server catalog.
+subscribed; select their geographic areas explicitly in the catalog. The former national subscription
+becomes four regional subscriptions per profile. Its installed graph remains usable and can
+be removed manually after the regional set is active.
 
 ### Catalog and device acceptance
 
-Use the account curl configuration from [production deployment](../SECURITY_DEPLOYMENT.md#acceptance-and-diagnostics).
+The manifest is ordinary JSON. The ZIP URL uses GitHub's media host to retrieve LFS bytes.
 
 ```bash
-curl -fsS --max-time 30 --config "$COMPASS_USER_CURL_CONFIG" "$COMPASS_API_ORIGIN/api/v1/offline-routing/packages"
+curl -fsS --max-time 30 https://raw.githubusercontent.com/sickmitch/compass/refs/heads/offline-assets/offline_assets/latest.json
+curl -fsS --max-time 30 --range 0-3 \
+  "https://media.githubusercontent.com/media/sickmitch/compass/offline-assets/offline_assets/$ZIP" | od -An -tx1
 ```
 
-Expected: five areas with dated filenames, lengths, checksums and one common graph family.
-An empty publication returns an empty list; an incomplete/corrupt publication returns 503.
-If needed, run the existing scheduler's `offline-assets` command to create the first set.
-Download endpoints require the same credentials and expose only published ZIPs.
+Set `ZIP` to a filename from the manifest. Expect four areas in one graph family, with
+lengths and hashes, and the ZIP signature `50 4b 03 04`.
 
 1. On Wi-Fi open Options, select two neighboring areas and verify no mobile-data prompt;
    wait for import and calculate a route across their boundary in airplane mode.
@@ -54,10 +56,9 @@ Download endpoints require the same credentials and expose only published ZIPs.
 5. Restart the app/phone and verify subscriptions, installed areas and the persisted job:
    `adb shell dumpsys jobscheduler` (search for `org.compass.cng` / `42063`).
 
-If anything fails, return the API response, client error text, relevant output from
-`docker compose logs --tail 100 api`, and `adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`.
-Full ZIP download/proxy streaming, scheduler restrictions and native route checks require these
-live tests; fixture tests do not establish their success. See ADR 0027 for failure semantics.
+For troubleshooting, capture the catalog HTTP status, client error text and
+`adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`. Remove private
+information before sharing logs. See [ADR 0029](adr/0029-offline-packages-git-lfs.md).
 
 ## Joint regional routing
 
@@ -66,15 +67,6 @@ stops and navigation recalculation. Android groups areas from the same complete 
 and exposes their tiles to one native Valhalla actor. Installed schema-1 packages keep working
 individually; to combine areas, import schema-2 regions exported from a common graph.
 See [ADR 0026](adr/0026-composable-offline-map-regions.md) for the format and compatibility rules.
-
-### Weekly Italy packages
-
-The [container scheduler](scheduled-updates.md#weekly-offline-packages) now generates
-Nord-Ovest, Nord-Est, Centro, Sud/isole and full Italy together every Sunday at 01:00
-Europe/Rome, with names such as `nord-est_22112026.zip` under `./offline_assets`
-in the deployment project.
-Use all regional files from the same completed set (`latest.json`). These are schema-2
-packages for the existing client; no APK update is needed for scheduled generation.
 
 ### Generate compatible packages
 

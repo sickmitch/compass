@@ -76,7 +76,11 @@ def load_publication(root: Path, marker: str) -> OfflinePackages:
         if file.is_symlink() or not file.is_file() or file.stat().st_size != item.bytes:
             raise ValueError("Incomplete publication")
         packages.append(item)
-    if len(packages) != 5 or {p.area for p in packages} != set(AREAS) or len(dates) != 1:
+    areas = {p.area for p in packages}
+    if (
+        areas not in (set(AREAS), set(AREAS) - {"italia"})
+        or len(packages) != len(areas) or len(dates) != 1
+    ):
         raise ValueError("Incomplete publication")
     if marker != "latest.json" and marker != f"set-{dates.pop()}.json":
         raise ValueError("Wrong publication")

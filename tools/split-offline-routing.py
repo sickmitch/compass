@@ -63,8 +63,8 @@ def export_regions(
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,79}", name) or name in ids:
             raise ValueError("Region ids must be distinct safe filenames")
         ids.add(name)
-        if not isinstance(region.get("allTiles", False), bool):
-            raise ValueError("allTiles must be a boolean")
+        if "allTiles" in region:
+            raise ValueError("Full graph exports are not supported")
         s, w, n, e = region["bounds"]
         if not all(math.isfinite(v) for v in (s, w, n, e)) or not (
             -90 <= s < n <= 90 and -180 <= w < e <= 180
@@ -103,7 +103,7 @@ def export_regions(
                 (
                     t
                     for t in inventory
-                    if region.get("allTiles", False) or intersects(t["path"], region["bounds"])
+                    if intersects(t["path"], region["bounds"])
                 ),
                 key=lambda t: t["path"],
             )
@@ -138,7 +138,8 @@ def export_regions(
             try:
                 with stream:
                     with zipfile.ZipFile(
-                        stream, "w", compression=zipfile.ZIP_STORED, allowZip64=True
+                        stream, "w", compression=zipfile.ZIP_DEFLATED,
+                        compresslevel=1, allowZip64=True,
                     ) as package:
                         package.writestr("manifest.json", header)
                         for tile in tiles:

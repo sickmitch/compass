@@ -217,8 +217,12 @@ def test_scheduler_restart_does_not_repeat_attempt_in_same_slot(tmp_path, monkey
     monkeypatch.setattr(
         module,
         "datetime",
-        SimpleNamespace(now=lambda tz: datetime.fromisoformat("2026-10-28T06:00:00+00:00")),
+        SimpleNamespace(
+            now=lambda tz: datetime.fromisoformat("2026-10-28T06:00:00+00:00"),
+            fromisoformat=datetime.fromisoformat,
+        ),
     )
+    (tmp_path / "offline-lfs.last-success").write_text("2026-10-25T01:00:00+02:00")
     calls = []
     monkeypatch.setattr(module, "execute", calls.append)
 
@@ -435,18 +439,29 @@ def test_initialize_rejects_mixed_versions_before_job(monkeypatch):
     "2026-03-29T00:00:00+00:00", "2026-10-24T23:00:00+00:00",
 ])
 def test_offline_weekly_schedule_at_sunday_one_including_dst(instant):
-    jobs = module.due_jobs(datetime.fromisoformat(instant))
-    assert len(jobs) == 1
-    assert jobs[0][0] == "offline-assets"
-    assert jobs[0][1].endswith("T01")
+    given = datetime.fromisoformat(instant)
+    assert module.offline_slot(given) == given
+    assert module.offline_slot(given).hour == 1
+    assert module.offline_slot(given).weekday() == 6
 
 
-@pytest.mark.parametrize("instant", [
-    "2026-11-21T01:00:00+01:00", "2026-11-23T01:00:00+01:00",
-    "2026-11-22T01:01:00+01:00", "2026-11-22T02:00:00+01:00",
-])
-def test_offline_not_scheduled_other_days_or_minutes(instant):
-    assert module.due_jobs(datetime.fromisoformat(instant)) == []
+def test_offline_schedule_recovers_missed_and_failed_attempt(tmp_path, monkeypatch):
+    import os
+    from datetime import UTC, timedelta
+
+    monkeypatch.setattr(module, "STATE", tmp_path)
+    now = datetime.fromisoformat("2026-11-23T12:23:00+01:00")
+    slot = module.offline_slot(now)
+    assert slot.isoformat() == "2026-11-22T01:00:00+01:00"
+    assert module.offline_due(now)
+    marker = tmp_path / "offline-assets.last-attempt-slot"
+    marker.write_text(slot.astimezone(UTC).isoformat())
+    os.utime(marker, (now.timestamp(), now.timestamp()))
+    assert not module.offline_due(now)
+    assert module.offline_due(now + timedelta(minutes=31))
+    (tmp_path / "offline-lfs.last-success").write_text(slot.isoformat())
+    assert not module.offline_due(now + timedelta(minutes=31))
+    assert module.offline_due(now + timedelta(weeks=1))
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -465,7 +480,9 @@ def test_offline_job_uses_one_container_and_records_only_success(tmp_path, monke
             module.execute("offline-assets")
     else:
         module.execute("offline-assets")
-    assert calls == [("run", "--rm", "--no-deps", "-T", "offline-assets")]
+    assert calls[0][:-1] == ("run", "--rm", "--no-deps", "-T", "offline-assets", "--date")
+    datetime.strptime(calls[0][-1], "%d%m%Y")
+    assert len(calls) == 1
     assert (tmp_path / "offline-assets.last-success").exists() is not fails
 
 
@@ -485,7 +502,11 @@ def test_expensive_builds_share_blocking_lock_without_blocking_cng(tmp_path, mon
 
     monkeypatch.setattr(module.fcntl, "flock", flock)
     monkeypatch.setattr(module, "update_map", built.set)
-    monkeypatch.setattr(module, "update_offline_assets", built.set)
+    def offline_build():
+        built.set()
+        return module.offline_slot(datetime.now(module.UTC))
+
+    monkeypatch.setattr(module, "update_offline_assets", offline_build)
     monkeypatch.setattr(module, "update_enforcement", lambda: None)
     cng = []
     monkeypatch.setattr(module, "update_cng", lambda: cng.append(True))

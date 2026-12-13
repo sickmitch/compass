@@ -256,11 +256,13 @@ services:
       context: ./deploy/valhalla
       args:
         BASE_IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.0@sha256:89daaf61547167893cf58c03defd43c6eba0071dc965988c16a629260f8ac683
+        OFFLINE_LFS: "true"
     entrypoint: ["python3", "/opt/compass/build-offline-assets.py"]
     command: []
     user: "0:0"
     environment:
       PYTHONUNBUFFERED: "1"
+      COMPASS_OFFLINE_LFS_BUDGET_BYTES: ${COMPASS_OFFLINE_LFS_BUDGET_BYTES:-10737418240}
       tile_urls: https://download.geofabrik.de/europe/italy-latest.osm.pbf
       serve_tiles: "False"
       build_tar: "True"
@@ -272,7 +274,14 @@ services:
       - offline_build_data:/custom_files
       - ./tools/build-offline-assets.py:/opt/compass/build-offline-assets.py:ro
       - ./tools/split-offline-routing.py:/opt/compass/split-offline-routing.py:ro
-      - ./tools/offline-italia-regions.json:/opt/compass/offline-italia-regions.json:ro
+      - ./tools/offline-regions.json:/opt/compass/offline-regions.json:ro
+      - ./tools/publish-offline-lfs.py:/opt/compass/publish-offline-lfs.py:ro
+      - type: bind
+        source: ${COMPASS_OFFLINE_LFS_TOKEN_FILE:-/dev/null}
+        target: /run/secrets/compass_offline_lfs_token
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ./offline_assets
         target: /offline_assets

@@ -58,7 +58,9 @@ android/**/build/
 
 # Locally built, potentially large offline routing packages
 offline-routing-build/
-/offline_assets/
+# Output is ignored on main. The publisher explicitly stages the verified set on offline-assets.
+/offline_assets/*
+/compass-lfs-token
 
 # Operator-supplied graph archives (kept locally, never included in APK/repository)
 /custom_files/*.zip

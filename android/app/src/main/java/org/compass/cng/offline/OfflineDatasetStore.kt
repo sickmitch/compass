@@ -75,8 +75,12 @@ class OfflineDatasetStore(private val root: File) {
     /** The catalog is authoritative. Migrate the old pointer before reclaiming abandoned imports. */
     fun recover(): List<InstalledOfflineDataset> {
         val names = readNames()
-        if (!File(root, "catalog.json").exists() && File(root, "active.txt").exists()) {
-            publish(names)
+        val rawSubscriptions = readSubscriptions()
+        val migrated = migrateOfflineSubscriptions(rawSubscriptions)
+        if (migrated != rawSubscriptions ||
+            (!File(root, "catalog.json").exists() && File(root, "active.txt").exists())) {
+            // Keep the installed legacy graph available during migration and failed downloads.
+            publish(names, migrated)
         }
         root.listFiles()?.filter {
             it.isDirectory && datasetName.matches(it.name) && it.name !in names
@@ -206,7 +210,9 @@ class OfflineDatasetStore(private val root: File) {
             if (!published) folder.deleteRecursively()
         }
     }
-    fun subscriptions(): List<OfflineSubscription> = File(root, "catalog.json").takeIf { it.exists() }
+    fun subscriptions(): List<OfflineSubscription> = migrateOfflineSubscriptions(readSubscriptions())
+
+    private fun readSubscriptions(): List<OfflineSubscription> = File(root, "catalog.json").takeIf { it.exists() }
         ?.let { json.decodeFromString<OfflineCatalog>(it.readText()).subscriptions }.orEmpty()
 
     fun subscribe(owner: String, area: String, enabled: Boolean) {

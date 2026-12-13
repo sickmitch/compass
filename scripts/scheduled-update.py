@@ -15,7 +15,7 @@ import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -62,8 +62,10 @@ def update_cng() -> None:
     compose("run", "--rm", "--no-deps", "etl", "cng")
 
 
-def update_offline_assets() -> None:
-    compose("run", "--rm", "--no-deps", "-T", "offline-assets")
+def update_offline_assets() -> datetime:
+    slot = offline_slot(datetime.now(UTC))
+    compose("run", "--rm", "--no-deps", "-T", "offline-assets", "--date", slot.strftime("%d%m%Y"))
+    return slot
 
 
 def update_enforcement() -> None:
@@ -245,12 +247,14 @@ def execute(job: str, source_volume: str | None = None) -> None:
                     with (STATE / "graph-build.lock").open("a") as build_lock:
                         print(f"{current} waiting for graph build slot", flush=True)
                         fcntl.flock(build_lock, fcntl.LOCK_EX)
-                        actions[current]()
+                        completed_slot = actions[current]()
                 else:
                     actions[current]()
-                (STATE / f"{current}.last-success").write_text(
-                    datetime.now(UTC).isoformat() + "\n"
-                )
+                timestamp = datetime.now(UTC).isoformat() + "\n"
+                (STATE / f"{current}.last-success").write_text(timestamp)
+                if current == "offline-assets":
+                    marker = STATE / "offline-lfs.last-success"
+                    marker.write_text(completed_slot.astimezone(UTC).isoformat() + "\n")
             except Exception as error:
                 print(f"{current} update failed: {type(error).__name__}; see job logs", flush=True)
                 errors.append(error)
@@ -258,13 +262,35 @@ def execute(job: str, source_volume: str | None = None) -> None:
             raise errors[0]
 
 
+def offline_slot(now: datetime) -> datetime:
+    local = now.astimezone(ZoneInfo("Europe/Rome"))
+    sunday = local.date() - timedelta(days=(local.weekday() + 1) % 7)
+    slot = local.replace(year=sunday.year, month=sunday.month, day=sunday.day,
+                         hour=1, minute=0, second=0, microsecond=0)
+    return slot if slot <= local else slot - timedelta(weeks=1)
+
+
+def offline_due(now: datetime) -> bool:
+    slot = offline_slot(now).astimezone(UTC)
+    try:
+        success = datetime.fromisoformat((STATE / "offline-lfs.last-success").read_text().strip())
+        if success >= slot:
+            return False
+    except (OSError, ValueError, TypeError):
+        pass
+    marker = STATE / "offline-assets.last-attempt-slot"
+    try:
+        since_attempt = now.timestamp() - marker.stat().st_mtime
+        return marker.read_text() != slot.isoformat() or since_attempt >= 1800
+    except FileNotFoundError:
+        return True
+
+
 def due_jobs(now: datetime) -> list[tuple[str, str]]:
     local = now.astimezone(ZoneInfo("Europe/Rome"))
     if local.minute != 0:
         return []
     slot = local.strftime("%Y-%m-%dT%H")
-    if local.weekday() == 6 and local.hour == 1:
-        return [("offline-assets", slot)]
     if local.hour == 3:
         return [("map", slot)]
     if 7 <= local.hour <= 20:
@@ -388,7 +414,12 @@ def serve() -> None:
                             f"{job} update failed: {type(error).__name__}; see job logs", flush=True
                         )
                     del running[job]
-            for job, slot in due_jobs(datetime.now(UTC)):
+            instant = datetime.now(UTC)
+            if "offline-assets" not in running and offline_due(instant):
+                marker = STATE / "offline-assets.last-attempt-slot"
+                marker.write_text(offline_slot(instant).astimezone(UTC).isoformat())
+                running["offline-assets"] = executor.submit(execute, "offline-assets")
+            for job, slot in due_jobs(instant):
                 marker = STATE / f"{job}.last-attempt-slot"
                 if job in running or (marker.exists() and marker.read_text() == slot):
                     continue

@@ -57,14 +57,14 @@ class OfflineSubscriptionsTest {
 
     @Test fun removingUnsubscribesButTurningOffUpdatesKeepsInstalledArea() {
         val store = OfflineDatasetStore(temporary.newFolder())
-        store.subscribe("server", "italia", true)
-        val files = mapOf("italia" to pack("a".repeat(64), "Italia"))
+        store.subscribe("server", "centro", true)
+        val files = mapOf("centro" to pack("a".repeat(64), "Centro"))
         store.replaceSubscribed("server", store.subscriptions(), catalog("a".repeat(64), files), files) { }
         val id = store.all().single().directory.name
-        store.subscribe("server", "italia", false)
+        store.subscribe("server", "centro", false)
         assertTrue(store.subscriptions().isEmpty())
         assertEquals(id, store.all().single().directory.name)
-        store.subscribe("server", "italia", true)
+        store.subscribe("server", "centro", true)
         store.replaceSubscribed("server", store.subscriptions(), catalog("a".repeat(64), files), files) { }
         store.remove(id)
         assertTrue(store.subscriptions().isEmpty())
@@ -72,18 +72,37 @@ class OfflineSubscriptionsTest {
 
     @Test fun cancellationOrChangedSubscriptionsPreserveTheOldCatalog() {
         val store = OfflineDatasetStore(temporary.newFolder())
-        store.subscribe("server", "italia", true)
+        store.subscribe("server", "centro", true)
         val expected = store.subscriptions()
-        val files = mapOf("italia" to pack("a".repeat(64), "Italia"))
-        store.subscribe("server", "italia", false)
+        val files = mapOf("centro" to pack("a".repeat(64), "Centro"))
+        store.subscribe("server", "centro", false)
         try { store.replaceSubscribed("server", expected, catalog("a".repeat(64), files), files) {}; fail() }
         catch (_: IllegalArgumentException) { }
         assertTrue(store.all().isEmpty())
     }
 
+    @Test fun migratesNationalSubscriptionWithoutDeletingInstalledGraphOrChangingExistingArea() {
+        val root = temporary.newFolder()
+        val store = OfflineDatasetStore(root)
+        val legacy = pack("a".repeat(64), "Italia")
+        val installed = legacy.inputStream().use { store.install(it) {} }
+        val catalog = File(root, "catalog.json")
+        val legacySubscription = OfflineSubscription("server", "italia", installed.directory.name)
+        val regionalGraph = pack("b".repeat(64), "Nord-Est").inputStream().use { store.install(it) {} }
+        val regional = OfflineSubscription("server", "nord-est", regionalGraph.directory.name)
+        val entries = Json.encodeToString(listOf(legacySubscription, regional))
+        catalog.writeText("""{"schemaVersion":1,"datasets":["${installed.directory.name}","${regionalGraph.directory.name}"],"subscriptions":$entries}""")
+        assertEquals(setOf(installed, regionalGraph), store.recover().toSet())
+        val subscriptions = store.subscriptions()
+        assertEquals(offlineAreaLabels.keys, subscriptions.map { it.area }.toSet())
+        assertEquals(regional, subscriptions.single { it.area == "nord-est" })
+        assertTrue(subscriptions.filter { it.area != "nord-est" }.all { it.datasetId == null })
+        assertFalse(catalog.readText().contains("\"area\":\"italia\""))
+    }
+
     @Test fun displayNamesAndMondayWindowAreStableAcrossDst() {
         assertEquals("Nord-Est", offlineDisplayName("nord-est_22112026.zip"))
-        assertEquals("Italia", offlineDisplayName("italia_22112026.zip"))
+        assertEquals("Pacchetto precedente", offlineDisplayName("italia_22112026.zip"))
         assertEquals(Instant.parse("2026-11-23T05:00:00Z"), offlineUpdateWeek(Instant.parse("2026-11-23T05:00:00Z")))
         assertEquals(Instant.parse("2026-11-16T05:00:00Z"), offlineUpdateWeek(Instant.parse("2026-11-23T04:59:59Z")))
         assertEquals(Instant.parse("2026-03-30T04:00:00Z"), offlineUpdateWeek(Instant.parse("2026-03-30T05:00:00Z")))

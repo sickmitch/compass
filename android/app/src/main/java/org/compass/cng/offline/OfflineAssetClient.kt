@@ -6,24 +6,31 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.compass.cng.data.api.authenticatedRequest
 import org.compass.cng.data.api.decodeCancellable
 import org.compass.cng.domain.server.ServerConnection
 
 internal fun offlineOwner(connection: ServerConnection): String = MessageDigest.getInstance("SHA-256")
     .digest("${connection.baseUrl}\n${connection.accountKey}".toByteArray()).joinToString("") { "%02x".format(it) }
 
-class OfflineAssetClient(client: OkHttpClient) {
+class OfflineAssetClient internal constructor(client: OkHttpClient, private val manifest: HttpUrl,
+    private val mediaRoot: HttpUrl) {
+    constructor() : this(
+        OkHttpClient(),
+        ("https://raw.githubusercontent.com/sickmitch/compass/refs/heads/" +
+            "offline-assets/offline_assets/latest.json").toHttpUrl(),
+        "https://media.githubusercontent.com/media/sickmitch/compass/offline-assets/offline_assets/".toHttpUrl(),
+    )
+
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = false }
-    private fun url(connection: ServerConnection, suffix: String) = requireNotNull(
-        connection.baseUrl.toHttpUrl().resolve("api/v1/offline-routing/packages$suffix"))
 
-    suspend fun catalog(connection: ServerConnection): RemoteOfflineCatalog {
-        val request = connection.authenticatedRequest().url(url(connection, "")).build()
+    suspend fun catalog(): RemoteOfflineCatalog {
+        val request = Request.Builder().url(manifest).build()
         return http.newCall(request).apply { timeout().timeout(60, TimeUnit.SECONDS) }.decodeCancellable { response ->
             if (!response.isSuccessful) throw IOException("Catalogo offline non disponibile (HTTP ${response.code})")
             val content = java.io.ByteArrayOutputStream().also { buffer ->
@@ -37,12 +44,12 @@ class OfflineAssetClient(client: OkHttpClient) {
                 }
             }.toByteArray()
             require(content.size <= 65536) { "Catalogo troppo grande" }
-            json.decodeFromString<RemoteOfflineCatalog>(content.decodeToString()).also { it.validate() }
+            json.decodeFromString<LfsOfflineManifest>(content.decodeToString()).catalog()
         }
     }
 
-    /** Partial data is keyed by server + SHA; Range resumes across OS job interruptions. */
-    suspend fun download(connection: ServerConnection, item: RemoteOfflinePackage, directory: File,
+    /** Partial data is keyed by SHA within the account’s local download directory; Range resumes across OS job interruptions. */
+    suspend fun download(item: RemoteOfflinePackage, directory: File,
         checkTransfer: () -> Unit = {},
         progress: (Long, Long) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
@@ -54,9 +61,9 @@ class OfflineAssetClient(client: OkHttpClient) {
         if (offset < item.bytes) {
             checkTransfer()
             check(directory.usableSpace > item.bytes - offset + 64L * 1024 * 1024) { "Spazio insufficiente per il download" }
-            val request = connection.authenticatedRequest().url(url(connection, "/${item.filename}"))
+            val request = Request.Builder().url(mediaRoot.newBuilder().addPathSegment(item.filename).build())
                 .header("Accept-Encoding", "identity").apply {
-                    if (offset > 0) header("Range", "bytes=$offset-").header("If-Range", "\"${item.sha256}\"")
+                    if (offset > 0) header("Range", "bytes=$offset-")
                 }.build()
             val job = currentCoroutineContext()
             coroutineScope {
@@ -73,6 +80,9 @@ class OfflineAssetClient(client: OkHttpClient) {
                             val resumed = response.code == 206
                             if (resumed) require(response.header("Content-Range") == "bytes $offset-${item.bytes - 1}/${item.bytes}") {
                                 "Risposta parziale non valida"
+                            }
+                            if (!resumed && !response.body.source().rangeEquals(0, ZIP_HEADER)) {
+                                throw IOException("Risposta Git LFS priva del contenuto ZIP")
                             }
                             var count = if (resumed) offset else 0L
                             java.io.FileOutputStream(file, resumed).use { output ->
@@ -114,5 +124,8 @@ class OfflineAssetClient(client: OkHttpClient) {
             file.delete(); error("Verifica SHA-256 del download fallita")
         }
         file
+    }
+    private companion object {
+        val ZIP_HEADER = okio.ByteString.of(0x50, 0x4b, 0x03, 0x04)
     }
 }

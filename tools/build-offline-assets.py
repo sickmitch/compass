@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot weekly Android graph build, export and recoverable five-file publication."""
+"""One-shot weekly Android graph build, export and recoverable four-region LFS publication."""
 
 from __future__ import annotations
 
@@ -16,11 +16,14 @@ import subprocess
 import tempfile
 import time
 import uuid
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-NAMES = ("nord-ovest", "nord-est", "centro", "sud-isole", "italia")
+NAMES = ("nord-ovest", "nord-est", "centro", "sud-isole")
+MAX_ZIP_BYTES = 2_000_000_000
+TOKEN = Path("/run/secrets/compass_offline_lfs_token")
 OUTPUT = Path("/offline_assets")
 WORK = Path("/custom_files")
 TOOLS = Path(__file__).resolve().parent
@@ -45,7 +48,9 @@ def atomic_json(path: Path, data: dict) -> None:
         os.close(fd)
 
 
-def read_set(output: Path, date: str, *, verify_files: bool = True) -> dict | None:
+def read_set(
+    output: Path, date: str, *, verify_files: bool = True, legacy: bool = False
+) -> dict | None:
     if not re.fullmatch(r"[0-9]{8}", date):
         raise ValueError("Invalid creation date")
     datetime.strptime(date, "%d%m%Y")
@@ -54,7 +59,8 @@ def read_set(output: Path, date: str, *, verify_files: bool = True) -> dict | No
         return None
     record = json.loads(path.read_text())
     expected = {f"{name}_{date}.zip" for name in NAMES}
-    if record.get("schema_version") != 1 or set(record.get("files", {})) != expected:
+    allowed = [expected, expected | {f"italia_{date}.zip"}] if legacy else [expected]
+    if record.get("schema_version") != 1 or set(record.get("files", {})) not in allowed:
         raise ValueError("Invalid offline set manifest")
     for filename, details in record["files"].items() if verify_files else []:
         file = output / filename
@@ -63,11 +69,9 @@ def read_set(output: Path, date: str, *, verify_files: bool = True) -> dict | No
     return record
 
 
-def publish(staging: Path, output: Path, created: datetime, family: str) -> dict:
-    date = created.astimezone(ZoneInfo("Europe/Rome")).strftime("%d%m%Y")
+def publish(staging: Path, output: Path, created: datetime, family: str, *, date: str) -> dict:
     record = read_set(output, date)
     if record is not None:
-        atomic_json(output / "latest.json", record)
         return record
     record = {
         "schema_version": 1,
@@ -77,11 +81,14 @@ def publish(staging: Path, output: Path, created: datetime, family: str) -> dict
     }
     for name in NAMES:
         source = staging / f"{name}.zip"
+        size = source.stat().st_size
+        if not 0 < size <= MAX_ZIP_BYTES:
+            raise ValueError(f"{name} ZIP is {size} bytes, above Git LFS limit or empty")
         with source.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
             os.fsync(stream.fileno())
         record["files"][f"{name}_{date}.zip"] = {
-            "bytes": source.stat().st_size,
+            "bytes": size,
             "sha256": digest,
         }
     linked = []
@@ -93,10 +100,9 @@ def publish(staging: Path, output: Path, created: datetime, family: str) -> dict
             target.unlink(missing_ok=True)
             os.link(staging / f"{name}.zip", target)
             linked.append(target)
-        # A date's set manifest is the commit point; latest is updated only after all five files.
+        # A date's manifest is a durable candidate reused if the network publication fails.
         atomic_json(output / f"set-{date}.json", record)
         committed = True
-        atomic_json(output / "latest.json", record)
         return record
     except BaseException:
         # If replace succeeded but directory fsync failed, do not invalidate a committed set.
@@ -114,7 +120,7 @@ def prune(output: Path) -> None:
     for marker in output.glob("set-????????.json"):
         try:
             # Previously interrupted cleanup can leave a manifest with missing files.
-            record = read_set(output, marker.stem[4:], verify_files=False)
+            record = read_set(output, marker.stem[4:], verify_files=False, legacy=True)
             if record is None:
                 continue
         except (ValueError, KeyError, OSError):
@@ -185,8 +191,9 @@ def probe_graph(folder: Path, regions: list[dict]) -> None:
                         raise TimeoutError("Offline validation router not ready") from None
                     time.sleep(2)
             probes = [region["probe"] for region in regions]
-            # Additional crossing of two exported regions, using the one common graph.
-            probes.append([regions[0]["probe"][0], regions[1]["probe"][0]])
+            # Exercise each neighboring pair against the merged regional tiles.
+            probes.extend([left["probe"][0], right["probe"][0]]
+                          for left, right in zip(regions, regions[1:], strict=False))
             for points in probes:
                 payload = {
                     "locations": [{"lat": lat, "lon": lon} for lat, lon in points],
@@ -221,48 +228,103 @@ def generate(folder: Path, staging: Path, regions: list[dict]) -> str:
     )
     families = {entry["graphFamily"] for entry in results}
     if len(families) != 1 or {entry["file"] for entry in results} != {f"{n}.zip" for n in NAMES}:
-        raise RuntimeError("Offline export must contain five compatible packages")
+        raise RuntimeError("Offline export must contain four compatible packages")
     return families.pop()
 
 
-def main(*, prune_only: bool = False) -> None:
+def probe_export(folder: Path, staging: Path, regions: list[dict], family: str) -> None:
+    """Verify exported tile bytes and probe Valhalla on the union of the four ZIPs."""
+    merged = folder / "export-probe"
+    tiles = merged / "tiles"
+    tiles.mkdir(parents=True)
+    inventory = {}
+    for region in regions:
+        path = staging / f"{region['id']}.zip"
+        if not 0 < path.stat().st_size <= MAX_ZIP_BYTES:
+            raise ValueError(f"Git LFS limit exceeded or empty ZIP: {path.name}")
+        with zipfile.ZipFile(path) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+            if (
+                manifest["schemaVersion"] != 2 or manifest["engineVersion"] != "3.9.0"
+                or manifest["graphFamily"] != family or manifest["probe"] != region["probe"]
+            ):
+                raise ValueError(f"Incompatible offline package: {path.name}")
+            names = archive.namelist()
+            if names != ["manifest.json", *(tile["path"] for tile in manifest["tiles"])]:
+                raise ValueError(f"Unexpected ZIP inventory: {path.name}")
+            for tile in manifest["tiles"]:
+                key = tile["path"]
+                if not re.fullmatch(r"[0-2]/(?:[0-9]{3}/){1,2}[0-9]{3}\.gph", key):
+                    raise ValueError("Invalid exported tile path")
+                target = tiles / key
+                if key in inventory:
+                    if inventory[key] != tile:
+                        raise ValueError("Incompatible overlapping tiles")
+                    with archive.open(key) as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(key) as source, target.open("xb") as out:
+                        shutil.copyfileobj(source, out, 1024 * 1024)
+                    with target.open("rb") as stream:
+                        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                    inventory[key] = tile
+                if target.stat().st_size != tile["bytes"] or digest != tile["sha256"]:
+                    raise ValueError("Offline tile integrity check failed")
+    config = json.loads((folder / "valhalla.json").read_text())
+    config["mjolnir"].pop("tile_extract", None)
+    config["mjolnir"].pop("traffic_extract", None)
+    config["mjolnir"]["tile_dir"] = str(tiles)
+    atomic_json(merged / "valhalla.json", config)
+    probe_graph(merged, regions)
+
+
+def publish_remote(marker: Path) -> None:
+    subprocess.run(
+        ["python3", str(TOOLS / "publish-offline-lfs.py"), str(marker)],
+        check=True,
+        timeout=3 * 60 * 60,
+    )
+
+
+def main(*, date: str | None = None) -> None:
     OUTPUT.mkdir(parents=True, exist_ok=True)
     WORK.mkdir(parents=True, exist_ok=True)
     with (OUTPUT / ".compass-offline.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if prune_only:
-            prune(OUTPUT)
-            print("Only the latest complete offline set is retained", flush=True)
-            return
-        existing = read_set(OUTPUT, now().strftime("%d%m%Y"))
-        if existing is not None:
-            atomic_json(OUTPUT / "latest.json", existing)
-            prune(OUTPUT)
-            print("Offline set already published today; no rebuild", flush=True)
-            return
-        for root, pattern in ((OUTPUT, ".compass-offline-stage-*"), (WORK, "offline-build-*")):
+        if not TOKEN.is_file() or TOKEN.stat().st_size == 0:
+            raise RuntimeError("Provision COMPASS_OFFLINE_LFS_TOKEN_FILE before building")
+        date = date or now().strftime("%d%m%Y")
+        existing = read_set(OUTPUT, date)
+        marker = OUTPUT / f"set-{date}.json"
+        for root, pattern in (
+            (OUTPUT, ".compass-offline-stage-*"),
+            (OUTPUT, ".compass-lfs-*"),
+            (WORK, "offline-build-*"),
+        ):
             for abandoned in root.glob(pattern):
                 if abandoned.is_dir() and not abandoned.is_symlink():
                     shutil.rmtree(abandoned)
-        folder = WORK / f"offline-build-{uuid.uuid4().hex}"
-        staging = Path(tempfile.mkdtemp(prefix=".compass-offline-stage-", dir=OUTPUT))
-        try:
-            regions = json.loads((TOOLS / "offline-italia-regions.json").read_text())
-            print(f"Offline Italy build started at {datetime.now(UTC).isoformat()}", flush=True)
-            build_graph(folder)
-            probe_graph(folder, regions)
-            family = generate(folder, staging, regions)
-            record = publish(staging, OUTPUT, now(), family)
-            prune(OUTPUT)
-            print(json.dumps(record), flush=True)
-        finally:
-            shutil.rmtree(folder, ignore_errors=True)
-            shutil.rmtree(staging, ignore_errors=True)
+        if existing is None:
+            folder = WORK / f"offline-build-{uuid.uuid4().hex}"
+            staging = Path(tempfile.mkdtemp(prefix=".compass-offline-stage-", dir=OUTPUT))
+            try:
+                regions = json.loads((TOOLS / "offline-regions.json").read_text())
+                print("Regional graph build started at", datetime.now(UTC).isoformat(), flush=True)
+                build_graph(folder)
+                family = generate(folder, staging, regions)
+                probe_export(folder, staging, regions, family)
+                existing = publish(staging, OUTPUT, now(), family, date=date)
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+                shutil.rmtree(staging, ignore_errors=True)
+        publish_remote(marker)
+        atomic_json(OUTPUT / "latest.json", existing)
+        prune(OUTPUT)
+        print(json.dumps(existing), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--prune-only", action="store_true", help="Keep latest publication without rebuilding"
-    )
-    main(prune_only=parser.parse_args().prune_only)
+    parser.add_argument("--date", help="Scheduled Rome publication date in DDMMYYYY")
+    main(date=parser.parse_args().date)

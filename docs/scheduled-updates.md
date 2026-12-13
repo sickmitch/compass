@@ -9,7 +9,7 @@ no cron, systemd units or host Python installation are required.
 | Map | Daily at 03:00 | Fresh PBF and isolated graph generation in the stable volume, health/routing probes, activation |
 | Velox/Tutor | Daily, after the 03:00 map job finishes (including failure) | OSM inventory import and all pending Valhalla associations, in batches of 500 |
 | CNG | Hourly, 07:00 through 20:00 inclusive | One `etl cng` container: MIMIT station/prices, OSM enrichment, normalization |
-| Offline Android ZIPs | Sunday at 01:00 | One Italy 3.9.0 graph, five compatible dated packages in `./offline_assets` |
+| Offline Android ZIPs | Sunday at 01:00 | Four compatible regional ZIPs in `./offline_assets`, published through Git LFS |
 
 The scheduler polls every 15 seconds and follows Italian daylight saving time. Map/CNG/offline jobs
 are queued within the scheduled minute; enforcement follows the map job. Missed slots while
@@ -43,108 +43,68 @@ this change reduces container/process startup overhead, not source refresh frequ
 
 ## Weekly offline packages
 
-The separate one-shot `offline-assets` service (profile `offline-build`) uses the pinned
-Valhalla **3.9.0** image required by Android. It downloads the Italy PBF, builds once in
-`offline_build_data`, checks routes using a temporary router, then reuses the regional
-exporter to produce schema-2 packages with the **same graphFamily**. It never activates
-this graph in the serving backend or changes its persistent volume. The builder uses
-Valhalla's [path_extension support](https://github.com/valhalla/valhalla/blob/3.9.0/docker/scripts/helpers.sh)
-to isolate each attempt. Its build subprocess has a 12-hour timeout.
+The `offline-assets` one-shot service builds one Valhalla 3.9.0 graph from the Italy PBF
+in the dedicated `offline_build_data` volume. It exports only Nord-Ovest, Nord-Est, Centro,
+and Sud e Isole, using the overlapping bounds in `tools/offline-regions.json`. All four ZIPs
+share one graph family. The builder checks tile hashes, matching overlapping tiles, and
+native routes inside each region and across neighboring regions. It rejects ZIPs larger
+than 2,000,000,000 bytes. Graphs for the serving Valhalla instance remain separate.
 
-Output filenames use the **publication date in Europe/Rome, DDMMYYYY**, for example:
+Every Sunday at 01:00 Europe/Rome opens a new build slot. After restarting, the scheduler
+runs the most recent unfinished slot. Failures are retried with at least 30 minutes between
+attempt starts. A slot completes after successful publication. An already prepared set
+can be republished without rebuilding, and a lock serializes generation and publication.
 
-```text
-nord-ovest_22112026.zip
-nord-est_22112026.zip
-centro_22112026.zip
-sud-isole_22112026.zip
-italia_22112026.zip
-```
-
-`tools/offline-italia-regions.json` defines overlapping rectangular regional coverage;
-these are practical download areas, not exact administrative boundaries. `italia` includes
-all original tiles (`allTiles: true`); each regional ZIP includes the shared hierarchy.
-Every package preserves OpenStreetMap/ODbL attribution. There are no visual map tiles in these ZIPs. The API mounts this directory read-only to
-serve the authenticated catalog/download endpoints used by Android subscriptions.
-
-`latest.json` is replaced atomically **after all five ZIPs are ready**, and lists their
-SHA-256 checksums, lengths, creation time and common graph family. `set-DDMMYYYY.json`
-marks each complete set. Consumers should use this manifest, not glob files during
-publication, because the five individual directory entries cannot appear atomically.
-Build, probe or export failures leave the previous publication available. Repeating a
-successful run on the same date reuses that immutable set; an interrupted publication can
-be retried. Working directories are removed on exit and abandoned staging directories
-are removed on the next run. Only the **latest complete set** is retained: five ZIPs and its set manifest. Previous
-recognized sets are removed after successful publication, also when rerunning the same day.
-Failed builds keep the prior complete set. Cleanup can resume after interruption.
-
-To remove old published builds immediately without rebuilding, synchronize the repository
-and run from `~/docker/compass` (existing `.env` and networks, no new secrets):
-
-```bash
-docker compose --profile offline-build run --rm --no-deps offline-assets --prune-only
-ls -lh ./offline_assets/*_*.zip ./offline_assets/set-*.json
-```
-
-Expected: only the five files listed in `latest.json` and their one set manifest remain.
-Unrelated archives are not deleted. If the latest set is missing or incomplete, cleanup
-fails without removing the previous builds; return the command output and `latest.json`.
-The tool is bind-mounted, so no API/scheduler rebuild or APK update is required. Clients
-trying to resume an older removed publication must fetch the latest catalog again.
+The server writes dated archives and a complete-set manifest to `./offline_assets`.
+A temporary checkout publishes the four ZIPs as LFS objects and `latest.json` as ordinary
+Git on `offline-assets`. The branch is created on the first successful push. Each successful
+commit replaces the current file set. The previous local set remains available until the Git
+push succeeds and the local catalog is switched. The same lock covers local cleanup.
+Allow space for the full input graph, extracted regional tiles, new ZIPs, temporary LFS
+objects and the previous local set.
 
 ### Enable and validate on the server
 
-From `~/docker/compass`, after synchronizing the repository, with the existing `.env`,
-Docker socket and external networks already configured. No new secrets are required.
-Compose creates `offline_assets` in the deployment project automatically, including with
-rootless Docker. Relative paths resolve against the Compose project directory. The scheduler
-already passes the discovered host deployment directory as `--project-directory`, so both
-manual and automatic runs write to the same host path (for example
-`/home/mike/docker/compass/offline_assets`). No `sudo` directory setup is needed:
+From `~/docker/compass`, synchronize the release source. Provision a fine-grained GitHub
+token scoped to `sickmitch/compass` with repository **Contents: Read and write**. The account
+must be allowed to push to `offline-assets`. Store the token in a file outside the checkout
+with mode `0600` and set `COMPASS_OFFLINE_LFS_TOKEN_FILE` in the existing `.env` to its
+absolute path. Compose mounts the file read-only. Keep the GitHub repository public so
+Android can fetch the catalog and LFS bytes anonymously.
 
 ```bash
+docker compose --profile offline-build build offline-assets
 docker compose --profile routing build scheduled-updates
-docker compose --profile routing up -d --no-deps --force-recreate scheduled-updates
-# First generation now, using the same lock and pipeline as the weekly schedule:
-docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py offline-assets
-ls -lh ./offline_assets/*_*.zip
-cat ./offline_assets/latest.json
-docker compose exec -T scheduled-updates cat /state/offline-assets.last-success
+docker compose --profile routing up -d --no-deps --force-recreate --wait scheduled-updates
+docker compose logs -f scheduled-updates
 ```
 
-The host output path is fixed relative to the project: `./offline_assets`. The worker
-continues to access that bind mount as `/offline_assets` internally. An old
-`COMPASS_OFFLINE_ASSETS_DIR` in `.env` is no longer read and can be removed. For deployments
-that already run the weekly scheduler, synchronizing the updated Compose file is sufficient;
-no scheduler rebuild/restart is needed for this path correction. Generated assets are excluded
-from Git and Docker build contexts.
-
-Configuration in `.env`: `COMPASS_OFFLINE_THREADS` defaults to 2;
-the old `COMPASS_OFFLINE_KEEP_SETS` setting is ignored (retention is always one set). This directory is
-managed output, not a general-purpose backup directory. Allow disk space for the full
-Italy build, temporary files, all five new ZIPs and the previous set until the replacement is ready. Duration, peak memory
-and actual space usage require measurement on the deployment host.
-
-Expected: five dated ZIPs, matching `graphFamily` in their internal manifests, matching
-SHA-256 values in `latest.json`, and a new `offline-assets.last-success`. A second run on
-the same date reports `Offline set already published today; no rebuild`. Import the ZIPs
-on Android and verify a route crossing Nord-Ovest/Nord-Est with just those two
-regions installed; also verify `italia` alone. New weekly sets must not be mixed with
-older graph families. No APK rebuild, API deployment or DB migration is required here.
-
-If generation fails, return the failing command output and:
+The scheduler catches up automatically. For a manual execution if no job is running:
 
 ```bash
-docker compose logs --since 24h --tail 100 scheduled-updates
-docker compose --profile offline-build ps -a offline-assets
-df -h ./offline_assets
-docker compose exec -T scheduled-updates cat /state/offline-assets.last-success
+docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py offline-assets
+docker compose exec -T scheduled-updates cat /state/offline-lfs.last-success
 ```
 
-The final timestamp can be absent before the first success. Manual `exec` job output is
-in that terminal, while automatic job output appears in scheduler logs. Local tests use
-small synthetic graphs and mocked native processes; full Italy building and Android
-cross-region routing remain operator acceptance checks.
+Verify the [public catalog and ZIP bytes](offline-routing.md#catalog-and-device-acceptance)
+before releasing an Android build that uses this channel. For failures, inspect the scheduler
+logs and available space with `df -h ./offline_assets`. The completion marker identifies the
+Rome scheduling slot in UTC. No database migration or production graph activation is needed.
+
+### Git LFS storage and rotation
+
+GitHub Free includes 10 GiB of LFS storage and 10 GiB of LFS download bandwidth per billing
+cycle for the account. Each distinct uploaded ZIP consumes its full size in storage, including
+earlier commits, and public downloads consume the owner's bandwidth. Set a GitHub billing
+budget and monitor actual usage. [GitHub LFS billing](https://docs.github.com/en/billing/concepts/product-billing/git-lfs).
+
+`COMPASS_OFFLINE_LFS_BUDGET_BYTES` defaults to 10 GiB. Publication stops before exceeding
+that total for distinct ZIP objects reachable in the branch history plus the candidate.
+The guard cannot see abandoned uploads or other repositories on the account. A budget
+failure leaves the previous catalog active and preserves the candidate. To sustain weekly
+rotation, plan storage and bandwidth for the projected lifetime, or arrange an operator-led
+migration and reclamation with GitHub. Removing files from the current branch does not free
+their historical storage. [GitHub LFS removal](https://docs.github.com/en/repositories/working-with-files/managing-large-files/removing-files-from-git-large-file-storage).
 
 ## Nightly autovelox and Tutor
 
