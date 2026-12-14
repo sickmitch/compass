@@ -41,6 +41,33 @@ using `compass-etl cng`. Each existing importer retains its own DB session and t
 boundary. The final JSON contains stage results and `osm_refresh_failed`; MIMIT or
 normalization failure makes the job fail, while OSM failure is logged and normalization
 still runs. Standalone `mimit`, `osm` and `normalize` commands remain available.
+## Shutdown for backups
+
+On SIGTERM or SIGINT, the scheduler stops dispatching work, cancels jobs waiting
+for the build lock, and sends SIGTERM to its active one-shot containers. Compose
+runs an init process in those containers to forward the signal. Shutdown cleanup
+has a shared 25-second budget inside the 30-second Compose grace period. The
+scheduler targets its own container names and logs when it cannot verify that one
+has stopped. An interrupted update leaves the last-success marker intact. Attempt
+slots keep their normal retry policy. If graph activation was interrupted, the
+scheduler tries to restore the previous confirmed graph before exiting. The
+dataset store retains its existing recovery record if rollback cannot complete.
+
+After deploying the matching scheduler image and Compose configuration, validate
+the stop and restart in a maintenance window:
+
+```bash
+cd ~/docker/compass
+time docker compose --profile routing stop scheduled-updates
+docker inspect --format '{{.State.ExitCode}}' compass-scheduled-updates
+docker ps --filter 'name=compass-scheduled-job-' --filter 'name=compass-map-check-'
+docker compose --profile routing start scheduled-updates
+```
+
+Expect exit code `0` within 30 seconds and no scheduler-created job or probe
+containers still running. Check the scheduler logs before running the backup if a
+container's stop could not be verified.
+
 ## Shared Geofabrik extract
 
 `etl osm-cache` streams the national PBF to a candidate file, checks the byte

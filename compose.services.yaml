@@ -114,6 +114,7 @@ services:
     cpus: ${API_CPUS:-3.0}
 
   valhalla-tiles:
+    init: true
     container_name: compass-valhalla-tiles
     profiles: ["routing-build"]
     <<: [*valhalla-runtime, *valhalla-build]
@@ -139,6 +140,7 @@ services:
       - compass-backend
 
   valhalla-config:
+    init: true
     container_name: compass-valhalla-config
     profiles: ["routing"]
     <<: *valhalla-runtime
@@ -183,6 +185,7 @@ services:
     cpus: ${VALHALLA_RUNTIME_CPUS:-6.0}
 
   offline-assets:
+    init: true
     container_name: compass-offline-assets
     profiles: ["offline-build"]
     # Must match the native Android routing engine, independently of the server engine.
@@ -278,12 +281,14 @@ services:
       start_period: 30s
     restart: unless-stopped
     network_mode: none
+    stop_grace_period: 30s
     tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
     pids_limit: ${SCHEDULER_PIDS_LIMIT:-64}
     mem_limit: ${SCHEDULER_MEMORY:-256m}
     cpus: ${SCHEDULER_CPUS:-0.5}
 
   etl:
+    init: true
     <<: *restricted-service
     container_name: compass-etl
     profiles: ["jobs"]

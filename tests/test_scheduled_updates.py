@@ -1,7 +1,11 @@
 import fcntl
 import importlib.util
+import os
+import signal
 import subprocess
+import sys
 from datetime import datetime
+from time import monotonic, sleep
 from types import SimpleNamespace
 
 import pytest
@@ -229,12 +233,12 @@ def test_scheduler_restart_does_not_repeat_attempt_in_same_slot(tmp_path, monkey
     def stop_loop(seconds):
         raise RuntimeError("end loop for test")
 
-    monkeypatch.setattr(module.time, "sleep", stop_loop)
+    monkeypatch.setattr(module, "interruptible_wait", stop_loop)
     for _ in range(2):
         with pytest.raises(RuntimeError, match="end loop"):
             module.serve()
     assert calls == ["cng"]
-    assert (tmp_path / "heartbeat").exists()
+    assert not (tmp_path / "heartbeat").exists()
 
 
 def test_sibling_compose_uses_host_bind_paths_and_container_config(monkeypatch, tmp_path):
@@ -273,7 +277,7 @@ def test_startup_failure_stays_unhealthy_without_running_jobs(tmp_path, monkeypa
         raise InterruptedError("stop test")
 
     monkeypatch.setattr(module, "initialize", unavailable)
-    monkeypatch.setattr(module.time, "sleep", stop_retry)
+    monkeypatch.setattr(module, "interruptible_wait", stop_retry)
     with pytest.raises(InterruptedError):
         module.serve()
     assert not (tmp_path / "heartbeat").exists()
@@ -387,11 +391,15 @@ def dataset_compose_fixture():
             {"type": "bind", "target": "/opt/compass/build-valhalla-graph.py", "read_only": True},
             {"type": "bind", "target": "/etc/compass/with-build-lock.sh", "read_only": True},
         ])
+    services["etl"] = {}
+    for name in ("etl", "valhalla-config", "valhalla-tiles", "offline-assets"):
+        services[name]["init"] = True
     return config
 
 
 @pytest.mark.parametrize(
-    "failure", [None, "old_compose", "missing_mount", "writable", "missing_tool", "split_lock"],
+    "failure",
+    [None, "old_compose", "missing_mount", "writable", "missing_tool", "split_lock", "no_init"],
 )
 def test_dataset_preflight_accepts_custom_networks_and_rejects_incompatible_compose(
     monkeypatch, tmp_path, failure,
@@ -409,6 +417,8 @@ def test_dataset_preflight_accepts_custom_networks_and_rejects_incompatible_comp
         config["services"]["valhalla-config"]["entrypoint"] = [
             "python3", "/usr/local/bin/configure-valhalla-runtime.py",
         ]
+    elif failure == "no_init":
+        del config["services"]["etl"]["init"]
     elif failure == "missing_mount":
         config["services"]["valhalla-tiles"]["volumes"].pop(0)
     elif failure == "writable":
@@ -512,12 +522,13 @@ def test_expensive_builds_share_blocking_lock_without_blocking_cng(tmp_path, mon
     waiting, built = Event(), Event()
     real_flock = module.fcntl.flock
 
-    def flock(fd, flags):
-        if flags == fcntl.LOCK_EX:
-            waiting.set()
-        return real_flock(fd, flags)
+    wait = module.interruptible_wait
 
-    monkeypatch.setattr(module.fcntl, "flock", flock)
+    def wait_for_build(seconds):
+        waiting.set()
+        wait(seconds)
+
+    monkeypatch.setattr(module, "interruptible_wait", wait_for_build)
     monkeypatch.setattr(module, "update_map", built.set)
     def offline_build():
         built.set()
@@ -537,3 +548,186 @@ def test_expensive_builds_share_blocking_lock_without_blocking_cng(tmp_path, mon
             assert cng == [True]
         future.result(timeout=5)
     assert built.is_set()
+
+
+@pytest.mark.parametrize(
+    ("scenario", "signal_number", "ready_file"),
+    [
+        ("idle", signal.SIGTERM, "heartbeat"),
+        ("retry", signal.SIGINT, "retrying"),
+        ("waiting", signal.SIGTERM, "waiting"),
+        ("active", signal.SIGINT, "job-running"),
+    ],
+)
+def test_scheduler_signals_stop_jobs_and_leave_consistent_state(
+    tmp_path, scenario, signal_number, ready_file,
+):
+    fake_docker = tmp_path / "docker"
+    fake_docker.write_text(
+        f"#!{sys.executable}\n"
+        """
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+state = Path(os.environ["COMPASS_UPDATE_STATE"])
+args = sys.argv[1:]
+if args[0] == "compose":
+    name = args[args.index("--name") + 1]
+    with (state / "started").open("a") as log:
+        print(" ".join(args), file=log)
+    # This process is independent of the CLI process group, as a sibling container is.
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import signal; signal.pause()"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    (state / "job-pid").write_text(str(child.pid))
+    (state / "job-name").write_text(name)
+    (state / "job-running").touch()
+    child.wait()
+elif args[:5] == ["stop", "--signal", "SIGTERM", "--timeout", "-1"]:
+    assert args[5] == (state / "job-name").read_text()
+    os.kill(int((state / "job-pid").read_text()), signal.SIGTERM)
+    (state / "job-running").unlink()
+    (state / "job-stopped").touch()
+elif args[0] == "rm":
+    assert args[1] == (state / "job-name").read_text()
+elif args[0] == "ps":
+    if (state / "job-running").exists():
+        print("running")
+else:
+    raise AssertionError(args)
+"""
+    )
+    fake_docker.chmod(0o700)
+    scheduler = """
+import os
+import runpy
+import sys
+
+module = runpy.run_path("scripts/scheduled-update.py")
+globals_ = module["main"].__globals__
+state = module["STATE"]
+scenario = sys.argv[1]
+
+def initialize():
+    if scenario == "retry":
+        (state / "retrying").touch()
+        raise RuntimeError("offline")
+
+wait = module["interruptible_wait"]
+
+def interruptible_wait(seconds):
+    if seconds == 0.25:
+        (state / "waiting").touch()
+    wait(seconds)
+
+globals_.update(
+    initialize=initialize,
+    offline_due=lambda _: scenario == "waiting",
+    due_jobs=lambda _: [("map", "scheduled-slot")] if scenario == "active" else [],
+    interruptible_wait=interruptible_wait,
+)
+sys.argv[1:] = ["serve"]
+module["main"]()
+"""
+    env = dict(
+        os.environ, COMPASS_UPDATE_STATE=str(tmp_path), PATH=f"{tmp_path}:{os.environ['PATH']}",
+    )
+    with (tmp_path / "graph-build.lock").open("a") as lock:
+        if scenario == "waiting":
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        (tmp_path / "map.last-success").write_text("last successful graph\n")
+        process = subprocess.Popen(
+            [sys.executable, "-c", scheduler, scenario],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        try:
+            deadline = monotonic() + 10
+            while not (tmp_path / ready_file).exists() and process.poll() is None:
+                if monotonic() >= deadline:
+                    pytest.fail(f"{scenario} never reached {ready_file}")
+                sleep(0.02)
+            started = monotonic()
+            process.send_signal(signal_number)
+            output, _ = process.communicate(timeout=10)
+            assert process.returncode == 0, output
+            assert monotonic() - started < 5
+            assert "Scheduler stopped" in output
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.communicate(timeout=30)
+            if (tmp_path / "job-running").exists():
+                os.kill(int((tmp_path / "job-pid").read_text()), signal.SIGTERM)
+    assert not (tmp_path / "heartbeat").exists()
+    assert (tmp_path / "map.last-success").read_text() == "last successful graph\n"
+    assert not (tmp_path / "offline-lfs.last-success").exists()
+    assert not (tmp_path / "enforcement.last-success").exists()
+    if scenario == "active":
+        assert (tmp_path / "job-stopped").exists()
+        assert (tmp_path / "map.last-attempt-slot").read_text() == "scheduled-slot"
+        invocations = (tmp_path / "started").read_text().splitlines()
+        assert len(invocations) == 1
+        assert invocations[0].endswith("etl osm-cache")
+    else:
+        assert not (tmp_path / "started").exists()
+    for name in ("routing-maintenance.lock", "offline-assets.lock", "graph-build.lock"):
+        with (tmp_path / name).open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_router_health_wait_is_interrupted(monkeypatch):
+    monkeypatch.setattr(module, "run", lambda *args: '{"Running": true}')
+    waits = []
+
+    def interrupted(seconds):
+        waits.append(seconds)
+        raise module.ShutdownRequested
+
+    monkeypatch.setattr(module, "interruptible_wait", interrupted)
+    with pytest.raises(module.ShutdownRequested):
+        module.wait_healthy("candidate")
+    assert waits == [5]
+
+
+def test_shutdown_during_graph_activation_restores_the_confirmed_graph(monkeypatch):
+    from threading import Event
+
+    monkeypatch.setattr(module, "SHUTDOWN", Event())
+    monkeypatch.setattr(module, "shutdown_deadline", float("inf"))
+    state = {"active": "old", "previous": None}
+    calls = []
+
+    def dataset(action, generation=None):
+        calls.append((action, generation))
+        if action == "activate":
+            state.update(active=generation, pending={"active": "old", "previous": None})
+        elif action == "abort":
+            previous = state.pop("pending")
+            state.update(previous)
+        return dict(state)
+
+    def restart(*, verify=True):
+        calls.append(("restart", verify))
+        if verify:
+            module.request_shutdown(signal.SIGTERM, None)
+            module.check_shutdown()
+
+    monkeypatch.setattr(module, "dataset", dataset)
+    monkeypatch.setattr(module, "compose", lambda *args: "")
+    monkeypatch.setattr(module, "wait_healthy", lambda _: None)
+    monkeypatch.setattr(module, "probe_route", lambda _: None)
+    monkeypatch.setattr(module, "restart_router", restart)
+    monkeypatch.setattr(module, "stop_owned_container", lambda name: calls.append(("stop", name)))
+    with pytest.raises(module.ShutdownRequested):
+        module.activate_graph("new", dict(state))
+    assert state == {"active": "old", "previous": None}
+    assert calls[:-1] == [
+        ("activate", "new"), ("restart", True), ("status", None),
+        ("abort", "new"), ("restart", False),
+    ]
+    assert calls[-1][0] == "stop" and calls[-1][1].startswith("compass-map-check-")

@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import socket
 import stat
 import subprocess
@@ -15,27 +16,133 @@ import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event, local
 from zoneinfo import ZoneInfo
 
 ROOT = Path(os.environ.get("COMPASS_REPOSITORY", Path(__file__).resolve().parents[1]))
 STATE = Path(os.environ.get("COMPASS_UPDATE_STATE", ROOT / ".scheduled-updates"))
 
 
-def run(*args: str, env: dict[str, str] | None = None, capture: bool = True) -> str:
-    result = subprocess.run(
-        args,
-        cwd=ROOT,
-        env=env,
-        check=True,
-        text=True,
+SHUTDOWN = Event()
+SHUTDOWN_BUDGET = 25.0
+POLL_SECONDS = 0.2
+shutdown_deadline = float("inf")
+command_context = local()
+
+
+class ShutdownRequested(Exception):
+    """The scheduler is draining and ordinary jobs must unwind."""
+
+
+def request_shutdown(_signal: int, _frame: object) -> None:
+    global shutdown_deadline
+    if shutdown_deadline == float("inf"):
+        # Signal handlers may interrupt the main thread while it holds Event's lock.
+        shutdown_deadline = time.monotonic() + SHUTDOWN_BUDGET
+
+
+def shutdown_requested() -> bool:
+    if shutdown_deadline != float("inf") and not SHUTDOWN.is_set():
+        SHUTDOWN.set()
+    return SHUTDOWN.is_set()
+
+
+def check_shutdown() -> None:
+    if shutdown_requested() and not getattr(command_context, "cleanup", False):
+        raise ShutdownRequested
+
+
+@contextmanager
+def cleanup_commands():
+    """Allow only existing rollback and cleanup work to use the remaining budget."""
+    previous = getattr(command_context, "cleanup", False)
+    command_context.cleanup = True
+    try:
+        yield
+    finally:
+        command_context.cleanup = previous
+
+
+def interruptible_wait(seconds: float) -> None:
+    deadline = time.monotonic() + seconds
+    while not shutdown_requested():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        SHUTDOWN.wait(min(POLL_SECONDS, remaining))
+    raise ShutdownRequested
+
+
+def stop_owned_container(name: str) -> None:
+    # Docker containers are daemon-owned siblings. Cancelling the attached CLI
+    # alone cannot stop them. Only target this invocation's unique name.
+    with cleanup_commands():
+        try:
+            stop_deadline = time.monotonic() + 8
+            for _ in range(3):
+                try:
+                    # Bound the CLI wait without asking the daemon to escalate to SIGKILL.
+                    run("docker", "stop", "--signal", "SIGTERM", "--timeout", "-1", name,
+                        deadline=stop_deadline)
+                    break
+                except subprocess.CalledProcessError:
+                    # A stop can race --rm or a create request already sent to Docker.
+                    continue
+            else:
+                if not run("docker", "ps", "-aq", "--filter", f"name=^/{name}$"):
+                    return
+            with suppress(subprocess.CalledProcessError):
+                run("docker", "rm", name)
+            if run("docker", "ps", "-aq", "--filter", f"name=^/{name}$"):
+                print(f"Could not stop scheduler job container {name}", flush=True)
+        except (OSError, ShutdownRequested, subprocess.CalledProcessError):
+            print(f"Could not verify shutdown of scheduler job container {name}", flush=True)
+
+
+def run(*args: str, env: dict[str, str] | None = None, capture: bool = True,
+        owned_container: str | None = None, deadline: float = float("inf")) -> str:
+    check_shutdown()
+    if time.monotonic() >= min(deadline, shutdown_deadline):
+        raise ShutdownRequested
+    process = subprocess.Popen(
+        args, cwd=ROOT, env=env, text=True, start_new_session=True,
         stdout=subprocess.PIPE if capture else None,
     )
-    return (result.stdout or "").strip()
+    try:
+        while True:
+            check_shutdown()
+            remaining = min(deadline, shutdown_deadline) - time.monotonic()
+            if remaining <= 1:
+                raise ShutdownRequested
+            try:
+                output, _ = process.communicate(timeout=min(POLL_SECONDS, remaining - 1))
+            except subprocess.TimeoutExpired:
+                continue
+            check_shutdown()
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, args, output=output)
+            return (output or "").strip()
+    except ShutdownRequested:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+        with suppress(subprocess.TimeoutExpired):
+            process.communicate(timeout=min(0.5, max(0, shutdown_deadline - time.monotonic())))
+        if owned_container is not None:
+            stop_owned_container(owned_container)
+        raise
+    finally:
+        if process.stdout is not None:
+            process.stdout.close()
 
 
 def compose(*args: str, capture: bool | None = None) -> str:
+    owned_container = None
+    if args[0] == "run" and "--rm" in args:
+        owned_container = f"compass-scheduled-job-{uuid.uuid4().hex}"
+        args = ("run", "--name", owned_container, *args[1:])
     return run(
         "docker",
         "compose",
@@ -60,6 +167,7 @@ def compose(*args: str, capture: bool | None = None) -> str:
             COMPASS_CONFIG_ENV_DIR=str(ROOT / "config" / "env"),
         ),
         capture=(args[0] == "ps") if capture is None else capture,
+        owned_container=owned_container,
     )
 
 
@@ -111,7 +219,7 @@ def wait_healthy(container: str, timeout: int = 600) -> None:
             return
         if not state.get("Running"):
             raise RuntimeError("Candidate routing service exited")
-        time.sleep(5)
+        interruptible_wait(5)
     raise TimeoutError("Routing health check timed out")
 
 
@@ -129,11 +237,12 @@ def probe_route(container: str) -> None:
         raise RuntimeError("Graph failed routing validation")
 
 
-def restart_router() -> str:
+def restart_router(*, verify: bool = True) -> str:
     compose("up", "-d", "--no-deps", "--force-recreate", "valhalla")
     current = compose("ps", "-q", "valhalla")
-    wait_healthy(current)
-    probe_route(current)
+    if verify:
+        wait_healthy(current)
+        probe_route(current)
     return current
 
 
@@ -155,21 +264,28 @@ def activate_graph(generation: str, old_state: dict, *, restart: bool = True) ->
         confirmed = True
         print(f"Map activated: {generation}; previous={old_state['active']}", flush=True)
     except BaseException:
-        if activation_attempted:
-            state = dataset("status")
-            # If confirm succeeded but its response was lost, never undo a confirmed activation.
-            confirmed = state["active"] == generation and "pending" not in state
-            if state["active"] == generation and "pending" in state:
-                dataset("abort", generation)
-                if not restart:
-                    pass  # Import preparation must leave the existing deployment untouched.
-                elif old_state["active"] is not None:
-                    restart_router()
-                else:
-                    compose("stop", "valhalla")
+        with cleanup_commands():
+            if activation_attempted:
+                state = dataset("status")
+                # If confirm succeeded but its response was lost, never undo a confirmed activation.
+                confirmed = state["active"] == generation and "pending" not in state
+                if state["active"] == generation and "pending" in state:
+                    dataset("abort", generation)
+                    if not restart:
+                        pass  # Import preparation must leave the existing deployment untouched.
+                    elif old_state["active"] is not None:
+                        restart_router(verify=not shutdown_requested())
+                    elif shutdown_requested():
+                        compose("stop", "--timeout", "-1", "valhalla")
+                    else:
+                        compose("stop", "valhalla")
         raise
     finally:
-        run("docker", "rm", "-f", candidate)
+        with cleanup_commands():
+            if shutdown_requested():
+                stop_owned_container(candidate)
+            else:
+                run("docker", "rm", "-f", candidate)
     if confirmed:
         dataset("prune")
 
@@ -182,6 +298,8 @@ def update_map() -> None:
     try:
         compose("run", "--rm", "--no-deps", "valhalla-tiles", "build", "--generation", generation)
         activate_graph(generation, old_state)
+    except ShutdownRequested:
+        raise
     except BaseException:
         state = dataset("status")
         if "pending" not in state and generation not in (state["active"], state["previous"]):
@@ -217,6 +335,8 @@ def import_map(source_volume: str | None = None) -> None:
                 "valhalla-config", "import", "--generation", generation)
         # Probe the copy and publish it for the next deployment. Do not recreate the old router.
         activate_graph(generation, state, restart=False)
+    except ShutdownRequested:
+        raise
     except BaseException:
         current_state = dataset("status")
         if "pending" not in current_state and generation not in (
@@ -237,6 +357,7 @@ def rollback_map() -> None:
 
 
 def execute(job: str, source_volume: str | None = None) -> None:
+    check_shutdown()
     STATE.mkdir(mode=0o700, exist_ok=True)
     # Map activation and association must not race, including manual scheduler runs.
     routing_jobs = {"map", "map-import", "map-rollback", "enforcement"}
@@ -254,6 +375,7 @@ def execute(job: str, source_volume: str | None = None) -> None:
                    "map-import": lambda: import_map(source_volume)}
         errors = []
         for current in jobs:
+            check_shutdown()
             print(f"{current} update started at {datetime.now(UTC).isoformat()}", flush=True)
             try:
                 if current in {"map", "offline-assets"}:
@@ -261,15 +383,24 @@ def execute(job: str, source_volume: str | None = None) -> None:
                     # A third worker keeps CNG responsive while one build waits for the other.
                     with (STATE / "graph-build.lock").open("a") as build_lock:
                         print(f"{current} waiting for graph build slot", flush=True)
-                        fcntl.flock(build_lock, fcntl.LOCK_EX)
+                        while True:
+                            check_shutdown()
+                            try:
+                                fcntl.flock(build_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                                break
+                            except BlockingIOError:
+                                interruptible_wait(0.25)
+                        check_shutdown()
                         completed_slot = actions[current]()
                 else:
                     actions[current]()
                 timestamp = datetime.now(UTC).isoformat() + "\n"
-                (STATE / f"{current}.last-success").write_text(timestamp)
+                write_state(f"{current}.last-success", timestamp)
                 if current == "offline-assets":
-                    marker = STATE / "offline-lfs.last-success"
-                    marker.write_text(completed_slot.astimezone(UTC).isoformat() + "\n")
+                    slot = completed_slot.astimezone(UTC).isoformat()
+                    write_state("offline-lfs.last-success", slot + "\n")
+            except ShutdownRequested:
+                raise
             except Exception as error:
                 print(f"{current} update failed: {type(error).__name__}; see job logs", flush=True)
                 errors.append(error)
@@ -349,6 +480,9 @@ def validate_dataset_compose() -> None:
     volume_name = config.get("volumes", {}).get("valhalla_data", {}).get("name")
     if volume_name != "compass_valhalla_datasets":
         problems.append("volumes.valhalla_data.name must be compass_valhalla_datasets")
+    for name in ("etl", "valhalla-config", "valhalla-tiles", "offline-assets"):
+        if config.get("services", {}).get(name, {}).get("init") is not True:
+            problems.append(f"{name}.init must be true to forward shutdown signals")
     manager = "/usr/local/bin/valhalla-datasets.py"
     lock_script = "/etc/compass/with-build-lock.sh"
     build_lock = ["sh", lock_script]
@@ -419,10 +553,30 @@ def discover_host_repository() -> str:
     raise RuntimeError("Cannot locate the deployment repository from scheduler bind mounts")
 
 
+def write_state(name: str, value: str) -> None:
+    target = STATE / name
+    candidate = STATE / f".{name}.{uuid.uuid4().hex}"
+    try:
+        candidate.write_text(value)
+        candidate.replace(target)
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
 def serve() -> None:
     STATE.mkdir(mode=0o700, exist_ok=True)
     (STATE / "heartbeat").unlink(missing_ok=True)
-    while True:
+    try:
+        serve_until_shutdown()
+    except ShutdownRequested:
+        pass
+    finally:
+        (STATE / "heartbeat").unlink(missing_ok=True)
+    print("Scheduler stopped", flush=True)
+
+
+def serve_until_shutdown() -> None:
+    while not shutdown_requested():
         try:
             initialize()
             break
@@ -434,35 +588,45 @@ def serve() -> None:
             StopIteration,
         ) as error:
             print(f"Scheduler unavailable: {error}; retry in 30 seconds", flush=True)
-            time.sleep(30)
+            interruptible_wait(30)
+    check_shutdown()
     print("Scheduler ready: Europe/Rome; map 03:00 then enforcement; CNG hourly 07:00–20:00; "
           "offline-assets Sunday 01:00",
           flush=True)
     running = {}
     with ThreadPoolExecutor(max_workers=3) as executor:
-        while True:
-            (STATE / "heartbeat").write_text(str(time.time()))
-            for job, future in list(running.items()):
-                if future.done():
-                    try:
-                        future.result()
-                    except Exception as error:
-                        print(
-                            f"{job} update failed: {type(error).__name__}; see job logs", flush=True
-                        )
-                    del running[job]
-            instant = datetime.now(UTC)
-            if "offline-assets" not in running and offline_due(instant):
-                marker = STATE / "offline-assets.last-attempt-slot"
-                marker.write_text(offline_slot(instant).astimezone(UTC).isoformat())
-                running["offline-assets"] = executor.submit(execute, "offline-assets")
-            for job, slot in due_jobs(instant):
-                marker = STATE / f"{job}.last-attempt-slot"
-                if job in running or (marker.exists() and marker.read_text() == slot):
-                    continue
-                marker.write_text(slot)
-                running[job] = executor.submit(execute, job)
-            time.sleep(15)
+        try:
+            while not shutdown_requested():
+                write_state("heartbeat", str(time.time()))
+                for job, future in list(running.items()):
+                    if future.done():
+                        try:
+                            future.result()
+                        except ShutdownRequested:
+                            pass
+                        except Exception as error:
+                            print(
+                                f"{job} update failed: {type(error).__name__}; see job logs",
+                                flush=True,
+                            )
+                        del running[job]
+                instant = datetime.now(UTC)
+                if "offline-assets" not in running and offline_due(instant):
+                    check_shutdown()
+                    write_state("offline-assets.last-attempt-slot",
+                                offline_slot(instant).astimezone(UTC).isoformat())
+                    running["offline-assets"] = executor.submit(execute, "offline-assets")
+                for job, slot in due_jobs(instant):
+                    marker = STATE / f"{job}.last-attempt-slot"
+                    if job in running or (marker.exists() and marker.read_text() == slot):
+                        continue
+                    check_shutdown()
+                    write_state(marker.name, slot)
+                    running[job] = executor.submit(execute, job)
+                interruptible_wait(15)
+        finally:
+            for future in running.values():
+                future.cancel()
 
 
 def main() -> None:
@@ -480,15 +644,20 @@ def main() -> None:
             sys.exit(0 if 0 <= age < 90 else 1)
         except (OSError, ValueError):
             sys.exit(1)
-    elif args.job == "serve":
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
+    if args.job == "serve":
         serve()
-    else:
+        return
+    try:
         if os.environ.get("COMPASS_REPOSITORY"):
             initialize()
         if args.job == "map-status":
             print(json.dumps(dataset("status"), sort_keys=True))
         else:
             execute(args.job, args.source_volume)
+    except ShutdownRequested:
+        print("Scheduler command stopped", flush=True)
 
 
 if __name__ == "__main__":

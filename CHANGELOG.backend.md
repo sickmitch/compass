@@ -17,6 +17,12 @@ All notable changes to the Compass backend are documented here. The format follo
   files. Keep the existing deployment overrides, service identities and volumes.
   Synchronize Compose, configuration and the scheduler image when deploying.
 
+### Fixed
+
+- Stop the scheduler on SIGTERM or SIGINT within the Docker grace period.
+  Cancel queued work, stop the scheduler's active job containers, and preserve
+  the last successful update state for backup and restart. API, Android, and
+  database contracts are unchanged.
 
 ## [0.2.1] - 2026-12-13
 
