@@ -6,6 +6,8 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-14
+
 ### Changed
 
 - Tune the Compose resource profile for a dedicated 30 GB host. Separate
