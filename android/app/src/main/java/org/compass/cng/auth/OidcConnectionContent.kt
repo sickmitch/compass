@@ -21,7 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.compass.cng.CompassApplication
 import org.compass.cng.ui.settings.SettingsGroup
-import org.compass.cng.ui.settings.SettingsList
+import org.compass.cng.ui.settings.SettingsBody
 import org.compass.cng.ui.settings.SettingsNote
 import org.compass.cng.ui.settings.SettingsRow
 import org.compass.cng.ui.theme.CompassButton
@@ -68,33 +68,27 @@ fun OidcConnectionContent(onContinue: () -> Unit) {
         } else complete(result)
     }
     val logout = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    SettingsList {
-        item { SettingsGroup {
+    SettingsBody {
+        SettingsGroup {
             SettingsRow(if (account == null) "Accedi a Compass" else "Account connesso",
                 icon = Icons.Rounded.CloudQueue)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        } }
-        if (account == null) {
-            item {
-                CompassButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                    action {
-                        session.restoreIfNeeded()
-                        if (session.subject() == null) login.launch(session.loginIntent()) else onContinue()
-                    }
-                }) { Text("Accedi con il browser") }
-            }
-        } else {
-            item {
-                CompassButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = onContinue) {
-                    Text("Continua")
-                }
-            }
-            item {
-                CompassOutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
-                    action { session.logout()?.let { logout.launch(it) } }
-                }) { Text("Esci dall’account") }
-            }
         }
-        if (message.isNotEmpty()) item { SettingsNote(message) }
+        if (account == null) {
+            CompassButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                action {
+                    session.restoreIfNeeded()
+                    if (session.subject() == null) login.launch(session.loginIntent()) else onContinue()
+                }
+            }) { Text("Accedi con il browser") }
+        } else {
+            CompassButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = onContinue) {
+                Text("Continua")
+            }
+            CompassOutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                action { session.logout()?.let { logout.launch(it) } }
+            }) { Text("Esci dall’account") }
+        }
+        if (message.isNotEmpty()) { SettingsNote(message) }
     }
 }

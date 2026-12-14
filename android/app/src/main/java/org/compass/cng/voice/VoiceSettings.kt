@@ -14,9 +14,11 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.runtime.saveable.rememberSaveable
+import org.compass.cng.ui.settings.SettingsAccordionRow
+import org.compass.cng.ui.settings.SettingsExpansion
 import org.compass.cng.ui.settings.SettingsDivider
 import org.compass.cng.ui.settings.SettingsGroup
-import org.compass.cng.ui.settings.SettingsList
+import org.compass.cng.ui.settings.SettingsBody
 import org.compass.cng.ui.settings.SettingsNote
 import org.compass.cng.ui.settings.SettingsRow
 import org.compass.cng.ui.theme.CompassButton
@@ -37,7 +39,7 @@ import kotlinx.coroutines.withContext
 import org.compass.cng.CompassApplication
 
 @Composable
-internal fun VoiceSettings(showLicenses: Boolean, onOpenLicenses: () -> Unit) {
+internal fun VoiceSettings(licensesExpanded: Boolean, onToggleLicenses: () -> Unit) {
     val context = LocalContext.current
     val controller = (context.applicationContext as? CompassApplication)?.container?.voiceSearch ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -63,12 +65,8 @@ internal fun VoiceSettings(showLicenses: Boolean, onOpenLicenses: () -> Unit) {
             controller.cancel()
         }
     }
-    if (showLicenses) {
-        VoiceLicenses()
-        return
-    }
-    SettingsList {
-        item { SettingsGroup {
+    SettingsBody {
+        SettingsGroup {
             SettingsRow(
                 "FastConformer italiano INT8",
                 when {
@@ -102,8 +100,8 @@ internal fun VoiceSettings(showLicenses: Boolean, onOpenLicenses: () -> Unit) {
                     }
                 }
             }
-        } }
-        item { SettingsGroup {
+        }
+        SettingsGroup {
             val managePermission: () -> Unit = {
                 if (granted) context.openAppPermissions()
                 else permission.launch(Manifest.permission.RECORD_AUDIO)
@@ -114,9 +112,15 @@ internal fun VoiceSettings(showLicenses: Boolean, onOpenLicenses: () -> Unit) {
                 CompassTextButton(onClick = { context.openAppPermissions() }) { Text("Permessi Android") }
             }
             SettingsDivider()
-            SettingsRow("Licenze", "Modello e dipendenze", Icons.Rounded.Description, onClick = onOpenLicenses)
-        } }
-        item { SettingsNote("Trascrizione offline tramite il microfono del telefono, anche con auricolari Bluetooth. La ricerca di luoghi esterni richiede rete.") }
+            SettingsAccordionRow(
+                "Licenze", "Modello e dipendenze", Icons.Rounded.Description,
+                expanded = licensesExpanded, onToggle = onToggleLicenses,
+            )
+            SettingsExpansion(licensesExpanded) {
+                VoiceLicenses()
+            }
+        }
+        SettingsNote("Trascrizione offline tramite il microfono del telefono, anche con auricolari Bluetooth. La ricerca di luoghi esterni richiede rete.")
     }
     if (consent) AlertDialog(
         onDismissRequest = { consent = false },
@@ -139,15 +143,11 @@ private fun VoiceLicenses() {
             context.assets.open("voice-licenses.txt").bufferedReader().use { it.readText() }
         }
     }
-    SettingsList {
-        item {
-            val text = licenses
-            if (text == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else SettingsGroup {
-                SelectionContainer {
-                    Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-                }
-            }
+    val text = licenses
+    if (text == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    else SettingsGroup {
+        SelectionContainer {
+            Text(text, Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

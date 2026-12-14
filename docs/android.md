@@ -45,7 +45,7 @@ cards share that palette. See [visibility checks](enforcement.md#device-checks).
 
 ## Impostazioni
 
-Open the gear icon to access these pages.
+Open the gear icon to expand sections on one scrollable screen. Several sections can stay open at once.
 
 - **Tema** selects Sistema, Chiaro, Scuro or Automatico.
 - **Percorso** controls spoken guidance and highways. With highways enabled, Compass still asks for confirmation when a route uses them. **Routing offline** manages area subscriptions, updates, ZIP import and removal.

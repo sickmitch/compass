@@ -109,8 +109,8 @@ android {
         applicationId = "org.compass.cng"
         minSdk = 26
         targetSdk = 37
-        versionCode = 120
-        versionName = "0.28.74"
+        versionCode = 121
+        versionName = "0.28.75"
 
         manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.oauth"
         buildConfigField("String", "COMPASS_OIDC_ISSUER", compassOidcIssuer.asBuildConfigString())

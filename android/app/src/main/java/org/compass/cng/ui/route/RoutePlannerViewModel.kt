@@ -246,7 +246,8 @@ data class RoutePlannerUiState(
     val backendSystemInfo: BackendSystemInfo? = null,
     val backendSystemInfoLoading: Boolean = false,
     val backendSystemInfoError: String? = null,
-    val favoritePlaceManagementMode: Boolean = false,
+    val favoritePlaceMessage: String? = null,
+    val serverConnectionMessage: String? = null,
 ) {
     val isBusy: Boolean get() = operation != null
 
@@ -490,24 +491,7 @@ class RoutePlannerViewModel(
             favoritePlaceNameInput = "",
             editingFavoritePlaceId = null,
             favoriteDraftCoordinate = state.favoriteCandidate(endpoint),
-            favoritePlaceManagementMode = false,
-            message = null,
-        )
-    }
-
-    fun openFavoritePlaceManagement() {
-        val state = mutableUiState.value
-        if (state.isBusy) return
-        mutableUiState.value = state.copy(
-            stage = PlannerStage.FAVORITE_PLACES,
-            favoritePlaceTarget = RouteEndpoint.DESTINATION,
-            favoritePlaces = favoritePlaceRepository.load(),
-            favoritePlaceNameInput = "",
-            editingFavoritePlaceId = null,
-            favoriteDraftCoordinate = state.followLocation?.coordinate
-                ?: navigationState.value.rawLocation?.coordinate
-                ?: state.originCoordinateOrNull(),
-            favoritePlaceManagementMode = true,
+            favoritePlaceMessage = null,
             message = null,
         )
     }
@@ -516,7 +500,24 @@ class RoutePlannerViewModel(
         val state = mutableUiState.value
         if (state.isBusy || state.stage == PlannerStage.OPTIONS) return
         optionsReturnStage = state.stage
-        mutableUiState.value = state.copy(stage = PlannerStage.OPTIONS, message = null)
+        val settings = if (state.stage == PlannerStage.SERVER_CONNECTION) state
+        else state.withServerConnection(serverConnectionRepository.load())
+        val withFavoriteDraft = if (state.stage == PlannerStage.FAVORITE_PLACES) settings
+        else settings.copy(
+            favoritePlaceTarget = RouteEndpoint.DESTINATION,
+            favoritePlaces = favoritePlaceRepository.load(),
+            favoritePlaceNameInput = "",
+            editingFavoritePlaceId = null,
+            favoriteDraftCoordinate = state.followLocation?.coordinate
+                ?: navigationState.value.rawLocation?.coordinate
+                ?: state.originCoordinateOrNull(),
+            favoritePlaceMessage = null,
+        )
+        mutableUiState.value = withFavoriteDraft.copy(
+            stage = PlannerStage.OPTIONS,
+            serverConnectionMessage = null,
+            message = null,
+        )
         refreshBackendSystemInfo()
     }
 
@@ -771,14 +772,15 @@ class RoutePlannerViewModel(
         ) {
             mutableUiState.value = mutableUiState.value.copy(
                 favoritePlaceNameInput = value,
-                message = null,
+                favoritePlaceMessage = null,
             )
         }
     }
 
     fun saveFavoritePlace() {
         val state = mutableUiState.value
-        if (state.stage != PlannerStage.FAVORITE_PLACES || state.isBusy) return
+        if (state.isBusy || (state.stage != PlannerStage.FAVORITE_PLACES &&
+                state.stage != PlannerStage.OPTIONS)) return
         val name = state.favoritePlaceNameInput.trim()
         val coordinate = state.favoriteDraftCoordinate
         val editingId = state.editingFavoritePlaceId
@@ -786,13 +788,13 @@ class RoutePlannerViewModel(
         when {
             coordinate == null -> {
                 mutableUiState.value = state.copy(
-                    message = "Scegli prima una posizione da salvare.",
+                    favoritePlaceMessage = "Scegli prima una posizione da salvare.",
                 )
                 return
             }
             name.isEmpty() -> {
                 mutableUiState.value = state.copy(
-                    message = "Inserisci un nome per il luogo preferito.",
+                    favoritePlaceMessage = "Inserisci un nome per il luogo preferito.",
                 )
                 return
             }
@@ -800,7 +802,7 @@ class RoutePlannerViewModel(
                 it.id != editingId && it.name.trim().equals(name, ignoreCase = true)
             } -> {
                 mutableUiState.value = state.copy(
-                    message = "Esiste già un luogo preferito con questo nome.",
+                    favoritePlaceMessage = "Esiste già un luogo preferito con questo nome.",
                 )
                 return
             }
@@ -818,45 +820,48 @@ class RoutePlannerViewModel(
                 favoritePlaceNameInput = "",
                 editingFavoritePlaceId = null,
                 favoriteDraftCoordinate = state.favoriteCandidate(state.favoritePlaceTarget),
-                message = null,
+                favoritePlaceMessage = null,
             )
         } catch (_: IllegalArgumentException) {
             mutableUiState.value = state.copy(
-                message = "Non è possibile salvare altri luoghi preferiti.",
+                favoritePlaceMessage = "Non è possibile salvare altri luoghi preferiti.",
             )
         } catch (_: IllegalStateException) {
             mutableUiState.value = state.copy(
-                message = "Impossibile salvare il luogo preferito sul dispositivo.",
+                favoritePlaceMessage = "Impossibile salvare il luogo preferito sul dispositivo.",
             )
         }
     }
 
     fun editFavoritePlace(placeId: String) {
         val state = mutableUiState.value
-        if (state.stage != PlannerStage.FAVORITE_PLACES || state.isBusy) return
+        if (state.isBusy || (state.stage != PlannerStage.FAVORITE_PLACES &&
+                state.stage != PlannerStage.OPTIONS)) return
         val place = state.favoritePlaces.firstOrNull { it.id == placeId } ?: return
         mutableUiState.value = state.copy(
             favoritePlaceNameInput = place.name,
             editingFavoritePlaceId = place.id,
             favoriteDraftCoordinate = place.location,
-            message = null,
+            favoritePlaceMessage = null,
         )
     }
 
     fun cancelFavoritePlaceEdit() {
         val state = mutableUiState.value
-        if (state.stage != PlannerStage.FAVORITE_PLACES || state.isBusy) return
+        if (state.isBusy || (state.stage != PlannerStage.FAVORITE_PLACES &&
+                state.stage != PlannerStage.OPTIONS)) return
         mutableUiState.value = state.copy(
             favoritePlaceNameInput = "",
             editingFavoritePlaceId = null,
             favoriteDraftCoordinate = state.favoriteCandidate(state.favoritePlaceTarget),
-            message = null,
+            favoritePlaceMessage = null,
         )
     }
 
     fun deleteFavoritePlace(placeId: String) {
         val state = mutableUiState.value
-        if (state.stage != PlannerStage.FAVORITE_PLACES || state.isBusy) return
+        if (state.isBusy || (state.stage != PlannerStage.FAVORITE_PLACES &&
+                state.stage != PlannerStage.OPTIONS)) return
         try {
             mutableUiState.value = state.copy(
                 favoritePlaces = favoritePlaceRepository.delete(placeId),
@@ -873,11 +878,11 @@ class RoutePlannerViewModel(
                 } else {
                     state.favoriteDraftCoordinate
                 },
-                message = null,
+                favoritePlaceMessage = null,
             )
         } catch (_: IllegalStateException) {
             mutableUiState.value = state.copy(
-                message = "Impossibile eliminare il luogo preferito.",
+                favoritePlaceMessage = "Impossibile eliminare il luogo preferito.",
             )
         }
     }
@@ -2470,6 +2475,7 @@ class RoutePlannerViewModel(
                 stage = PlannerStage.SERVER_CONNECTION,
                 operation = null,
                 message = null,
+                serverConnectionMessage = null,
             )
     }
 
@@ -2482,8 +2488,7 @@ class RoutePlannerViewModel(
                 } else {
                     false
                 },
-                message = null,
-            )
+            ).withServerFeedback(null)
         }
     }
 
@@ -2491,8 +2496,7 @@ class RoutePlannerViewModel(
         if (value.length <= 200 && '\n' !in value && '\r' !in value) {
             mutableUiState.value = mutableUiState.value.copy(
                 serverUsernameInput = value,
-                message = null,
-            )
+            ).withServerFeedback(null)
         }
     }
 
@@ -2500,16 +2504,14 @@ class RoutePlannerViewModel(
         if (value.length <= 500 && '\n' !in value && '\r' !in value) {
             mutableUiState.value = mutableUiState.value.copy(
                 serverPasswordInput = value,
-                message = null,
-            )
+            ).withServerFeedback(null)
         }
     }
 
     fun updateServerAllowInsecureHttp(value: Boolean) {
         mutableUiState.value = mutableUiState.value.copy(
             serverAllowInsecureHttp = value,
-            message = null,
-        )
+        ).withServerFeedback(null)
     }
 
     fun saveServerConnection() {
@@ -2524,19 +2526,20 @@ class RoutePlannerViewModel(
             )
             val saved = serverConnectionRepository.save(connection)
             mutableUiState.value = state.withServerConnection(saved).copy(
-                stage = serverReturnStage,
+                stage = if (state.stage == PlannerStage.OPTIONS) state.stage else serverReturnStage,
                 message = null,
+                serverConnectionMessage = null,
             )
         } catch (error: IllegalArgumentException) {
-            mutableUiState.value = state.copy(
-                message = error.message ?: "Configurazione server non valida.",
-            )
+            mutableUiState.value = state.withServerFeedback(error.message ?: "Configurazione server non valida.")
         } catch (_: Exception) {
-            mutableUiState.value = state.copy(
-                message = "Impossibile salvare la configurazione server.",
-            )
+            mutableUiState.value = state.withServerFeedback("Impossibile salvare la configurazione server.")
         }
     }
+
+    private fun RoutePlannerUiState.withServerFeedback(feedback: String?): RoutePlannerUiState =
+        if (stage == PlannerStage.OPTIONS) copy(serverConnectionMessage = feedback)
+        else copy(message = feedback, serverConnectionMessage = null)
 
     fun editVehicleProfile(profile: VehicleProfile?) {
         mutableUiState.value = mutableUiState.value.copy(
@@ -3241,13 +3244,7 @@ class RoutePlannerViewModel(
                 message = null,
             )
             PlannerStage.FAVORITE_PLACES -> mutableUiState.value.copy(
-                stage = if (
-                    mutableUiState.value.favoritePlaceManagementMode
-                ) {
-                    PlannerStage.OPTIONS
-                } else if (
-                    mutableUiState.value.favoritePlaceTarget == RouteEndpoint.INTERMEDIATE_STOP
-                ) {
+                stage = if (mutableUiState.value.favoritePlaceTarget == RouteEndpoint.INTERMEDIATE_STOP) {
                     PlannerStage.INTERMEDIATE_STOPS
                 } else {
                     PlannerStage.CONFIGURE_ROUTE
@@ -3255,7 +3252,7 @@ class RoutePlannerViewModel(
                 favoritePlaceNameInput = "",
                 editingFavoritePlaceId = null,
                 favoriteDraftCoordinate = null,
-                favoritePlaceManagementMode = false,
+                favoritePlaceMessage = null,
                 message = null,
             )
             PlannerStage.DESTINATION_SEARCH -> mutableUiState.value.copy(
@@ -3377,10 +3374,12 @@ class RoutePlannerViewModel(
                 stage = serverReturnStage,
                 message = null,
             )
-            PlannerStage.OPTIONS -> mutableUiState.value.copy(
-                stage = optionsReturnStage,
-                message = null,
-            )
+            PlannerStage.OPTIONS -> {
+                val settings = mutableUiState.value
+                val restored = if (optionsReturnStage == PlannerStage.SERVER_CONNECTION) settings
+                else settings.withServerConnection(serverConnectionRepository.load())
+                restored.copy(stage = optionsReturnStage, message = null)
+            }
             PlannerStage.CNG_CANDIDATES -> mutableUiState.value.copy(
                 stage = PlannerStage.CONFIGURE_CNG,
                 message = null,
@@ -3845,6 +3844,7 @@ class RoutePlannerViewModel(
                 stage = PlannerStage.SERVER_CONNECTION,
                 operation = null,
                 message = message,
+                serverConnectionMessage = null,
             )
     }
 

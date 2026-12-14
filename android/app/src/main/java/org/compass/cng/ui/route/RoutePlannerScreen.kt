@@ -75,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -127,7 +128,9 @@ import org.compass.cng.navigation.NavigationState
 import org.compass.cng.ui.map.RouteMap
 import org.compass.cng.ui.map.RoutePointPickerMap
 import org.compass.cng.ui.settings.GeneralSettings
-import org.compass.cng.ui.settings.SettingsPage
+import org.compass.cng.ui.settings.SettingsSection
+import org.compass.cng.ui.settings.SettingsBody
+import org.compass.cng.ui.settings.SettingsList
 import org.compass.cng.ui.settings.SettingsNote
 import org.compass.cng.ui.theme.CompassButton
 import org.compass.cng.ui.theme.CompassOutlinedButton
@@ -154,16 +157,11 @@ fun RoutePlannerScreen(
     onStopNavigation: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
-    val openSettings: () -> Unit = {
-        viewModel.openOptions()
-        if (viewModel.uiState.value.stage == PlannerStage.OPTIONS) settingsPage = SettingsPage.ROOT
-    }
+    var expandedSettings by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var voiceSettingsRequest by remember { mutableIntStateOf(0) }
+    val openSettings = viewModel::openOptions
     val onBack: () -> Unit = {
-        val parentPage = settingsPage.parent
-        if (state.stage == PlannerStage.OPTIONS && parentPage != null) {
-            settingsPage = parentPage
-        } else if (shouldStopNavigationOnBack(state.stage, viewModel.navigationState.value.phase)) {
+        if (shouldStopNavigationOnBack(state.stage, viewModel.navigationState.value.phase)) {
             onStopNavigation()
         } else {
             viewModel.navigateBack()
@@ -344,10 +342,6 @@ fun RoutePlannerScreen(
         ) {
             Header(
                     stage = state.stage,
-                    settingsPage = settingsPage.takeIf { state.stage == PlannerStage.OPTIONS },
-                    inManagement = (state.stage == PlannerStage.FAVORITE_PLACES &&
-                        state.favoritePlaceManagementMode) || (state.stage == PlannerStage.SERVER_CONNECTION &&
-                        settingsPage == SettingsPage.MANAGEMENT),
                     searchTarget = when (state.stage) {
                         PlannerStage.MAP_POINT_PICKER -> state.mapPickerTarget
                             ?: state.placeSearchTarget
@@ -375,27 +369,25 @@ fun RoutePlannerScreen(
                 val visibleStage = state.stage
                 val baseRoute = state.baseRoute
                 when {
-                visibleStage == PlannerStage.SERVER_CONNECTION -> ServerConnectionContent(
-                    baseUrl = state.serverBaseUrlInput,
-                    username = state.serverUsernameInput,
-                    password = state.serverPasswordInput,
-                    allowInsecureHttp = state.serverAllowInsecureHttp,
-                    message = state.message,
-                    onBaseUrlChanged = viewModel::updateServerBaseUrl,
-                    onUsernameChanged = viewModel::updateServerUsername,
-                    onPasswordChanged = viewModel::updateServerPassword,
-                    onAllowInsecureHttpChanged = viewModel::updateServerAllowInsecureHttp,
-                    onSave = viewModel::saveServerConnection,
-                )
+                visibleStage == PlannerStage.SERVER_CONNECTION -> SettingsList {
+                    PlannerConnection(state, viewModel)
+                }
                 visibleStage == PlannerStage.OPTIONS -> GeneralSettings(
-                    page = settingsPage,
+                    expanded = expandedSettings,
+                    voiceSettingsRequest = voiceSettingsRequest,
+                    onVoiceSettingsShown = { voiceSettingsRequest = 0 },
+                    onToggle = { section ->
+                        expandedSettings = ArrayList(
+                            if (section.name in expandedSettings) expandedSettings - section.name
+                            else expandedSettings + section.name
+                        )
+                    },
                     state = state,
-                    onPage = { settingsPage = it },
                     onTheme = viewModel::updateAppTheme,
                     onVoice = viewModel::updateVoiceGuidanceDefault,
                     onHighways = viewModel::updateHighwaysEnabled,
-                    onFavorites = viewModel::openFavoritePlaceManagement,
-                    onConnection = viewModel::openServerConnection,
+                    favorites = { PlannerFavorites(state, viewModel, selectionEnabled = false) },
+                    connection = { PlannerConnection(state, viewModel) },
                     onRefreshInfo = viewModel::refreshBackendSystemInfo,
                 )
                 visibleStage == PlannerStage.CONFIGURE_ROUTE -> ConfigureRouteContent(
@@ -424,21 +416,9 @@ fun RoutePlannerScreen(
                     onTravelModeChanged = viewModel::updateRouteTravelMode,
                     onApply = viewModel::applyRouteInputs,
                 )
-                visibleStage == PlannerStage.FAVORITE_PLACES -> FavoritePlacesContent(
-                    target = state.favoritePlaceTarget,
-                    places = state.favoritePlaces,
-                    nameInput = state.favoritePlaceNameInput,
-                    editingPlaceId = state.editingFavoritePlaceId,
-                    draftCoordinate = state.favoriteDraftCoordinate,
-                    message = state.message,
-                    onNameChanged = viewModel::updateFavoritePlaceName,
-                    onSave = viewModel::saveFavoritePlace,
-                    onCancelEdit = viewModel::cancelFavoritePlaceEdit,
-                    onSelect = viewModel::selectFavoritePlace,
-                    onEdit = viewModel::editFavoritePlace,
-                    onDelete = viewModel::deleteFavoritePlace,
-                    selectionEnabled = !state.favoritePlaceManagementMode,
-                )
+                visibleStage == PlannerStage.FAVORITE_PLACES -> SettingsList {
+                    PlannerFavorites(state, viewModel, selectionEnabled = true)
+                }
                 visibleStage == PlannerStage.DESTINATION_SEARCH -> DestinationSearchContent(
                     searchAvailable = searchAvailable,
                     target = state.placeSearchTarget,
@@ -457,7 +437,10 @@ fun RoutePlannerScreen(
                     onOpenVoiceSettings = {
                         viewModel.openOptions()
                         if (viewModel.uiState.value.stage == PlannerStage.OPTIONS) {
-                            settingsPage = SettingsPage.VOICE_SEARCH
+                            if (SettingsSection.VOICE_SEARCH.name !in expandedSettings) {
+                                expandedSettings = ArrayList(expandedSettings + SettingsSection.VOICE_SEARCH.name)
+                            }
+                            voiceSettingsRequest++
                         }
                     },
                     onSearch = viewModel::searchDestinations,
@@ -677,8 +660,6 @@ fun RoutePlannerScreen(
 @Composable
 private fun Header(
     stage: PlannerStage,
-    settingsPage: SettingsPage?,
-    inManagement: Boolean,
     searchTarget: RouteEndpoint,
     navigationPhase: NavigationPhase,
     canNavigateBack: Boolean,
@@ -686,7 +667,7 @@ private fun Header(
     onOpenOptions: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
-    val creationStep = if (inManagement) null else stage.creationStep(searchTarget)
+    val creationStep = stage.creationStep(searchTarget)
     val animatedProgress by animateFloatAsState(
         targetValue = (creationStep ?: 0) / 3f,
         label = "avanzamento-creazione-viaggio",
@@ -708,7 +689,7 @@ private fun Header(
         PlannerStage.CONFIGURE_PREDICTIVE -> "Imposta piano CNG"
         PlannerStage.VEHICLE_PROFILES -> "Profili dei mezzi"
         PlannerStage.SERVER_CONNECTION -> "Connessione al server"
-        PlannerStage.OPTIONS -> (settingsPage ?: SettingsPage.ROOT).title
+        PlannerStage.OPTIONS -> "Impostazioni"
         PlannerStage.CNG_CANDIDATES -> "Seleziona tappa CNG"
         PlannerStage.PREDICTIVE_ITINERARY -> "Piano rifornimenti"
         PlannerStage.PREDICTIVE_STATUS -> "Autonomia CNG"
@@ -729,11 +710,11 @@ private fun Header(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = if (settingsPage != null || inManagement ||
+                    .padding(horizontal = 12.dp, vertical = if (stage == PlannerStage.OPTIONS ||
                         stage == PlannerStage.SERVER_CONNECTION) 4.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (settingsPage != null || inManagement ||
+                if (stage == PlannerStage.OPTIONS ||
                     shouldShowHeaderBackButton(canNavigateBack, systemUsesGestures)) {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Indietro")
@@ -746,7 +727,7 @@ private fun Header(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
-                if (settingsPage == null && !inManagement) {
+                if (stage != PlannerStage.OPTIONS) {
                     IconButton(onClick = onOpenOptions) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Opzioni")
                     }
@@ -806,6 +787,45 @@ private fun PlannerStage.creationStep(searchTarget: RouteEndpoint): Int? = when 
 }
 
 @Composable
+private fun PlannerFavorites(
+    state: RoutePlannerUiState,
+    viewModel: RoutePlannerViewModel,
+    selectionEnabled: Boolean,
+) {
+    FavoritePlacesContent(
+        target = state.favoritePlaceTarget,
+        places = state.favoritePlaces,
+        nameInput = state.favoritePlaceNameInput,
+        editingPlaceId = state.editingFavoritePlaceId,
+        draftCoordinate = state.favoriteDraftCoordinate,
+        message = state.favoritePlaceMessage ?: state.message.takeIf { selectionEnabled },
+        onNameChanged = viewModel::updateFavoritePlaceName,
+        onSave = viewModel::saveFavoritePlace,
+        onCancelEdit = viewModel::cancelFavoritePlaceEdit,
+        onSelect = viewModel::selectFavoritePlace,
+        onEdit = viewModel::editFavoritePlace,
+        onDelete = viewModel::deleteFavoritePlace,
+        selectionEnabled = selectionEnabled,
+    )
+}
+
+@Composable
+private fun PlannerConnection(state: RoutePlannerUiState, viewModel: RoutePlannerViewModel) {
+    ServerConnectionContent(
+        baseUrl = state.serverBaseUrlInput,
+        username = state.serverUsernameInput,
+        password = state.serverPasswordInput,
+        allowInsecureHttp = state.serverAllowInsecureHttp,
+        message = state.serverConnectionMessage ?: state.message.takeIf { state.stage == PlannerStage.SERVER_CONNECTION },
+        onBaseUrlChanged = viewModel::updateServerBaseUrl,
+        onUsernameChanged = viewModel::updateServerUsername,
+        onPasswordChanged = viewModel::updateServerPassword,
+        onAllowInsecureHttpChanged = viewModel::updateServerAllowInsecureHttp,
+        onSave = viewModel::saveServerConnection,
+    )
+}
+
+@Composable
 private fun FavoritePlacesContent(
     target: RouteEndpoint,
     places: List<FavoritePlace>,
@@ -826,147 +846,137 @@ private fun FavoritePlacesContent(
         RouteEndpoint.INTERMEDIATE_STOP -> "tappa"
         RouteEndpoint.DESTINATION -> "destinazione"
     }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (selectionEnabled) item {
-            Text("Scegli la $targetLabel", style = MaterialTheme.typography.titleMedium)
-        }
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        if (editingPlaceId == null) {
-                            "Salva posizione"
-                        } else {
-                            "Modifica luogo preferito"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (draftCoordinate == null) {
-                        Text(
-                            "Scegli una posizione o attendi il GPS per salvare un luogo.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    SettingsBody {
+        if (selectionEnabled) { Text("Scegli la $targetLabel", style = MaterialTheme.typography.titleMedium) }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    if (editingPlaceId == null) {
+                        "Salva posizione"
                     } else {
-                        OutlinedTextField(
-                            value = nameInput,
-                            onValueChange = onNameChanged,
-                            label = { Text("Nome") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { onSave() }),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Text(
-                            "%.6f, %.6f".format(
-                                Locale.US,
-                                draftCoordinate.latitude,
-                                draftCoordinate.longitude,
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        ) {
-                            if (editingPlaceId != null) {
-                                CompassTextButton(onClick = onCancelEdit) { Text("Annulla") }
-                            }
-                            CompassButton(
-                                onClick = onSave,
-                                enabled = nameInput.isNotBlank(),
-                            ) {
-                                Text(if (editingPlaceId == null) "Salva" else "Aggiorna")
-                            }
-                        }
-                    }
-                    SettingsNote("Sul telefono vengono salvati solo il nome scelto e le coordinate.")
-                }
-            }
-        }
-        item {
-            Text(
-                "Luoghi salvati",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        if (places.isEmpty()) {
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                        "Modifica luogo preferito"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (draftCoordinate == null) {
                     Text(
-                        "Non hai ancora salvato alcun luogo preferito.",
-                        modifier = Modifier.padding(12.dp),
+                        "Scegli una posizione o attendi il GPS per salvare un luogo.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                } else {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = onNameChanged,
+                        label = { Text("Nome") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { onSave() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "%.6f, %.6f".format(
+                            Locale.US,
+                            draftCoordinate.latitude,
+                            draftCoordinate.longitude,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        if (editingPlaceId != null) {
+                            CompassTextButton(onClick = onCancelEdit) { Text("Annulla") }
+                        }
+                        CompassButton(
+                            onClick = onSave,
+                            enabled = nameInput.isNotBlank(),
+                        ) {
+                            Text(if (editingPlaceId == null) "Salva" else "Aggiorna")
+                        }
+                    }
                 }
+                SettingsNote("Sul telefono vengono salvati solo il nome scelto e le coordinate.")
+            }
+        }
+        Text(
+            "Luoghi salvati",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        if (places.isEmpty()) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Non hai ancora salvato alcun luogo preferito.",
+                    modifier = Modifier.padding(12.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         } else {
-            itemsIndexed(places, key = { _, place -> place.id }) { _, place ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            places.forEach { place ->
+                key(place.id) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Surface(
-                                shape = MaterialTheme.shapes.extraLarge,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier.size(36.dp),
-                                    contentAlignment = Alignment.Center,
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 ) {
-                                    Icon(Icons.Rounded.BookmarkBorder, contentDescription = null)
+                                    Box(
+                                        modifier = Modifier.size(36.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Rounded.BookmarkBorder, contentDescription = null)
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(place.name, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "%.6f, %.6f".format(
+                                            Locale.US,
+                                            place.location.latitude,
+                                            place.location.longitude,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (selectionEnabled) {
+                                    CompassButton(onClick = { onSelect(place.id) }) {
+                                        Text("Usa")
+                                    }
                                 }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(place.name, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "%.6f, %.6f".format(
-                                        Locale.US,
-                                        place.location.latitude,
-                                        place.location.longitude,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (selectionEnabled) {
-                                CompassButton(onClick = { onSelect(place.id) }) {
-                                    Text("Usa")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                if (!place.isParking) CompassTextButton(onClick = { onEdit(place.id) }) {
+                                    Text("Modifica")
                                 }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            if (!place.isParking) CompassTextButton(onClick = { onEdit(place.id) }) {
-                                Text("Modifica")
-                            }
-                            CompassTextButton(onClick = { onDelete(place.id) }) {
-                                Text("Elimina")
+                                CompassTextButton(onClick = { onDelete(place.id) }) {
+                                    Text("Elimina")
+                                }
                             }
                         }
                     }
                 }
-            }
         }
-        message?.let { text -> item { InlineError(text) } }
+        }
+        message?.let { text -> InlineError(text) }
     }
 }
 
@@ -2540,86 +2550,72 @@ private fun ServerConnectionContent(
         return
     }
     val usesHttp = baseUrl.trim().startsWith("http://", ignoreCase = true)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item { SettingsNote("Usa HTTPS. La password è protetta da Android Keystore.") }
-        item {
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = onBaseUrlChanged,
-                label = { Text("Endpoint API") },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = username,
-                onValueChange = onUsernameChanged,
-                label = { Text("Nome utente") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        item {
-            OutlinedTextField(
-                value = password,
-                onValueChange = onPasswordChanged,
-                label = { Text("Password") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = { focusManager.clearFocus() },
-                ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+    SettingsBody {
+        SettingsNote("Usa HTTPS. La password è protetta da Android Keystore.")
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = onBaseUrlChanged,
+            label = { Text("Endpoint API") },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Next,
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = username,
+            onValueChange = onUsernameChanged,
+            label = { Text("Nome utente") },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(
+                onNext = { focusManager.moveFocus(FocusDirection.Down) },
+            ),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = password,
+            onValueChange = onPasswordChanged,
+            label = { Text("Password") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { focusManager.clearFocus() },
+            ),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
         if (usesHttp && BuildConfig.DEBUG) {
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = allowInsecureHttp,
-                            onCheckedChange = onAllowInsecureHttpChanged,
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = allowInsecureHttp,
+                        onCheckedChange = onAllowInsecureHttpChanged,
+                    )
+                    Column(modifier = Modifier.padding(start = 8.dp)) {
+                        Text("Consenti HTTP non cifrato", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Le credenziali possono essere intercettate. Usalo solo come fallback.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.compassSemanticColors.onWarningContainer,
                         )
-                        Column(modifier = Modifier.padding(start = 8.dp)) {
-                            Text("Consenti HTTP non cifrato", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Le credenziali possono essere intercettate. Usalo solo come fallback.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.compassSemanticColors.onWarningContainer,
-                            )
-                        }
                     }
                 }
             }
         }
-        message?.let { error -> item { InlineError(error) } }
-        item {
-            CompassButton(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
-                Text("Salva e connetti")
-            }
+        message?.let { error -> InlineError(error) }
+        CompassButton(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+            Text("Salva e connetti")
         }
     }
 }

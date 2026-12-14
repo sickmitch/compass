@@ -7,21 +7,30 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import org.compass.cng.data.api.CompassApiClient
 import org.compass.cng.data.preferences.SharedPreferencesAppPreferencesRepository
 import org.compass.cng.data.repository.HttpRoutingRepository
+import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.preferences.AppPreferences
 import org.compass.cng.domain.preferences.AppThemePreference
 import org.compass.cng.domain.system.BackendSystemInfo
 import org.compass.cng.domain.system.InMemoryBackendSystemInfoRepository
+import org.compass.cng.navigation.NavigationLocation
 import org.compass.cng.ui.route.RoutePlannerScreen
 import org.compass.cng.ui.route.RoutePlannerViewModel
 import org.compass.cng.ui.theme.CompassTheme
@@ -54,10 +63,14 @@ class GeneralSettingsTest {
                     ),
                     startInFollowMode = true,
                 )
+                planner.updateFollowLocation(NavigationLocation(
+                    Coordinate(45.44, 10.99), 5.0, null, null, 0,
+                ))
                 planner.openOptions()
             }
             var isDark = false
-            compose.setContent {
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
                 val state by planner.uiState.collectAsState()
                 CompassTheme(themePreference = state.appTheme) {
                     val dark = LocalCompassDarkTheme.current
@@ -83,15 +96,16 @@ class GeneralSettingsTest {
             select("Tema")
             select("Chiaro")
             compose.runOnIdle { assertEquals(false, isDark) }
-            select("Scuro")
-            compose.runOnIdle { assertEquals(true, isDark) }
-            back()
-
             select("Percorso")
+            header("Tema").assert(hasStateDescription("Espansa"))
+            header("Percorso").assert(hasStateDescription("Espansa"))
             select("Autostrade")
             select("Indicazioni vocali")
-            compose.onNodeWithText("Routing offline").assertIsDisplayed()
-            back()
+            select("Scuro")
+            compose.runOnIdle { assertEquals(true, isDark) }
+            select("Tema")
+            compose.onNodeWithText("Automatico").assertDoesNotExist()
+            header("Percorso").assert(hasStateDescription("Espansa"))
             compose.runOnIdle {
                 assertEquals(
                     AppPreferences(AppThemePreference.DARK, voiceGuidanceDefault = false, highwaysEnabled = false),
@@ -101,31 +115,43 @@ class GeneralSettingsTest {
 
             select("Ricerca vocale")
             select("Licenze")
-            compose.onNodeWithText("Licenze ricerca vocale").assertIsDisplayed()
-            back()
-            compose.onNodeWithText("Microfono").assertIsDisplayed()
-            back()
+            header("Licenze").assert(hasStateDescription("Espansa"))
+            select("Ricerca vocale")
+            compose.onNodeWithText("Microfono").assertDoesNotExist()
+            select("Ricerca vocale")
+            header("Licenze").assert(hasStateDescription("Espansa"))
+            select("Licenze")
 
             select("Gestione")
             select("Luoghi preferiti")
-            compose.onNodeWithText("Posizioni preferite").assertIsDisplayed()
-            back()
-            compose.onNodeWithText("Connessione al server").assertIsDisplayed()
-            back()
+            compose.onNodeWithText("Nome").performScrollTo().performTextInput("Casa")
+            select("Salva")
+            compose.onNodeWithText("Casa").performScrollTo().assertIsDisplayed()
+            select("Connessione al server")
+            header("Luoghi preferiti").assert(hasStateDescription("Espansa"))
+            val connectionControl = if (org.compass.cng.BuildConfig.COMPASS_OIDC_ENABLED) {
+                "Accedi con il browser"
+            } else {
+                "Salva e connetti"
+            }
+            compose.onNodeWithText(connectionControl).performScrollTo().assertIsDisplayed()
 
             select("Info")
+            compose.onNodeWithText("0.2.1").performScrollTo().assertIsDisplayed()
+            restoration.emulateSavedInstanceStateRestore()
             compose.onNodeWithText("0.2.1").assertIsDisplayed()
-            compose.onNodeWithText("Disponibile").assertIsDisplayed()
+            header("Percorso").assert(hasStateDescription("Espansa"))
+            header("Connessione al server").assert(hasStateDescription("Espansa"))
+            compose.onNodeWithContentDescription("Indietro").performClick()
+            compose.onNodeWithText("Impostazioni").assertDoesNotExist()
         } finally {
             compose.activity.deleteSharedPreferences(storage)
         }
     }
 
-    private fun select(label: String) {
-        compose.onNodeWithText(label).performClick()
-    }
+    private fun header(label: String) = compose.onNode(hasText(label) and hasClickAction())
 
-    private fun back() {
-        compose.onNodeWithContentDescription("Indietro").performClick()
+    private fun select(label: String) {
+        header(label).performScrollTo().performClick()
     }
 }
