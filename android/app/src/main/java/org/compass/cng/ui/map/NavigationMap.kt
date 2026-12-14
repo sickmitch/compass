@@ -8,6 +8,17 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.util.Log
+import android.widget.FrameLayout
+import android.view.View
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.compass.cng.navigation.VisualRoute
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -28,8 +39,6 @@ import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.navigation.NavigationCameraConfig
 import org.compass.cng.navigation.NavigationCameraController
 import org.compass.cng.navigation.NavigationCameraMode
-import org.compass.cng.navigation.followTopPaddingPixels
-import org.compass.cng.navigation.resolvedBearingDegrees
 import org.compass.cng.navigation.routePortions
 import org.compass.cng.navigation.tracksVehiclePosition
 import org.maplibre.android.camera.CameraPosition
@@ -43,19 +52,15 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.SymbolLayer
-import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
 import org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND
-import org.maplibre.android.style.layers.Property.ICON_ANCHOR_CENTER
 import org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM
 import org.maplibre.android.style.layers.Property.ICON_PITCH_ALIGNMENT_MAP
-import org.maplibre.android.style.layers.Property.ICON_PITCH_ALIGNMENT_VIEWPORT
 import org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_MAP
-import org.maplibre.android.style.layers.Property.ICON_ROTATION_ALIGNMENT_VIEWPORT
 import org.maplibre.android.style.layers.Property.SYMBOL_PLACEMENT_LINE
 import org.maplibre.android.style.layers.PropertyFactory.circleColor
 import org.maplibre.android.style.layers.PropertyFactory.circleRadius
@@ -71,7 +76,6 @@ import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.iconKeepUpright
 import org.maplibre.android.style.layers.PropertyFactory.iconPitchAlignment
-import org.maplibre.android.style.layers.PropertyFactory.iconRotate
 import org.maplibre.android.style.layers.PropertyFactory.iconRotationAlignment
 import org.maplibre.android.style.layers.PropertyFactory.iconSize
 import org.maplibre.android.style.layers.PropertyFactory.symbolPlacement
@@ -104,7 +108,17 @@ fun NavigationMap(
     val currentEnforcement by rememberUpdatedState(enforcement)
     val mapView = rememberMapViewWithLifecycle()
     val cameraController = remember(cameraConfig) { NavigationCameraController(cameraConfig) }
-    val puckAnimator = remember(route.routeId) { MapPuckAnimator() }
+    val puck = remember(mapView) { NavigationPuckView(mapView.context) }
+    val geometryKey = remember(route.geometry) { Any() }
+    val routeGeometry by key(route.routeId, geometryKey) {
+        produceState<VisualRoute?>(null) {
+            value = withContext(Dispatchers.Default) { VisualRoute(route.geometry, route.origin) }
+        }
+    }
+    val renderer = remember(routeGeometry, cameraController, puck) {
+        routeGeometry?.let { NavigationFrameRenderer(it, cameraController, puck) }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scaleGestureActive = remember(mapView) { mutableStateOf(false) }
     val manualFollowZoom = remember(mapView) { mutableStateOf<Double?>(null) }
     val density = LocalDensity.current.density
@@ -113,7 +127,15 @@ fun NavigationMap(
     val currentNavigationState by rememberUpdatedState(state)
     val currentBottomObstructionPixels by rememberUpdatedState(bottomObstructionPixels)
     Box(modifier) {
-        AndroidView(factory = { mapView }, modifier = Modifier.matchParentSize())
+        AndroidView(
+            factory = { context ->
+                FrameLayout(context).apply {
+                    addView(mapView, FrameLayout.LayoutParams(-1, -1))
+                    addView(puck, FrameLayout.LayoutParams(-1, -1))
+                }
+            },
+            modifier = Modifier.matchParentSize(),
+        )
         EnforcementMapOverlay(
             mapView, enforcement,
             Modifier.align(Alignment.BottomStart).padding(
@@ -122,7 +144,23 @@ fun NavigationMap(
         )
     }
 
-    DisposableEffect(mapView, puckAnimator) {
+    SideEffect {
+        renderer?.input(state, cameraMode, bottomObstructionPixels,
+            scaleGestureActive.value, manualFollowZoom.value)
+    }
+
+    LaunchedEffect(puck, appearance) { puck.appearance(appearance.navigationPuckDrawableRes()) }
+
+    DisposableEffect(mapView, renderer, lifecycle) {
+        var disposed = false
+        val lifecycleObserver = LifecycleEventObserver { _, _ ->
+            renderer?.setVisible(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        }
+        lifecycle.addObserver(lifecycleObserver)
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            renderer?.requestFrame()
+        }
+        mapView.addOnLayoutChangeListener(layoutListener)
         var registeredMap: MapLibreMap? = null
         val scaleListener = object : MapLibreMap.OnScaleListener {
             override fun onScaleBegin(detector: StandardScaleGestureDetector) {
@@ -151,17 +189,7 @@ fun NavigationMap(
                             "camera_interaction=zoom mode=follow " +
                                 "manual_zoom=${manualFollowZoom.value} retained=true",
                         )
-                        updateCamera(
-                            map = map,
-                            state = currentNavigationState,
-                            cameraMode = currentCameraMode,
-                            cameraController = cameraController,
-                            density = density,
-                            viewportHeightPixels = mapView.height,
-                            bottomObstructionPixels = currentBottomObstructionPixels,
-                            followImmediately = true,
-                            zoomOverride = manualFollowZoom.value,
-                        )
+
                     }
                 }
             }
@@ -184,20 +212,28 @@ fun NavigationMap(
             override fun onMoveEnd(detector: MoveGestureDetector) = Unit
         }
         mapView.getMapAsync { map ->
+            if (disposed) return@getMapAsync
             registeredMap = map
+            renderer?.attach(map)
+            renderer?.setVisible(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             map.addOnScaleListener(scaleListener)
             map.addOnMoveListener(moveListener)
         }
         onDispose {
             registeredMap?.removeOnScaleListener(scaleListener)
             registeredMap?.removeOnMoveListener(moveListener)
-            puckAnimator.cancel()
+            disposed = true
+            lifecycle.removeObserver(lifecycleObserver)
+            mapView.removeOnLayoutChangeListener(layoutListener)
+            renderer?.dispose()
         }
     }
 
-    LaunchedEffect(mapView, appearance, route.routeId) {
+    LaunchedEffect(mapView, appearance, route.routeId, route.geometry) {
         mapView.getMapAsync { map ->
             map.setStyle(appearance.styleUrl) { style ->
+                val latest = currentNavigationState
+                if (latest.route?.routeId != route.routeId || latest.route.geometry != route.geometry) return@setStyle
                 installEnforcementLayer(style, currentEnforcement)
                 val localizedLayerCount = localizeMapLabelsInItalian(style)
                 val filteredPoiLayerCount = filterMapPoisForNavigation(style)
@@ -207,7 +243,7 @@ fun NavigationMap(
                         "source=${mapStyleSource(appearance.styleUrl)} locale=it " +
                         "layers=$localizedLayerCount poi_layers=$filteredPoiLayerCount",
                 )
-                val portions = state.routePortions()
+                val portions = latest.routePortions()
                 val remainingPoints = portions.remaining.map(::point)
                 val travelledPoints = portions.travelled.map(::point)
                 val firstMapLabelLayerId = style.layers.firstOrNull { it is SymbolLayer }?.id
@@ -265,32 +301,6 @@ fun NavigationMap(
                 } else {
                     style.addLayerBelow(travelledLayer, firstMapLabelLayerId)
                 }
-                val initialPuck = state.snappedLocation ?: route.origin
-                val initialBearing = state.navigationPosition?.bearingDegrees
-                    ?: cameraController.instruction(state).bearingDegrees
-                style.addImage(
-                    NAVIGATION_VEHICLE_IMAGE,
-                    requireNotNull(
-                        mapView.context.getDrawable(appearance.navigationPuckDrawableRes()),
-                    ),
-                )
-                style.addSource(
-                    GeoJsonSource(
-                        PUCK_SOURCE,
-                        navigationPuckFeature(initialPuck, initialBearing),
-                    ),
-                )
-                state.navigationPosition?.let(puckAnimator::reset)
-                val vehicleLayer = SymbolLayer(PUCK_LAYER, PUCK_SOURCE).withProperties(
-                        iconImage(NAVIGATION_VEHICLE_IMAGE),
-                        iconSize(navigationPuckScaleExpression()),
-                        iconPitchAlignment(ICON_PITCH_ALIGNMENT_VIEWPORT),
-                        iconAnchor(ICON_ANCHOR_CENTER),
-                        iconAllowOverlap(true),
-                        iconIgnorePlacement(true),
-                    )
-                configureVehicleLayer(vehicleLayer, cameraMode)
-                style.addLayer(vehicleLayer)
                 val stopFeatures = route.fuelStops.map { stop ->
                     Feature.fromGeometry(
                         Point.fromLngLat(stop.location.longitude, stop.location.latitude),
@@ -384,120 +394,44 @@ fun NavigationMap(
                         iconIgnorePlacement(true),
                     ),
                 )
-                Log.i(
-                    NAVIGATION_MAP_LOG_TAG,
-                    "map_symbols vehicle=arrow cng=badge intermediate_stop=badge " +
-                        "vehicle_alignment=${vehicleAlignment(cameraMode)}",
-                )
+                renderer?.requestFrame()
 
-                updateCamera(
-                    map = map,
-                    state = state,
-                    cameraMode = cameraMode,
-                    cameraController = cameraController,
-                    density = density,
-                    viewportHeightPixels = mapView.height,
-                    bottomObstructionPixels = bottomObstructionPixels,
-                )
             }
         }
     }
 
-    LaunchedEffect(mapView, cameraMode, route.routeId, bottomObstructionPixels) {
+    LaunchedEffect(mapView, cameraMode, bottomObstructionPixels) {
+        if (!cameraMode.tracksVehiclePosition) manualFollowZoom.value = null
         mapView.getMapAsync { map ->
-            if (!cameraMode.tracksVehiclePosition) {
-                manualFollowZoom.value = null
-            }
-            configureNavigationGestures(
-                map,
-                cameraMode,
-                cameraConfig,
-                bottomObstructionPixels,
-            )
-            map.style?.getLayerAs<SymbolLayer>(PUCK_LAYER)?.let { layer ->
-                configureVehicleLayer(layer, cameraMode)
-                Log.i(
-                    NAVIGATION_MAP_LOG_TAG,
-                    "vehicle_alignment=${vehicleAlignment(cameraMode)}",
-                )
+            configureNavigationGestures(map, cameraMode, cameraConfig, bottomObstructionPixels)
+        }
+    }
+
+    LaunchedEffect(mapView, cameraMode, route.routeId, route.geometry) {
+        if (cameraMode == NavigationCameraMode.OVERVIEW) {
+            val remaining = withContext(Dispatchers.Default) { state.routePortions().remaining.distinct() }
+            mapView.getMapAsync { map ->
+                if (currentCameraMode == NavigationCameraMode.OVERVIEW &&
+                    currentNavigationState.route?.routeId == route.routeId &&
+                    currentNavigationState.route?.geometry == route.geometry
+                ) showOverview(map, remaining, cameraConfig, density)
             }
         }
     }
 
-    LaunchedEffect(
-        mapView,
-        cameraMode,
-        route.routeId,
-        state.navigationPosition,
-        state.currentManeuver,
-        state.nextManeuver,
-        state.nextFuelStop,
-        state.nextIntermediateStop,
-        state.distanceToNextManeuverMeters,
-        bottomObstructionPixels,
-    ) {
-        val portions = state.routePortions()
+    LaunchedEffect(mapView, route.routeId, route.geometry, state.snappedLocation, state.currentRouteSegmentIndex) {
+        val (travelled, remaining) = withContext(Dispatchers.Default) {
+            val portions = state.routePortions()
+            lineFeature(portions.travelled.map(::point)) to lineFeature(portions.remaining.map(::point))
+        }
         mapView.getMapAsync { map ->
+            if (currentNavigationState.route?.routeId != route.routeId ||
+                currentNavigationState.route?.geometry != route.geometry ||
+                currentNavigationState.currentRouteSegmentIndex != state.currentRouteSegmentIndex ||
+                currentNavigationState.snappedLocation != state.snappedLocation) return@getMapAsync
             val style = map.style ?: return@getMapAsync
-            style.getSourceAs<GeoJsonSource>(TRAVELLED_SOURCE)?.setGeoJson(
-                lineFeature(portions.travelled.map(::point)),
-            )
-            style.getSourceAs<GeoJsonSource>(REMAINING_SOURCE)?.setGeoJson(
-                lineFeature(portions.remaining.map(::point)),
-            )
-            val cameraDrivenByPuck =
-                state.navigationPosition != null && cameraMode.tracksVehiclePosition
-            state.navigationPosition?.let { position ->
-                puckAnimator.moveTo(
-                    position = position,
-                    onTransition = { transition ->
-                        Log.i(
-                            NAVIGATION_MAP_LOG_TAG,
-                            "puck_motion mode=${transition.mode.name.lowercase()} " +
-                                "duration_ms=${transition.durationMillis} " +
-                                "distance_m=${transition.distanceMeters.toInt()} " +
-                                "source=matched camera_sync=puck_pose",
-                        )
-                    },
-                ) { pose ->
-                    map.style?.getSourceAs<GeoJsonSource>(PUCK_SOURCE)?.setGeoJson(
-                        navigationPuckFeature(pose.coordinate, pose.bearingDegrees),
-                    )
-                    if (
-                        currentCameraMode.tracksVehiclePosition &&
-                        !scaleGestureActive.value
-                    ) {
-                        updateCamera(
-                            map = map,
-                            state = state.copy(
-                                navigationPosition = position.copy(
-                                    coordinate = pose.coordinate,
-                                    bearingDegrees = pose.bearingDegrees,
-                                ),
-                            ),
-                            cameraMode = currentCameraMode,
-                            cameraController = cameraController,
-                            density = density,
-                            viewportHeightPixels = mapView.height,
-                            bottomObstructionPixels = bottomObstructionPixels,
-                            followImmediately = true,
-                            zoomOverride = manualFollowZoom.value,
-                        )
-                    }
-                }
-            }
-
-            if (!cameraDrivenByPuck) {
-                updateCamera(
-                    map = map,
-                    state = state,
-                    cameraMode = cameraMode,
-                    cameraController = cameraController,
-                    density = density,
-                    viewportHeightPixels = mapView.height,
-                    bottomObstructionPixels = bottomObstructionPixels,
-                )
-            }
+            style.getSourceAs<GeoJsonSource>(TRAVELLED_SOURCE)?.setGeoJson(travelled)
+            style.getSourceAs<GeoJsonSource>(REMAINING_SOURCE)?.setGeoJson(remaining)
         }
     }
 
@@ -531,109 +465,45 @@ fun NavigationMap(
     }
 }
 
-private fun updateCamera(
+private fun showOverview(
     map: MapLibreMap,
-    state: NavigationState,
-    cameraMode: NavigationCameraMode,
-    cameraController: NavigationCameraController,
+    remaining: List<Coordinate>,
+    config: NavigationCameraConfig,
     density: Float,
-    viewportHeightPixels: Int,
-    bottomObstructionPixels: Int,
-    followImmediately: Boolean = false,
-    zoomOverride: Double? = null,
 ) {
-    when (cameraMode) {
-        NavigationCameraMode.FREE -> return
-        NavigationCameraMode.OVERVIEW -> {
-            val remaining = state.routePortions().remaining.distinct()
-            if (remaining.size >= 2) {
-                val bounds = LatLngBounds.Builder()
-                remaining.forEach { bounds.include(LatLng(it.latitude, it.longitude)) }
-                val padding = (cameraController.config.overviewEdgePaddingDp * density).toInt()
-                map.getCameraForLatLngBounds(
-                    bounds.build(),
-                    intArrayOf(padding, padding, padding, padding),
-                )?.let { overview ->
-                    map.easeCamera(
-                        CameraUpdateFactory.newCameraPosition(
-                            CameraPosition.Builder(overview)
-                                .bearing(0.0)
-                                .tilt(0.0)
-                                .padding(0.0, 0.0, 0.0, 0.0)
-                                .build(),
-                        ),
-                        cameraController.config.overviewAnimationMillis,
-                    )
-                }
-            } else {
-                val target = remaining.firstOrNull() ?: return
-                map.easeCamera(
-                    CameraUpdateFactory.newCameraPosition(
-                        CameraPosition.Builder()
-                            .target(LatLng(target.latitude, target.longitude))
-                            .bearing(0.0)
-                            .tilt(0.0)
-                            .zoom(cameraController.config.urbanZoom)
-                            .padding(0.0, 0.0, 0.0, 0.0)
-                            .build(),
-                    ),
-                    cameraController.config.overviewAnimationMillis,
-                )
-            }
-        }
-        NavigationCameraMode.FOLLOW,
-        NavigationCameraMode.NORTH_UP,
-        -> {
-            val camera = cameraController.instruction(state)
-            val bottomPaddingPixels = bottomObstructionPixels
-                .coerceIn(0, viewportHeightPixels)
-            val followBearing = if (followImmediately) {
-                state.vehicleBearingDegrees ?: camera.bearingDegrees
-            } else {
-                camera.bearingDegrees
-            }
-            val bearing = requireNotNull(cameraMode.resolvedBearingDegrees(followBearing))
-            val pitch = if (cameraMode == NavigationCameraMode.NORTH_UP) {
-                0.0
-            } else {
-                camera.pitchDegrees
-            }
-            map.uiSettings.focalPoint = followPuckFocalPoint(
-                map,
-                cameraController.config,
-                bottomObstructionPixels,
+    if (remaining.size >= 2) {
+        val bounds = LatLngBounds.Builder()
+        remaining.forEach { bounds.include(LatLng(it.latitude, it.longitude)) }
+        val padding = (config.overviewEdgePaddingDp * density).toInt()
+        map.getCameraForLatLngBounds(
+            bounds.build(),
+            intArrayOf(padding, padding, padding, padding),
+        )?.let { overview ->
+            map.easeCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder(overview)
+                        .bearing(0.0)
+                        .tilt(0.0)
+                        .padding(0.0, 0.0, 0.0, 0.0)
+                        .build(),
+                ),
+                config.overviewAnimationMillis,
             )
-            val update = CameraUpdateFactory.newCameraPosition(
+        }
+    } else {
+        val target = remaining.firstOrNull() ?: return
+        map.easeCamera(
+            CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder()
-                    .target(LatLng(camera.target.latitude, camera.target.longitude))
-                    .bearing(bearing)
-                    .tilt(pitch)
-                    .zoom(zoomOverride ?: camera.zoom)
-                    .padding(
-                        0.0,
-                        followTopPaddingPixels(
-                            viewportHeightPixels,
-                            cameraController.config.followPuckVerticalFraction,
-                            bottomPaddingPixels,
-                        ),
-                        0.0,
-                        bottomPaddingPixels.toDouble(),
-                    )
+                    .target(LatLng(target.latitude, target.longitude))
+                    .bearing(0.0)
+                    .tilt(0.0)
+                    .zoom(config.urbanZoom)
+                    .padding(0.0, 0.0, 0.0, 0.0)
                     .build(),
-            )
-            if (followImmediately) {
-                map.moveCamera(update)
-            } else {
-                Log.i(
-                    NAVIGATION_MAP_LOG_TAG,
-                    "camera_instruction mode=${cameraMode.name.lowercase()} " +
-                        "bearing=${bearing.toInt()} pitch=${pitch.toInt()} zoom=${camera.zoom} " +
-                        "next_maneuver_spacing=${state.nextManeuver?.distanceMeters} " +
-                        "target_alignment=puck_anchor",
-                )
-                map.easeCamera(update, camera.animationMillis)
-            }
-        }
+            ),
+            config.overviewAnimationMillis,
+        )
     }
 }
 
@@ -674,26 +544,6 @@ private fun followPuckFocalPoint(
         cameraConfig.followPuckVerticalFraction.toFloat(),
 )
 
-private fun configureVehicleLayer(
-    layer: SymbolLayer,
-    cameraMode: NavigationCameraMode,
-) {
-    if (cameraMode == NavigationCameraMode.FOLLOW) {
-        layer.setProperties(
-            iconRotate(0f),
-            iconRotationAlignment(ICON_ROTATION_ALIGNMENT_VIEWPORT),
-        )
-    } else {
-        layer.setProperties(
-            iconRotate(get(PUCK_BEARING_PROPERTY)),
-            iconRotationAlignment(ICON_ROTATION_ALIGNMENT_MAP),
-        )
-    }
-}
-
-private fun vehicleAlignment(cameraMode: NavigationCameraMode): String =
-    if (cameraMode == NavigationCameraMode.FOLLOW) "viewport" else "map"
-
 internal fun localizeMapLabelsInItalian(style: Style): Int {
     var localized = 0
     style.layers.filterIsInstance<SymbolLayer>().forEach { layer ->
@@ -719,13 +569,6 @@ internal fun filterMapPoisForNavigation(style: Style): Int {
             "classes=fuel subclasses=charging_station,toll_booth,border_control,traffic_signals",
     )
     return filtered
-}
-
-private fun navigationPuckFeature(
-    coordinate: org.compass.cng.domain.model.Coordinate,
-    bearingDegrees: Double,
-): Feature = Feature.fromGeometry(point(coordinate)).also { feature ->
-    feature.addNumberProperty(PUCK_BEARING_PROPERTY, bearingDegrees)
 }
 
 private fun point(coordinate: org.compass.cng.domain.model.Coordinate): Point =
@@ -932,10 +775,6 @@ private const val REMAINING_LAYER = "navigation-remaining-layer"
 private const val REMAINING_DIRECTION_LAYER = "navigation-remaining-direction-layer"
 private const val TRAVELLED_SOURCE = "navigation-travelled-source"
 private const val TRAVELLED_LAYER = "navigation-travelled-layer"
-private const val PUCK_SOURCE = "navigation-puck-source"
-private const val PUCK_LAYER = "navigation-puck-layer"
-private const val PUCK_BEARING_PROPERTY = "bearing"
-private const val NAVIGATION_VEHICLE_IMAGE = "compass-navigation-vehicle"
 private const val NAVIGATION_ROUTE_CHEVRON_IMAGE = "compass-navigation-route-chevron"
 private const val FUEL_STOPS_SOURCE = "navigation-fuel-stops-source"
 private const val FUEL_STOPS_LAYER = "navigation-fuel-stops-layer"

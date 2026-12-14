@@ -118,6 +118,36 @@ Use `debug` for the debug package. Review logs privately and return only sanitiz
 status codes, durations, version, scenario and error categories. Never share exact trips.
 Test while stationary, by replay or with a passenger. Device acceptance remains pending.
 
+### Navigation motion
+
+Routed navigation uses one [display pose](adr/0032-visual-navigation-motion.md)
+for the puck and follow camera. GPS fixes still arrive at 500 ms. The visual
+correction time is 450 ms, speed smoothing 350 ms, heading smoothing 550 ms,
+and zoom and pitch smoothing 1.5 s. Prediction is capped at 800 ms and 30 m;
+the nominal stationary deadband is 4.5 m and adapts to horizontal accuracy.
+
+The JVM replay covers regular and irregular fixes, stationary jitter, changes
+in speed, turns, missing fixes and route replacement. A replay with a
+200,000-vertex geometry took approximately 21 ms for about 19,000 motion
+updates on the development machine. That measures the motion engine only.
+The API 35 emulator verifies that MapLibre follows the predicted position,
+projects the target at the existing anchor, and stops when the renderer is
+hidden. Frame timing on a physical Fairphone still needs measurement.
+
+To validate on a physical device, use a route with a stop, a turn and a
+roundabout in both map themes. Check that the puck remains anchored in Follow
+and North up, that pinch zoom survives the next fix, and that Overview, pan
+and recenter work. Lose GPS briefly, resume and trigger a reroute. The puck
+must stop predicting during GPS loss and follow the replacement geometry.
+Use the debug route replay to compare frame times across builds on the same
+device, map style and route.
+
+```bash
+adb shell dumpsys gfxinfo org.compass.cng.debug reset
+# Run the debug replay and repeat the same gestures in each build.
+adb shell dumpsys gfxinfo org.compass.cng.debug
+```
+
 ### Routing and recovery
 
 - Calculate an A → B route, an ordinary-waypoint route and a CNG itinerary.
