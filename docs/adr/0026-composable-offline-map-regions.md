@@ -41,7 +41,8 @@ The grid sizes come from [TileHierarchy](https://github.com/valhalla/valhalla/bl
 
 - Package count has no fixed cap; each package retains the 8 GiB size limit. Manifest size
   is capped at 4 MiB for bounded input parsing. Shared hierarchy/halo bytes can appear in more
-  than one installed package; the derived view uses hard links, not a third byte copy.
+  than one installed package. The derived view uses symbolic links to verified tiles in the
+  app’s private storage. Android denies hard-link creation to ordinary apps.
 - Old independently built packages cannot gain boundary connectivity through an app update.
   Re-export from a common graph, building one wider source graph if needed. Different dated
   builds remain separate groups and may coexist; they never fill each other's missing tiles.

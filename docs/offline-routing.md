@@ -40,7 +40,9 @@ curl -fsS --max-time 30 --range 0-3 \
 ```
 
 Set `ZIP` to a filename from the manifest. Expect four areas in one graph family, with
-lengths and hashes, and the ZIP signature `50 4b 03 04`.
+lengths and hashes, and the ZIP signature `50 4b 03 04`. A catalog DNS error
+affects downloads and updates. Installed areas still serve routes within their
+coverage using coordinates, favorites or a map point.
 
 1. On Wi-Fi open Options, select two neighboring areas and verify no mobile-data prompt;
    wait for import and calculate a route across their boundary in airplane mode.
@@ -129,9 +131,9 @@ adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I AndroidRuntime:E
 adb shell dumpsys meminfo org.compass.cng
 ```
 
-Native cross-region routing, import probes on the phone and physical hard-link support remain
-operator acceptance checks. Local fixtures and tile-integrity verification do not establish
-those device results.
+Android instrumentation exercises a native route over two linked private tile
+directories with a synthetic graph. Real regional package coverage and routing
+on a physical phone remain operator acceptance checks.
 
 ## Offline search availability
 

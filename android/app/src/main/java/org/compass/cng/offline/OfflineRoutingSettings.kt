@@ -85,7 +85,7 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                 }
             }
             if (remote.catalog.packages.isEmpty() && !remote.busy) {
-                SettingsRow("Nessuna area disponibile")
+                SettingsRow("Catalogo da caricare")
             }
             SettingsDivider()
             CompassTextButton(enabled = !busy, onClick = downloads::refresh) { Text("Aggiorna catalogo") }

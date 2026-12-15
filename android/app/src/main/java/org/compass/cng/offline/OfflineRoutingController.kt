@@ -131,8 +131,16 @@ class OfflineRoutingController(private val context: Context) : OfflineRouter {
     override suspend fun route(points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?): List<RoutePreview> =
         withContext(io) { mutex.withLock {
             val job = currentCoroutineContext()
-            routeWithOfflinePackages(installed, points) { datasets ->
-                calculate(datasets, points, allowHighways, direction) { job.ensureActive() }
+            try {
+                routeWithOfflinePackages(installed, points) { datasets ->
+                    calculate(datasets, points, allowHighways, direction) { job.ensureActive() }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val cause = (error.cause ?: error).javaClass.simpleName
+                Log.w("CompassOfflineRouting", "route_failed kind=$cause installed=${installed.size}")
+                throw error
             }
         } }
 
