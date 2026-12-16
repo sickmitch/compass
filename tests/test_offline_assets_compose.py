@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_offline_valhalla_rebuilds_git_lfs_with_patched_go_modules():
     dockerfile = (ROOT / "deploy/valhalla/Dockerfile").read_text()
-    assert "golang.org/x/net@v0.60.0" in dockerfile
+    assert "golang.org/x/net@v0.64.0" in dockerfile
     assert "github.com/klauspost/compress@v1.20.2" in dockerfile
 
 

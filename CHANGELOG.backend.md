@@ -20,6 +20,11 @@ All notable changes to the Compass backend are documented here. The format follo
 - Verify that PostgreSQL accepts an authenticated TCP query and that the scheduler
   has a recent loop heartbeat and a responsive Docker daemon.
 
+### Fixed
+
+- Fetch Ubuntu packages for API, scheduler and Valhalla builds over HTTPS.
+  Rebuild Git LFS with the Go networking dependency fixed for GO-2026-7051.
+
 ## [0.2.2] - 2026-12-14
 
 ### Changed
