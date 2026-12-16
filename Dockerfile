@@ -1,4 +1,4 @@
-FROM docker:29.10.1-cli-alpine3.24@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS trust
+FROM docker:29.10.2-cli-alpine3.25@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS trust
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS base
 
 COPY --from=trust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
