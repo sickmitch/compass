@@ -33,6 +33,7 @@ import org.compass.cng.domain.system.BackendSystemInfo
 import org.compass.cng.domain.system.InMemoryBackendSystemInfoRepository
 import org.compass.cng.navigation.NavigationLocation
 import org.compass.cng.offline.BackendAvailability
+import org.compass.cng.ui.route.RouteEndpoint
 import org.compass.cng.ui.route.RoutePlannerScreen
 import org.compass.cng.ui.route.RoutePlannerViewModel
 import org.compass.cng.ui.theme.CompassTheme
@@ -156,9 +157,18 @@ class GeneralSettingsTest {
             }
             compose.onNodeWithContentDescription("Indietro").performClick()
             compose.onNodeWithText("Impostazioni").assertDoesNotExist()
-            compose.runOnIdle { availability.networkChanged(false) }
+            compose.runOnIdle {
+                planner.navigateBack()
+                availability.networkChanged(false)
+            }
+            compose.onNodeWithContentDescription("Crea viaggio").assertIsDisplayed()
             compose.onNodeWithContentDescription("Modalità offline").assertDoesNotExist()
             compose.onNodeWithContentDescription("Crea viaggio").performClick()
+            compose.onNodeWithContentDescription("Modalità offline").assertIsDisplayed()
+            compose.runOnIdle { planner.openMapPointPicker(RouteEndpoint.ORIGIN) }
+            compose.onNodeWithText("Scegli sulla mappa").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Modalità offline").assertDoesNotExist()
+            compose.runOnIdle { planner.openRouteConfiguration() }
             compose.onNodeWithContentDescription("Modalità offline").assertIsDisplayed()
             compose.runOnIdle {
                 availability.networkChanged(true)
