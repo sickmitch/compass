@@ -4,7 +4,7 @@ FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d150
 
 RUN apt-get -o APT::Update::Error-Mode=any update \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker
@@ -18,7 +18,7 @@ LABEL org.opencontainers.image.title="Compass scheduler" \
 COPY src/compass/backend-version.env /opt/compass/backend-version.env
 RUN test -n "$COMPASS_BACKEND_VERSION" \
     && grep -Fxq "COMPASS_BACKEND_VERSION=$COMPASS_BACKEND_VERSION" /opt/compass/backend-version.env
-COPY scripts/scheduled-update.py /opt/compass/scheduled-update.py
+COPY scripts/scheduled-update.py scripts/watchdog.py scripts/watchdog_docker.py /opt/compass/
 ENV PYTHONUNBUFFERED=1 \
     COMPASS_VERSION_FILE=/opt/compass/backend-version.env \
     COMPASS_REPOSITORY=/workspace \

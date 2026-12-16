@@ -14,7 +14,7 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
-| Images | Use API and scheduler from the same backend release. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
+| Images | Use API and scheduler from the same backend release. The watchdog uses the scheduler image. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
 | Database | Revision `0006` is the Alembic head for this release. An installation already at that revision can switch images without schema changes. Future releases must record the migration and rollback constraints. |
 | Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity on `offline-assets`. Backend releases never publish offline assets. |
 
@@ -68,6 +68,9 @@ publication as above with the exact prepared version. If a candidate needs revis
 before merge, update its PR or close it and delete its branch before preparing again.
 
 ## Deploy an approved release
+
+For backend 0.3.0 and later, use the [watchdog-aware deployment procedure](watchdog.md#deploy-030).
+It covers maintenance, verification and the shared scheduler image.
 
 Use the existing Compose project, private `.env`, network and named volumes. Compose
 2.20 or newer supports the included service model. Keep the previous Git revision,

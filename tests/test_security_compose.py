@@ -64,10 +64,24 @@ def test_production_service_boundaries(bind_address):
     for volume in scheduler["volumes"]:
         if volume["target"].startswith("/workspace/"):
             assert volume["read_only"]
+    watchdog = services["watchdog"]
+    assert watchdog["image"] == scheduler["image"]
+    assert watchdog["profiles"] == ["routing"]
+    assert watchdog["restart"] == "unless-stopped" and not watchdog.get("depends_on")
+    assert watchdog["read_only"] and watchdog["cap_drop"] == ["ALL"]
+    assert not watchdog.get("privileged") and not watchdog.get("ports")
+    assert set(watchdog["networks"]) == {"watchdog-egress"}
+    assert all(key.startswith("WATCHDOG_") for key in watchdog["environment"])
+    assert {v["target"] for v in watchdog["volumes"] if v["type"] == "bind"} == {
+        "/var/run/docker.sock", "/workspace/compose.yaml", "/workspace/compose.services.yaml",
+        "/workspace/config/env", "/workspace/.env",
+    }
+    assert all(v["read_only"] for v in watchdog["volumes"] if v["type"] == "bind")
     assert "POSTGRES_PASSWORD" not in api["environment"]
     assert "SECURITY_IDENTITY_KEY" not in services["etl"]["environment"]
     assert all(volume["target"] != "/var/run/docker.sock"
-               for name, service in services.items() if name != "scheduled-updates"
+               for name, service in services.items()
+               if name not in {"scheduled-updates", "watchdog"}
                for volume in service.get("volumes", []))
 
 

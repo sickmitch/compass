@@ -1,5 +1,7 @@
 x-backend-image: &backend-image "${COMPASS_API_IMAGE_REPOSITORY:-compass-app}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
 
+x-scheduler-image: &scheduler-image "${COMPASS_SCHEDULER_IMAGE_REPOSITORY:-compass-scheduler}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
+
 x-http-user-agent: &http-user-agent "${HTTP_USER_AGENT:-compass-cng/${COMPASS_BACKEND_VERSION:?Missing backend version}}"
 
 x-valhalla-runtime: &valhalla-runtime
@@ -236,7 +238,7 @@ services:
     <<: *restricted-service
     container_name: compass-scheduled-updates
     profiles: ["routing"]
-    image: ${COMPASS_SCHEDULER_IMAGE_REPOSITORY:-compass-scheduler}:${COMPASS_BACKEND_VERSION:?Missing backend version}
+    image: *scheduler-image
     build:
       context: .
       dockerfile: deploy/scheduler/Dockerfile
@@ -287,6 +289,50 @@ services:
     mem_limit: ${SCHEDULER_MEMORY:-256m}
     cpus: ${SCHEDULER_CPUS:-0.5}
 
+  watchdog:
+    <<: *restricted-service
+    profiles: ["routing"]
+    image: *scheduler-image
+    pull_policy: never
+    init: true
+    entrypoint: ["python3", "/opt/compass/watchdog.py"]
+    command: ["serve"]
+    environment:
+      WATCHDOG_ENABLED: ${WATCHDOG_ENABLED:-true}
+      WATCHDOG_CHECK_INTERVAL: ${WATCHDOG_CHECK_INTERVAL:-30}
+      WATCHDOG_STARTUP_GRACE_PERIOD: ${WATCHDOG_STARTUP_GRACE_PERIOD:-180}
+      WATCHDOG_FAILURE_THRESHOLD: ${WATCHDOG_FAILURE_THRESHOLD:-3}
+      WATCHDOG_RECOVERY_TIMEOUT: ${WATCHDOG_RECOVERY_TIMEOUT:-300}
+      WATCHDOG_SUCCESS_THRESHOLD: ${WATCHDOG_SUCCESS_THRESHOLD:-3}
+      WATCHDOG_STABILIZATION_PERIOD: ${WATCHDOG_STABILIZATION_PERIOD:-600}
+      WATCHDOG_TELEGRAM_BOT_TOKEN: ${WATCHDOG_TELEGRAM_BOT_TOKEN:-}
+      WATCHDOG_TELEGRAM_CHAT_ID: ${WATCHDOG_TELEGRAM_CHAT_ID:-}
+      WATCHDOG_TZ: ${WATCHDOG_TZ:-Europe/Rome}
+      WATCHDOG_HOSTNAME: ${WATCHDOG_HOSTNAME:-}
+    volumes:
+      - type: bind
+        source: ${WATCHDOG_DOCKER_SOCKET:-${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}}
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./compose.yaml:/workspace/compose.yaml:ro
+      - ./compose.services.yaml:/workspace/compose.services.yaml:ro
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}:/workspace/config/env:ro
+      - type: bind
+        source: ./.env
+        target: /workspace/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - watchdog_state:/watchdog-state
+    networks: [watchdog-egress]
+    restart: unless-stopped
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
+    pids_limit: 32
+    mem_limit: 128m
+    cpus: 0.25
+
   etl:
     init: true
     <<: *restricted-service
@@ -319,12 +365,14 @@ volumes:
   valhalla_build_lock:
     name: compass_valhalla_build_lock
   scheduled_update_state:
+  watchdog_state:
   postgres_data:
     name: ${POSTGIS_DATA_VOLUME:-${COMPOSE_PROJECT_NAME:-compass}_postgres_data}
   valhalla_data:
     name: compass_valhalla_datasets
 
 networks:
+  watchdog-egress:
   compass-backend:
     external: true
   proxy:

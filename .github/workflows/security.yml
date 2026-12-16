@@ -165,6 +165,8 @@ jobs:
           set -euo pipefail
           docker run --rm --network none compass-security-scheduler --help
           docker run --rm --network none --entrypoint python3 compass-security-scheduler \
+            /opt/compass/watchdog.py --help
+          docker run --rm --network none --entrypoint python3 compass-security-scheduler \
             -c 'from zoneinfo import ZoneInfo; print(ZoneInfo("Europe/Rome"))'
           docker run --rm --network none --entrypoint docker \
             -e 'COMPASS_HOST_REPOSITORY=/daemon-only/compass deployment' \

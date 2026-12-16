@@ -30,7 +30,8 @@ job always attempts enforcement afterwards, even if the map build/activation fai
 previous graph is used when rollback succeeds. Direct ETL commands bypass this scheduler
 lock and must not be run concurrently with maintenance.
 A failed job is logged and the next scheduled slot retries. Health checks verify the
-scheduler loop; last-success timestamps and logs report job outcomes separately.
+scheduler loop heartbeat and Docker connectivity. Last-success timestamps and logs
+report job outcomes separately.
 
 MIMIT may publish only daily: hourly imports reuse unchanged snapshots and do not invent
 new price observations. A failed MIMIT import stops the job. A failed OSM enrichment is
@@ -42,6 +43,9 @@ boundary. The final JSON contains stage results and `osm_refresh_failed`; MIMIT 
 normalization failure makes the job fail, while OSM failure is logged and normalization
 still runs. Standalone `mimit`, `osm` and `normalize` commands remain available.
 ## Shutdown for backups
+
+Put the [watchdog in maintenance](watchdog.md#maintenance-and-shutdown) before
+intentionally stopping the scheduler or database for backup.
 
 On SIGTERM or SIGINT, the scheduler stops dispatching work, cancels jobs waiting
 for the build lock, and sends SIGTERM to its active one-shot containers. Compose

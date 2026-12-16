@@ -113,6 +113,11 @@ Bound ingress request bodies to the application cap (default 2 MiB), headers to 
 
 The scheduler image uses Ubuntu 24.04 with Python and the Europe/Rome timezone data. It copies the Docker client and Compose plugin from versioned, digest-pinned images. The operator builds or pulls the job images before scheduled execution.
 
+The [Compose watchdog](docs/watchdog.md) uses the same scheduler image and
+daemon socket, plus an isolated bridge for outbound Telegram HTTPS. Treat both
+as daemon clients and use a dedicated rootless deployment account. Enter
+watchdog maintenance before restore, rollback or planned service stops.
+
 The scheduler has no network and uses its Unix socket for local Compose jobs. It can still control **every container and every file accessible to the daemon account**. Use a dedicated rootless daemon/account for Compass with a filesystem and network trust boundary appropriate to that privilege. Verify `COMPASS_DOCKER_SOCKET` is the socket path on that daemon's host. Recreate the scheduler after changing any individually mounted configuration file or upgrading the socket. The API has no socket mount. [Docker rootless deployment](https://docs.docker.com/engine/security/rootless/)
 
 ## Cutover of an existing installation

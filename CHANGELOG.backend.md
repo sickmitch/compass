@@ -6,6 +6,18 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- Watch the full Compose routing stack and coordinate one bounded recovery per
+  incident. Persist the incident lock and maintenance state, and optionally deliver
+  failed-recovery alerts through Telegram. The watchdog shares the scheduler image.
+  Android clients, API contract v1 and Alembic revision `0006` remain compatible.
+
+### Changed
+
+- Verify that PostgreSQL accepts an authenticated TCP query and that the scheduler
+  has a recent loop heartbeat and a responsive Docker daemon.
+
 ## [0.2.2] - 2026-12-14
 
 ### Changed

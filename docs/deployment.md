@@ -22,6 +22,13 @@ Use the [backend release procedure](backend-release.md#deploy-an-approved-releas
 to deploy the matching API and scheduler images and verify the database revision.
 The same Compose project and volumes are used for local builds and published images.
 
+## Watchdog
+
+The `routing` profile starts the [stack watchdog](watchdog.md) alongside the
+scheduler. It shares the scheduler image and has its own persistent incident state.
+Use its [maintenance procedure](watchdog.md#maintenance-and-shutdown) before
+intentional stops, deployments or backup workflows that stop services.
+
 ## Configuration and cutover
 
 Use the single Compose deployment and private project-root `.env`. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API also publishes TCP 8000 on the Docker host. It binds to 127.0.0.1 by default. Set API_BIND_ADDRESS in .env to the host’s private address for a connector reaching it over the LAN. Only the ingress publishes HTTPS.

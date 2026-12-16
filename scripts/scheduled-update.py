@@ -641,9 +641,15 @@ def main() -> None:
     if args.job == "health":
         try:
             age = time.time() - float((STATE / "heartbeat").read_text())
-            sys.exit(0 if 0 <= age < 90 else 1)
-        except (OSError, ValueError):
+            if not 0 <= age < 90:
+                sys.exit(1)
+            subprocess.run(
+                ["docker", "version", "--format", "{{.Server.Version}}"],
+                timeout=3, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except (OSError, ValueError, subprocess.SubprocessError):
             sys.exit(1)
+        return
     signal.signal(signal.SIGTERM, request_shutdown)
     signal.signal(signal.SIGINT, request_shutdown)
     if args.job == "serve":

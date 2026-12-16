@@ -265,6 +265,30 @@ def test_missing_docker_socket_has_actionable_error(tmp_path, monkeypatch):
         module.check_docker_connection()
 
 
+@pytest.mark.parametrize(("age", "daemon_up", "healthy"),
+                         [(0, True, True), (0, False, False), (90, True, False)])
+def test_scheduler_health_requires_recent_heartbeat_and_daemon(
+    tmp_path, monkeypatch, age, daemon_up, healthy,
+):
+    monkeypatch.setattr(module, "STATE", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["scheduled-update.py", "health"])
+    (tmp_path / "heartbeat").write_text(str(module.time.time() - age))
+
+    def docker(command, *, timeout, **_kwargs):
+        assert command[:2] == ["docker", "version"] and timeout == 3
+        assert age < 90
+        if not daemon_up:
+            raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(module.subprocess, "run", docker)
+    if healthy:
+        module.main()
+    else:
+        with pytest.raises(SystemExit) as error:
+            module.main()
+        assert error.value.code == 1
+
+
 def test_startup_failure_stays_unhealthy_without_running_jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "STATE", tmp_path)
     (tmp_path / "heartbeat").write_text("old")
