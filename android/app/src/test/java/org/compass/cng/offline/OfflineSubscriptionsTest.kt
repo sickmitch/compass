@@ -30,7 +30,7 @@ class OfflineSubscriptionsTest {
         offlineAreaLabels.map { (area, label) -> RemoteOfflinePackage(area, label, "${area}_22112026.zip",
             files[area]?.length() ?: 1, files[area]?.readBytes()?.let(::hash) ?: "0".repeat(64)) })
 
-    @Test fun replacementOfAllSubscribedAreasIsAtomicAndSurvivesRestart() {
+    @Test fun replacementOfAllSubscribedAreasIsAtomicAndSurvivesRestart() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         store.subscribe("server", "nord-est", true)
@@ -55,7 +55,7 @@ class OfflineSubscriptionsTest {
         assertEquals(2, recovered.subscriptions().size)
     }
 
-    @Test fun removingUnsubscribesButTurningOffUpdatesKeepsInstalledArea() {
+    @Test fun removingUnsubscribesButTurningOffUpdatesKeepsInstalledArea() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         store.subscribe("server", "centro", true)
         val files = mapOf("centro" to pack("a".repeat(64), "Centro"))
@@ -70,7 +70,7 @@ class OfflineSubscriptionsTest {
         assertTrue(store.subscriptions().isEmpty())
     }
 
-    @Test fun cancellationOrChangedSubscriptionsPreserveTheOldCatalog() {
+    @Test fun cancellationOrChangedSubscriptionsPreserveTheOldCatalog() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         store.subscribe("server", "centro", true)
         val expected = store.subscriptions()
@@ -81,7 +81,7 @@ class OfflineSubscriptionsTest {
         assertTrue(store.all().isEmpty())
     }
 
-    @Test fun migratesNationalSubscriptionWithoutDeletingInstalledGraphOrChangingExistingArea() {
+    @Test fun migratesNationalSubscriptionWithoutDeletingInstalledGraphOrChangingExistingArea() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val legacy = pack("a".repeat(64), "Italia")
@@ -100,7 +100,7 @@ class OfflineSubscriptionsTest {
         assertFalse(catalog.readText().contains("\"area\":\"italia\""))
     }
 
-    @Test fun displayNamesAndMondayWindowAreStableAcrossDst() {
+    @Test fun displayNamesAndMondayWindowAreStableAcrossDst() = kotlinx.coroutines.runBlocking<Unit> {
         assertEquals("Nord-Est", offlineDisplayName("nord-est_22112026.zip"))
         assertEquals("Pacchetto precedente", offlineDisplayName("italia_22112026.zip"))
         assertEquals(Instant.parse("2026-11-23T05:00:00Z"), offlineUpdateWeek(Instant.parse("2026-11-23T05:00:00Z")))
@@ -108,7 +108,7 @@ class OfflineSubscriptionsTest {
         assertEquals(Instant.parse("2026-03-30T04:00:00Z"), offlineUpdateWeek(Instant.parse("2026-03-30T05:00:00Z")))
     }
 
-    @Test fun mobileWarningAppliesToLargeDownloadsAndUpdatesButNeverWifi() {
+    @Test fun mobileWarningAppliesToLargeDownloadsAndUpdatesButNeverWifi() = kotlinx.coroutines.runBlocking<Unit> {
         val large = 1024L * 1024 * 1024
         assertTrue(needsOfflineMobileConfirmation(wifi = false, metered = true, bytes = large))
         assertTrue(needsOfflineMobileConfirmation(wifi = false, metered = false, bytes = large, mobile = true))

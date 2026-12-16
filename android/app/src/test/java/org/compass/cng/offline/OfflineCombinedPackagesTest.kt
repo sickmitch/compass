@@ -40,7 +40,7 @@ class OfflineCombinedPackagesTest {
         } }.toByteArray().inputStream()
     private fun files(path: String) = mapOf(shared to "hierarchy".toByteArray(), path to path.toByteArray())
 
-    @Test fun importedRegionsShareARealTileDirectoryAndRemovalRebuildsTheView() {
+    @Test fun importedRegionsShareARealTileDirectoryAndRemovalRebuildsTheView() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         val a = store.install(pack(files(west))) { }
         val b = store.install(pack(files(east), manifest(files(east), 11.0))) { }
@@ -60,7 +60,7 @@ class OfflineCombinedPackagesTest {
         assertTrue(File(a.directory, "tiles/$shared").isFile)
     }
 
-    @Test fun conflictingOverlapsFailBeforePublicationAndPreserveExistingRegions() {
+    @Test fun conflictingOverlapsFailBeforePublicationAndPreserveExistingRegions() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         val original = store.install(pack(files(west))) { }
         val conflict = files(east) + (shared to "different hierarchy".toByteArray())
@@ -69,7 +69,7 @@ class OfflineCombinedPackagesTest {
         assertEquals(listOf(original), store.recover())
     }
 
-    @Test fun badTileHashUnsafePathsAndCancellationDoNotDamageInstalledRegions() {
+    @Test fun badTileHashUnsafePathsAndCancellationDoNotDamageInstalledRegions() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         val original = store.install(pack(files(west))) { }
         val bad = files(east) + (east to ByteArray(east.length))
@@ -89,7 +89,7 @@ class OfflineCombinedPackagesTest {
         assertEquals(listOf(original), store.recover())
     }
 
-    @Test fun interruptedAssemblyCannotPublishAPartialGraph() {
+    @Test fun interruptedAssemblyCannotPublishAPartialGraph() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         val a = store.install(pack(files(west))) { }
         val b = store.install(pack(files(east), manifest(files(east), 11.0))) { }
@@ -116,6 +116,22 @@ class OfflineCombinedPackagesTest {
             route
         })
         assertEquals(1, calls) // One native route, not stitched independently calculated legs.
+    }
+
+    @Test fun coveringAreaIsTriedBeforeAssemblingTheWholeFamily() = runTest {
+        val store = OfflineDatasetStore(temporary.newFolder())
+        val a = store.install(pack(files(west))) { }
+        val b = store.install(pack(files(east), manifest(files(east), 11.0))) { }
+        val points = listOf(Coordinate(45.1, 10.1), Coordinate(45.2, 10.9))
+        val route = listOf(RoutePreview(points.first(), points.last(), 1000.0, 100.0,
+            points, emptyList(), OFFLINE_PROVIDER))
+        val tried = mutableListOf<Set<InstalledOfflineDataset>>()
+        assertEquals(route, routeWithOfflinePackages(listOf(a, b), points) { datasets ->
+            tried += datasets.toSet()
+            if (datasets.size == 1) error("Road leaves the single area")
+            route
+        })
+        assertEquals(listOf(setOf(a), setOf(a, b)), tried)
     }
 
     @Test fun differentBuildsCannotBeJoinedEvenWhenBothEndpointsHaveCoverage() = runTest {

@@ -46,6 +46,8 @@ The grid sizes come from [TileHierarchy](https://github.com/valhalla/valhalla/bl
 - Old independently built packages cannot gain boundary connectivity through an app update.
   Re-export from a common graph, building one wider source graph if needed. Different dated
   builds remain separate groups and may coexist; they never fill each other's missing tiles.
+- Android runs native routing in a private worker process with a timeout. It tries a
+  covering individual area before assembling a family of tiles.
 - Bounds only prune candidates. All necessary road tiles along the journey must be installed;
   missing corridors fail explicitly and are never replaced by fabricated straight connections.
 - Region updates/removal invalidate the derived view; a missing area may make a previously

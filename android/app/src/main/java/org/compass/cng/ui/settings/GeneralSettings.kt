@@ -41,7 +41,7 @@ import org.compass.cng.update.ClientUpdateViewModel
 import org.compass.cng.voice.VoiceSettings
 
 internal enum class SettingsSection {
-    THEME, ROUTE, OFFLINE, VOICE_SEARCH, VOICE_LICENSES, MANAGEMENT, FAVORITES, CONNECTION, INFO,
+    THEME, ROUTE, OFFLINE, VOICE_SEARCH, VOICE_LICENSES, MANAGEMENT, FAVORITES, CONNECTION, INFO, DEBUG,
 }
 
 internal val AppThemePreference.settingsLabel: String
@@ -163,6 +163,10 @@ internal fun GeneralSettings(
             BackendInformation(state, onRefreshInfo)
             if (!BuildConfig.DEBUG) ClientUpdates()
         }
+        SettingsAccordion(
+            "Debug", "Log delle sessioni", Icons.Rounded.Info,
+            SettingsSection.DEBUG, expanded, onToggle,
+        ) { DiagnosticsSettings() }
         state.message?.let { SettingsNote(it) }
     }
 }

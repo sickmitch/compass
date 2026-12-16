@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -142,6 +143,14 @@ class GeneralSettingsTest {
             compose.onNodeWithText("0.2.1").assertIsDisplayed()
             header("Percorso").assert(hasStateDescription("Espansa"))
             header("Connessione al server").assert(hasStateDescription("Espansa"))
+            select("Debug")
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Copia log").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onAllNodesWithText("Copia log")[0].performScrollTo().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Log copiato").fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithContentDescription("Indietro").performClick()
             compose.onNodeWithText("Impostazioni").assertDoesNotExist()
         } finally {

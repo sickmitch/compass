@@ -62,6 +62,20 @@ For troubleshooting, capture the catalog HTTP status, client error text and
 `adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`. Remove private
 information before sharing logs. See [ADR 0029](adr/0029-offline-packages-git-lfs.md).
 
+## Debug logs on Android
+
+Open **Impostazioni → Debug**, then select **Copia log** next to the current or a
+previous session. Each app process creates a session. The last eight sessions
+stay in private storage across app restarts, with up to 48 KiB per session.
+The text contains timestamps, events, counts, durations and error categories.
+Coordinates, search text, authentication and request bodies are excluded.
+
+The client tries a covering individual area before assembling a compatible set.
+A route attempt has a 45-second budget, including the wait for package access.
+The native engine has a 30-second budget in a private worker process. Cancellation
+stops that worker so a retry can start with a fresh engine. The client also uses the
+bounded worker for the routing probes that verify package imports.
+
 ## Joint regional routing
 
 Compatible regional packages are now used **together for one route**, including intermediate

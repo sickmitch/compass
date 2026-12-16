@@ -3824,7 +3824,8 @@ class RoutePlannerViewModel(
                 } else {
                     mutableUiState.value = mutableUiState.value.copy(
                         operation = null,
-                        message = error.failure.baseRouteMessage(),
+                        message = if (error.cause is org.compass.cng.offline.OfflineRouteTimeout)
+                            org.compass.cng.offline.OFFLINE_TIMEOUT_MESSAGE else error.failure.baseRouteMessage(),
                     )
                 }
             } catch (_: Exception) {

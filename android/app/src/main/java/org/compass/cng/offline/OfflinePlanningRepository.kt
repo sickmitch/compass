@@ -10,6 +10,7 @@ class OfflinePlanningRepository(
     private val remote: RoutingRepository,
     private val offline: OfflineRouter,
     private val availability: BackendAvailability,
+    private val log: (String) -> Unit = {},
 ) : RoutingRepository by remote {
     override suspend fun previewRoute(origin: Coordinate, destination: Coordinate, originDirection: RouteOriginDirection?): RoutePreview =
         previewRoute(origin, destination, originDirection, true, RouteTravelMode.DRIVING)
@@ -54,6 +55,7 @@ class OfflinePlanningRepository(
         }
 
     private suspend fun <T> route(mode: RouteTravelMode, online: suspend () -> T, local: suspend () -> T): T {
+        log("route_requested mode=$mode backend=${availability.available.value} local=${offline.available}")
         if (!availability.available.value) {
             if (mode == RouteTravelMode.DRIVING && offline.available) return local()
             throw RoutePreviewException(RoutePreviewFailure.NETWORK)
@@ -63,9 +65,11 @@ class OfflinePlanningRepository(
             val result = if (canFallback) withTimeoutOrNull(8_000) { online() } else online()
             if (result != null) {
                 availability.serverResponded(true)
+                log("route_online_completed")
                 return result
             }
         } catch (e: RoutePreviewException) {
+            log("route_online_failed kind=${e.failure}")
             if (e.failure !in setOf(RoutePreviewFailure.NETWORK, RoutePreviewFailure.SERVER)) throw e
             availability.serverResponded(false)
             if (!canFallback) throw e

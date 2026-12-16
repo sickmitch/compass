@@ -1,7 +1,10 @@
 package org.compass.cng
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
+import java.io.File
+import org.compass.cng.offline.OFFLINE_PROCESS_SUFFIX
 import org.compass.cng.di.AppContainer
 import org.maplibre.android.MapLibre
 import org.maplibre.android.offline.OfflineManager
@@ -12,6 +15,9 @@ class CompassApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val processName = if (Build.VERSION.SDK_INT >= 28) getProcessName()
+            else File("/proc/self/cmdline").inputStream().use { it.readBytes().decodeToString().substringBefore('\u0000') }
+        if (processName == packageName + OFFLINE_PROCESS_SUFFIX) return
         MapLibre.getInstance(this)
         OfflineManager.getInstance(this).setMaximumAmbientCacheSize(
             BuildConfig.COMPASS_MAP_AMBIENT_CACHE_BYTES,

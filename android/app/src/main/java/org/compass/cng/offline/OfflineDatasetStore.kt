@@ -102,8 +102,8 @@ class OfflineDatasetStore(private val root: File) {
         }.getOrNull()
     }
 
-    fun unavailableIds(): List<String> {
-        val readable = all().map { it.directory.name }.toSet()
+    fun unavailableIds(installed: List<InstalledOfflineDataset> = all()): List<String> {
+        val readable = installed.map { it.directory.name }.toSet()
         return readNames().filterNot { it in readable }
     }
 
@@ -143,11 +143,11 @@ class OfflineDatasetStore(private val root: File) {
         File(root, "active.txt").delete()
     }
 
-    fun install(
+    suspend fun install(
         input: InputStream,
         checkCancelled: () -> Unit = {},
         register: Boolean = true,
-        probe: (InstalledOfflineDataset) -> Unit,
+        probe: suspend (InstalledOfflineDataset) -> Unit,
     ): InstalledOfflineDataset {
         val previous = readNames()
         root.mkdirs()
@@ -225,9 +225,9 @@ class OfflineDatasetStore(private val root: File) {
     }
 
     /** One catalog commit for the complete subscription set. Old packages survive any failure. */
-    fun replaceSubscribed(owner: String, expected: List<OfflineSubscription>, catalog: RemoteOfflineCatalog,
+    suspend fun replaceSubscribed(owner: String, expected: List<OfflineSubscription>, catalog: RemoteOfflineCatalog,
         files: Map<String, File>, checkCancelled: () -> Unit = {},
-        probe: (InstalledOfflineDataset) -> Unit,
+        probe: suspend (InstalledOfflineDataset) -> Unit,
     ) {
         require(subscriptions().filter { it.owner == owner } == expected) { "Aree sottoscritte cambiate: riprova" }
         catalog.validate()

@@ -1,5 +1,6 @@
 package org.compass.cng.offline
 
+import android.system.Os
 import androidx.test.platform.app.InstrumentationRegistry
 import com.valhalla.valhalla.Valhalla
 import java.io.File
@@ -10,6 +11,7 @@ import kotlinx.serialization.json.*
 import org.compass.cng.domain.model.Coordinate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class OfflineNativeInitializationTest {
@@ -34,10 +36,9 @@ class OfflineNativeInitializationTest {
             val points = listOf(start, end)
             val route = routeWithOfflinePackages(listOf(west, east), points) { datasets ->
                 val tiles = assembly.prepare(datasets)
-                Valhalla(writeConfig(directory, tiles).absolutePath).use {
-                    val response = it.routeRaw(OfflineRouteCodec.request(points, true, null))
-                    OfflineRouteCodec.decode(response, points, true)
-                }
+                val config = writeConfig(directory, tiles)
+                val response = OfflineNativeClient(context).route(config, OfflineRouteCodec.request(points, true, null))
+                OfflineRouteCodec.decode(response, points, true)
             }.single()
             assertEquals(OFFLINE_PROVIDER, route.provider)
             assertTrue(route.distanceMeters in 6_000.0..7_000.0)
@@ -46,6 +47,30 @@ class OfflineNativeInitializationTest {
             assembly.clear()
             assertTrue(File(west.directory, "tiles/2/000/779/804.gph").isFile)
             assertTrue(File(east.directory, "tiles/2/000/779/805.gph").isFile)
+        }
+    }
+
+    @Test fun stalledWorkerTimesOutAndTheNextRequestCanRoute() = runBlocking {
+        withPrivateDirectory { directory ->
+            val start = Coordinate(45.42, 11.21)
+            val end = Coordinate(45.42, 11.29)
+            val west = region(directory, "804", 11.20, 11.25, 11.21, 11.24)
+            val east = region(directory, "805", 11.25, 11.30, 11.26, 11.29)
+            val tiles = OfflineGraphAssembly(File(directory, "assembly")).prepare(listOf(west, east))
+            val config = writeConfig(directory, tiles)
+            val request = OfflineRouteCodec.request(listOf(start, end), true, null)
+            OfflineNativeClient(context).route(config, request)
+
+            // Opening a FIFO for reading without a writer stalls the native config loader.
+            val blocked = File(directory, "blocked.json")
+            Os.mkfifo(blocked.absolutePath, 0x180)
+            try {
+                OfflineNativeClient(context, timeoutMs = 1_500).route(blocked, request)
+                fail("A blocked native call must time out")
+            } catch (_: OfflineRouteTimeout) { }
+
+            val response = OfflineNativeClient(context).route(config, request)
+            assertEquals(OFFLINE_PROVIDER, OfflineRouteCodec.decode(response, listOf(start, end), true).single().provider)
         }
     }
 

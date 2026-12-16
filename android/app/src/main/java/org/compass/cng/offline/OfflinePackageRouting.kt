@@ -15,7 +15,12 @@ internal suspend fun routeWithOfflinePackages(
     require(points.size >= 2)
     val candidates = datasets.asReversed().groupBy {
         it.manifest.graphFamily ?: it.directory.name
-    }.values.filter { group -> points.all { point -> group.any { it.manifest.contains(point) } } }
+    }.values.flatMap { group ->
+        val singleAreas = group.filter { dataset -> points.all(dataset.manifest::contains) }.map(::listOf)
+        if (group.size > 1 && points.all { point -> group.any { it.manifest.contains(point) } }) {
+            singleAreas + listOf(group)
+        } else singleAreas
+    }
     check(candidates.isNotEmpty()) { "Nessun set di mappe compatibili copre l’intero percorso" }
     var failure: Exception? = null
     for (dataset in candidates) {
@@ -25,6 +30,8 @@ internal suspend fun routeWithOfflinePackages(
             currentCoroutineContext().ensureActive()
             return result
         } catch (error: CancellationException) {
+            throw error
+        } catch (error: OfflineRouteTimeout) {
             throw error
         } catch (error: Exception) {
             failure = error

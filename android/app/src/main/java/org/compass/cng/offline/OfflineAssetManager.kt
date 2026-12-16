@@ -19,6 +19,7 @@ data class OfflineDownloadStatus(val catalog: RemoteOfflineCatalog = RemoteOffli
 
 class OfflineAssetManager(private val context: Context, private val routing: OfflineRoutingController,
     private val connection: () -> ServerConnection, private val client: OfflineAssetClient,
+    private val log: (String) -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,7 +90,16 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             displayedOwner = owner
         }
         mutableStatus.value = mutableStatus.value.copy(subscribed = routing.subscriptions().filter { it.owner == owner }.map { it.area }.toSet())
-        val catalog = client.catalog()
+        log("offline_catalog_started")
+        val catalog = try {
+            client.catalog()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            log("offline_catalog_failed kind=${(error.cause ?: error).javaClass.simpleName}")
+            throw error
+        }
+        log("offline_catalog_completed areas=${catalog.packages.size}")
         check(offlineOwner(connection()) == owner) { "Server cambiato: ricarica il catalogo" }
         mutableStatus.value = mutableStatus.value.copy(catalog = catalog)
         return catalog

@@ -21,8 +21,11 @@ import org.compass.cng.navigation.CompassNavigationRouteRecalculator
 import org.compass.cng.navigation.NavigationRouteRecalculator
 
 class AppContainer(context: Context) {
+    internal val diagnostics = org.compass.cng.diagnostics.AppSessionLogs(
+        java.io.File(context.noBackupFilesDir, "session-logs"), BuildConfig.VERSION_NAME,
+    )
     val backendAvailability = org.compass.cng.offline.BackendAvailability()
-    val offlineRouting = org.compass.cng.offline.OfflineRoutingController(context.applicationContext)
+    val offlineRouting = org.compass.cng.offline.OfflineRoutingController(context.applicationContext, diagnostics::record)
     val voiceSearch by lazy {
         org.compass.cng.voice.VoiceSearchController(context.applicationContext,
             org.compass.cng.voice.VoiceModels(java.io.File(context.noBackupFilesDir, "voice-models")))
@@ -73,7 +76,7 @@ class AppContainer(context: Context) {
     }
 
     val offlineAssets = org.compass.cng.offline.OfflineAssetManager(context.applicationContext,
-        offlineRouting, serverConnectionRepository::load, org.compass.cng.offline.OfflineAssetClient())
+        offlineRouting, serverConnectionRepository::load, org.compass.cng.offline.OfflineAssetClient(), diagnostics::record)
 
     private val apiClient = CompassApiClient(
             connectionProvider = serverConnectionRepository::load,
@@ -99,7 +102,7 @@ class AppContainer(context: Context) {
         eventLogger = { event -> Log.i(COMPASS_API_LOG_TAG, event) },
     )
     val routingRepository: RoutingRepository = org.compass.cng.offline.OfflinePlanningRepository(
-        remoteRoutingRepository, offlineRouting, backendAvailability,
+        remoteRoutingRepository, offlineRouting, backendAvailability, diagnostics::record,
     )
     val backendAvailabilityMonitor = org.compass.cng.offline.BackendAvailabilityMonitor(
         context.applicationContext, backendAvailability, { apiClient.isBackendReady(oidcSession.enabled) },
