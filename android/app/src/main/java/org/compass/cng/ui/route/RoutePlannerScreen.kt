@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.animation.AnimatedContent
@@ -324,6 +325,7 @@ fun RoutePlannerScreen(
     if (state.stage == PlannerStage.FOLLOW) {
         Surface(modifier = modifier.fillMaxSize()) {
             RouteFreeFollowScreen(
+                offline = !searchAvailable,
                 location = state.followLocation,
                 statusMessage = state.message,
                 onCreateTrip = viewModel::openRouteConfiguration,
@@ -351,6 +353,7 @@ fun RoutePlannerScreen(
                     navigationPhase = navigationState.phase,
                     canNavigateBack = state.stage != PlannerStage.FOLLOW,
                     systemUsesGestures = systemUsesGestures,
+                    offline = !searchAvailable,
                     onOpenOptions = openSettings,
                     onNavigateBack = onBack,
                 )
@@ -658,12 +661,23 @@ fun RoutePlannerScreen(
 }
 
 @Composable
+internal fun OfflineConnectionIcon(modifier: Modifier = Modifier) {
+    Icon(
+        Icons.Rounded.CloudOff,
+        contentDescription = "Modalità offline",
+        modifier = modifier,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 private fun Header(
     stage: PlannerStage,
     searchTarget: RouteEndpoint,
     navigationPhase: NavigationPhase,
     canNavigateBack: Boolean,
     systemUsesGestures: Boolean,
+    offline: Boolean,
     onOpenOptions: () -> Unit,
     onNavigateBack: () -> Unit,
 ) {
@@ -728,6 +742,7 @@ private fun Header(
                     modifier = Modifier.weight(1f),
                 )
                 if (stage != PlannerStage.OPTIONS) {
+                    if (offline) OfflineConnectionIcon()
                     IconButton(onClick = onOpenOptions) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Opzioni")
                     }

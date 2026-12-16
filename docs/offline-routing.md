@@ -71,8 +71,8 @@ The text contains timestamps, events, counts, durations and error categories.
 Coordinates, search text, authentication and request bodies are excluded.
 
 The client tries a covering individual area before assembling a compatible set.
-A route attempt has a 45-second budget, including the wait for package access.
-The native engine has a 30-second budget in a private worker process. Cancellation
+A route attempt has a 150-second budget, including the wait for package access.
+The native engine has a 120-second budget in a private worker process. Cancellation
 stops that worker so a retry can start with a fresh engine. The client also uses the
 bounded worker for the routing probes that verify package imports.
 
@@ -161,8 +161,10 @@ The ViewModel also rejects search/resolution actions, cancels pending debounce a
 clears old suggestions and invalidates their revision on backend loss. The typed query and
 existing route are retained. Local waypoint routing is not cancelled by this search guard.
 Backend recovery re-enables search without automatically submitting the retained query.
-Detection reuses the network callback and existing readiness probe (every 30 seconds while
-visible, five-second deadline); no extra polling or backend changes are introduced.
+A change in the default network or its validation triggers the readiness probe immediately.
+The cloud icon next to Options disappears once the server responds. The probe also runs every
+5 seconds while trying to reconnect and every 30 seconds while online and
+visible. Each probe has a five-second deadline.
 
 ### Search availability checks
 
@@ -247,11 +249,9 @@ ordered legs, distances, nominal durations and explicit destination selection ar
 Native calls remain serialized off the UI thread. Authentication, invalid/no-route responses
 and caller cancellation do not silently trigger fallback.
 
-While the activity is visible, a network callback plus a `/health/ready` probe every 30 seconds
-(with a five-second cancellable deadline) monitors backend availability. Routing request
-failures also update that state. A network connection alone does not establish readiness;
-a LAN-only connection can still reach a self-hosted backend. No extra GPS requests or background
-polling are introduced. Recovery re-enables CNG commands after a successful probe/request.
+While the activity is visible, network changes and routing request failures trigger
+a backend probe. LAN-only connections can reach a self-hosted backend. A successful
+probe or routing request restores CNG commands.
 
 When unavailable, CNG stop search, station selection, whole CNG planning and replacement are
 disabled/dimmed. Pending CNG calculations are cancelled without discarding the base route.
@@ -275,8 +275,8 @@ A car route outside the installed graph fails explicitly; coverage is not extend
 4. CNG buttons must be dimmed and untappable in preview, Add stop and any CNG page left open
    before disconnection. Losing connectivity during CNG calculation must stop the busy state
    and preserve the ordinary route. Repeat with the backend unreachable but Wi-Fi active.
-5. Restore access and keep the app visible: within a probe cycle (up to ~35 seconds), CNG
-   actions become available again. New routes prefer the backend.
+5. Restore access while the app stays visible. Check that the offline icon disappears
+   and CNG actions return after the first successful probe. New routes prefer the backend.
 6. Test outside coverage and walking/cycling without a server: no invented route or silent
    mode change. Confirm existing offline off-route recalculation still behaves as before.
 

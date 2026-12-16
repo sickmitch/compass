@@ -33,7 +33,7 @@ private const val LOADED = 3
 private const val COMPLETED = 4
 private const val FAILED = 5
 private const val MAX_RESULT_BYTES = 16 * 1024 * 1024
-private const val NATIVE_TIMEOUT_MS = 30_000L
+private const val NATIVE_TIMEOUT_MS = 120_000L
 
 internal class OfflineRouteTimeout : IOException(OFFLINE_TIMEOUT_MESSAGE)
 

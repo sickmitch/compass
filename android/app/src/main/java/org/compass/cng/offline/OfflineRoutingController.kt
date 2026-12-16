@@ -138,7 +138,7 @@ class OfflineRoutingController(
         val start = System.nanoTime()
         log("offline_route_waiting points=${points.size} highways=$allowHighways")
         try {
-            val result = withTimeoutOrNull(45_000) {
+            val result = withTimeoutOrNull(150_000) {
                 withContext(io) {
                     mutex.withLock {
                         log("offline_route_started installed=${installed.size} wait_ms=${elapsed(start)}")

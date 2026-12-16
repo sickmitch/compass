@@ -32,6 +32,7 @@ import org.compass.cng.domain.preferences.AppThemePreference
 import org.compass.cng.domain.system.BackendSystemInfo
 import org.compass.cng.domain.system.InMemoryBackendSystemInfoRepository
 import org.compass.cng.navigation.NavigationLocation
+import org.compass.cng.offline.BackendAvailability
 import org.compass.cng.ui.route.RoutePlannerScreen
 import org.compass.cng.ui.route.RoutePlannerViewModel
 import org.compass.cng.ui.theme.CompassTheme
@@ -53,6 +54,7 @@ class GeneralSettingsTest {
                 super.getSharedPreferences(storage, mode)
         }
         try {
+            val availability = BackendAvailability()
             lateinit var planner: RoutePlannerViewModel
             compose.runOnIdle {
                 val client = CompassApiClient("https://example.invalid/", OkHttpClient(), Json)
@@ -63,6 +65,7 @@ class GeneralSettingsTest {
                         BackendSystemInfo("compass-api", "0.2.1", "ok"),
                     ),
                     startInFollowMode = true,
+                    backendAvailability = availability,
                 )
                 planner.updateFollowLocation(NavigationLocation(
                     Coordinate(45.44, 10.99), 5.0, null, null, 0,
@@ -153,6 +156,13 @@ class GeneralSettingsTest {
             }
             compose.onNodeWithContentDescription("Indietro").performClick()
             compose.onNodeWithText("Impostazioni").assertDoesNotExist()
+            compose.runOnIdle { availability.networkChanged(false) }
+            compose.onNodeWithContentDescription("Modalità offline").assertIsDisplayed()
+            compose.runOnIdle {
+                availability.networkChanged(true)
+                availability.serverResponded(true)
+            }
+            compose.onNodeWithContentDescription("Modalità offline").assertDoesNotExist()
         } finally {
             compose.activity.deleteSharedPreferences(storage)
         }
