@@ -48,7 +48,7 @@ jobs:
           current=$(python scripts/backend-release.py version)
           test "$(gh release view "backend/v$current" --json isDraft --jq .isDraft)" = false
           version=$(python scripts/backend-release.py prepare)
-          python scripts/export-openapi.py
+          PYTHONPATH=src python scripts/export-openapi.py
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Open a reviewable release PR
         env:
