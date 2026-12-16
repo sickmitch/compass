@@ -6,6 +6,8 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
 - Watch the full Compose routing stack and coordinate one bounded recovery per
