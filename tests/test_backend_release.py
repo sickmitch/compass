@@ -46,7 +46,18 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     release.git("commit", "-m", "feat(android)!: unrelated")
     with pytest.raises(ValueError, match="No backend changes"):
         release.expected_next("backend/v0.2.0")
-    (version.parent / "source").touch()
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "require-backend-security-gates.sh").touch()
+    (scripts / "publish-android-release.sh").touch()
+    release.git("add", "scripts")
+    release.git("commit", "-m", "Adjust release gates")
+    with pytest.raises(ValueError, match="No backend changes"):
+        release.expected_next("backend/v0.2.0")
+
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "runtime.conf").touch()
     changelog.write_text(changelog.read_text().replace("## [Unreleased]\n", (
         "## [Unreleased]\n\n### Fixed\n\n- Fix a bug.\n"
     )))
