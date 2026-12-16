@@ -3,7 +3,7 @@ FROM docker/compose-bin:v5.8.1@sha256:37ba7d58d1177e10aa5a1bd0053aab6b8c4e09f20f
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 COPY --from=cli /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-RUN sed -i -E 's@http://((archive|security|ports)\.ubuntu\.com)@https://\1@g' \
+RUN sed -i -E 's@http://security\.ubuntu\.com@https://archive.ubuntu.com@g;s@http://((archive|ports)\.ubuntu\.com)@https://\1@g' \
         /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \

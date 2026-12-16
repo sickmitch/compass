@@ -17,7 +17,7 @@ COPY --from=git-lfs-builder /usr/local/bin/git-lfs /usr/local/bin/git-lfs
 COPY --from=git-lfs-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 RUN find /etc/apt -type f \( -name '*.sources' -o -name '*.list' \) \
-        -exec sed -i -E 's@http://((archive|security|ports)\.ubuntu\.com)@https://\1@g' {} + \
+        -exec sed -i -E 's@http://security\.ubuntu\.com@https://archive.ubuntu.com@g;s@http://((archive|ports)\.ubuntu\.com)@https://\1@g' {} + \
     && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
     && if [ "$OFFLINE_LFS" = true ]; then \
