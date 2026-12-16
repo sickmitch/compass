@@ -157,6 +157,8 @@ class GeneralSettingsTest {
             compose.onNodeWithContentDescription("Indietro").performClick()
             compose.onNodeWithText("Impostazioni").assertDoesNotExist()
             compose.runOnIdle { availability.networkChanged(false) }
+            compose.onNodeWithContentDescription("Modalità offline").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Crea viaggio").performClick()
             compose.onNodeWithContentDescription("Modalità offline").assertIsDisplayed()
             compose.runOnIdle {
                 availability.networkChanged(true)

@@ -275,7 +275,8 @@ A car route outside the installed graph fails explicitly; coverage is not extend
 4. CNG buttons must be dimmed and untappable in preview, Add stop and any CNG page left open
    before disconnection. Losing connectivity during CNG calculation must stop the busy state
    and preserve the ordinary route. Repeat with the backend unreachable but Wi-Fi active.
-5. Restore access while the app stays visible. Check that the offline icon disappears
+5. In the trip planner, check the offline icon next to Settings. The map screens omit
+   the icon. Restore access while the app stays visible and check that the icon disappears
    and CNG actions return after the first successful probe. New routes prefer the backend.
 6. Test outside coverage and walking/cycling without a server: no invented route or silent
    mode change. Confirm existing offline off-route recalculation still behaves as before.

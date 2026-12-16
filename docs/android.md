@@ -48,7 +48,7 @@ cards share that palette. See [visibility checks](enforcement.md#device-checks).
 Open the gear icon to expand sections on one scrollable screen. Several sections can stay open at once.
 
 - **Tema** selects Sistema, Chiaro, Scuro or Automatico.
-- **Percorso** controls spoken guidance and highways. With highways enabled, Compass still asks for confirmation when a route uses them. **Routing offline** manages area subscriptions, updates, ZIP import and removal.
+- **Percorso** controls spoken guidance and highways. With highways enabled, Compass asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice. **Routing offline** manages area subscriptions, updates, ZIP import and removal.
 - **Ricerca vocale** manages the offline model, microphone permission and complete licenses.
 - **Gestione** opens saved places and the server connection.
 - **Info** shows client and backend versions, the server and its status. Use **Verifica aggiornamenti** in the release build to check GitHub Releases.

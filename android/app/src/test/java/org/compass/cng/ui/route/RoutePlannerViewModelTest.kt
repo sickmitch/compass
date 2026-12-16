@@ -595,6 +595,30 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun confirmingHighwayUseKeepsTheSummaryClearAndASeparateTripAsksAgain() = runTest {
+        val repository = FakeRoutingRepository(
+            baseResult = Result.success(sampleRoute().copy(usesHighways = true)),
+        )
+        val viewModel = RoutePlannerViewModel(repository)
+        runCurrent()
+
+        assertTrue(viewModel.uiState.value.highwayConfirmationPromptVisible)
+        viewModel.confirmHighwayRoute()
+        viewModel.openNavigationPreview()
+
+        assertEquals(PlannerStage.NAVIGATION_PREVIEW, viewModel.uiState.value.stage)
+        assertFalse(viewModel.uiState.value.highwayConfirmationPromptVisible)
+
+        viewModel.openRouteConfiguration()
+        viewModel.updateDestinationLatitude("45.4642")
+        viewModel.updateDestinationLongitude("9.1900")
+        viewModel.applyRouteInputs()
+        runCurrent()
+        assertEquals(Coordinate(45.4642, 9.1900), viewModel.uiState.value.activeDestination)
+        assertTrue(viewModel.uiState.value.highwayConfirmationPromptVisible)
+    }
+
+    @Test
     fun rejectingHighwayRouteRecalculatesOnlyThatRouteWithoutChangingPreference() = runTest {
         val preferences = InMemoryAppPreferencesRepository(
             AppPreferences(highwaysEnabled = true),

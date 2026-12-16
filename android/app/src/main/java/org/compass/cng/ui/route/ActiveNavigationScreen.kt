@@ -111,7 +111,6 @@ import org.compass.cng.ui.theme.compassSemanticColors
 /** GPS-follow surface shown when no destination or route exists. */
 @Composable
 internal fun RouteFreeFollowScreen(
-    offline: Boolean,
     location: NavigationLocation?,
     statusMessage: String? = null,
     onCreateTrip: () -> Unit,
@@ -170,7 +169,6 @@ internal fun RouteFreeFollowScreen(
             ) {
                 Icon(Icons.Rounded.LocalParking, contentDescription = null)
             }
-            if (offline) OfflineConnectionIcon(Modifier.align(Alignment.CenterVertically))
             MapIconControlButton(
                 testTag = "follow_options",
                 contentDescription = "Opzioni",
@@ -531,7 +529,6 @@ internal fun ActiveNavigationScreen(
                         showTripSummary = !showTripSummary
                         Log.i(NAVIGATION_UI_LOG_TAG, "trip_summary visible=$showTripSummary")
                     },
-                    offline = !cngAvailable,
                     onForceRouteUpdate = onRequestRouteUpdate,
                     onRemoveNextStop = onRemoveNextStop,
                     onAddStop = onAddStop,
@@ -1089,7 +1086,6 @@ private fun MapModeControls(
     onRecenter: () -> Unit,
     onToggleOrientation: () -> Unit,
     onShowTripSummary: () -> Unit,
-    offline: Boolean,
     onForceRouteUpdate: () -> Unit,
     onRemoveNextStop: () -> Unit,
     onAddStop: () -> Unit,
@@ -1216,7 +1212,6 @@ private fun MapModeControls(
                     ) {
                         Icon(Icons.Rounded.LocalParking, contentDescription = null)
                     }
-                    if (offline) OfflineConnectionIcon()
                     MapIconControlButton(
                         testTag = "navigation_options",
                         contentDescription = "Opzioni",

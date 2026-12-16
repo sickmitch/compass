@@ -325,7 +325,6 @@ fun RoutePlannerScreen(
     if (state.stage == PlannerStage.FOLLOW) {
         Surface(modifier = modifier.fillMaxSize()) {
             RouteFreeFollowScreen(
-                offline = !searchAvailable,
                 location = state.followLocation,
                 statusMessage = state.message,
                 onCreateTrip = viewModel::openRouteConfiguration,
@@ -661,11 +660,10 @@ fun RoutePlannerScreen(
 }
 
 @Composable
-internal fun OfflineConnectionIcon(modifier: Modifier = Modifier) {
+private fun OfflineConnectionIcon() {
     Icon(
         Icons.Rounded.CloudOff,
         contentDescription = "Modalità offline",
-        modifier = modifier,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -742,7 +740,7 @@ private fun Header(
                     modifier = Modifier.weight(1f),
                 )
                 if (stage != PlannerStage.OPTIONS) {
-                    if (offline) OfflineConnectionIcon()
+                    if (offline && stage != PlannerStage.MAP_POINT_PICKER) OfflineConnectionIcon()
                     IconButton(onClick = onOpenOptions) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Opzioni")
                     }

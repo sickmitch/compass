@@ -243,6 +243,7 @@ data class RoutePlannerUiState(
     val voiceGuidanceDefault: Boolean = true,
     val highwaysEnabled: Boolean = true,
     val highwayConfirmationPromptVisible: Boolean = false,
+    val highwayUseConfirmed: Boolean = false,
     val backendSystemInfo: BackendSystemInfo? = null,
     val backendSystemInfoLoading: Boolean = false,
     val backendSystemInfoError: String? = null,
@@ -476,6 +477,7 @@ class RoutePlannerViewModel(
             selectedItineraryRoute = null,
             routeInputsDirty = true,
             highwayConfirmationPromptVisible = false,
+            highwayUseConfirmed = false,
             message = null,
         )
     }
@@ -565,13 +567,17 @@ class RoutePlannerViewModel(
         }
         mutableUiState.value = state.copy(
             highwaysEnabled = saved.highwaysEnabled,
+            highwayUseConfirmed = saved.highwaysEnabled && state.highwayUseConfirmed,
             message = null,
         )
     }
 
     fun confirmHighwayRoute() {
-        mutableUiState.value = mutableUiState.value.copy(
+        val state = mutableUiState.value
+        if (!state.highwayConfirmationPromptVisible) return
+        mutableUiState.value = state.copy(
             highwayConfirmationPromptVisible = false,
+            highwayUseConfirmed = true,
             message = null,
         )
     }
@@ -723,12 +729,10 @@ class RoutePlannerViewModel(
 
     private fun showHighwayConfirmationIfNeeded(route: RoutePreview?) {
         val state = mutableUiState.value
-        if (
+        val needsConfirmation = !state.highwayUseConfirmed &&
             route?.travelMode == RouteTravelMode.DRIVING &&
             state.highwaysEnabled && route.allowsHighways && route.usesHighways
-        ) {
-            mutableUiState.value = state.copy(highwayConfirmationPromptVisible = true)
-        }
+        mutableUiState.value = state.copy(highwayConfirmationPromptVisible = needsConfirmation)
     }
 
     private fun currentCalculatedRoutePreview(): RoutePreview? = mutableUiState.value.let { state ->
@@ -3731,6 +3735,8 @@ class RoutePlannerViewModel(
             mutableUiState.value = mutableUiState.value.copy(
                 stage = successStage,
                 operation = PlannerOperation.BASE_ROUTE,
+                highwayConfirmationPromptVisible = false,
+                highwayUseConfirmed = false,
                 activeOrigin = origin,
                 activeDestination = destination,
                 originLatitudeInput = origin.latitude.toCoordinateInput(),
