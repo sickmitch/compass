@@ -17,15 +17,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 FROM base AS build
-RUN apt-get -o APT::Update::Error-Mode=any update \
-    && apt-get install -y --no-install-recommends python3-venv \
-    && python3 -m venv /opt/compass
+# Bootstrap pip outside the venv so the runtime stays pip-free.
+ADD --checksum=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13 \
+    https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl \
+    /tmp/pip-bootstrap.whl
+RUN python3 -m venv --without-pip /opt/compass \
+    && python3 -m zipfile -e /tmp/pip-bootstrap.whl /tmp/pip-bootstrap
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN python -m pip install --no-cache-dir . \
-    && python -m pip check \
-    && python -m pip uninstall -y pip
+RUN export PYTHONPATH=/tmp/pip-bootstrap \
+    && python -m pip install --no-cache-dir . \
+    && python -m pip check
 
 FROM base AS runtime
 ARG COMPASS_BACKEND_VERSION

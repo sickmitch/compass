@@ -23,7 +23,8 @@ All notable changes to the Compass backend are documented here. The format follo
 ### Fixed
 
 - Fetch Ubuntu packages and security updates for API, scheduler and Valhalla
-  builds through the official HTTPS archive.
+  builds through the official HTTPS archive. Bootstrap the API build with
+  a checksum-pinned pip wheel outside the runtime virtual environment.
   Rebuild Git LFS with the Go networking dependency fixed for GO-2026-7051.
 
 ## [0.2.2] - 2026-12-14
