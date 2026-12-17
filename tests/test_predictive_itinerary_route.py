@@ -109,7 +109,7 @@ def test_multi_stop_route_revalidates_every_road_leg_and_reserve(
     async def override_provider() -> _ItineraryProvider:
         return provider
 
-    def fake_load(_session: object, station_ids: tuple[str, ...]):
+    def fake_load(_session: object, station_ids: tuple[str, ...], _fuel):
         loaded_ids.append(station_ids)
         return _stations()
 
@@ -162,7 +162,7 @@ def test_multi_stop_route_rejects_provider_leg_that_consumes_the_reserve(
 
     monkeypatch.setattr(
         "compass.api.stations.load_station_route_points",
-        lambda _session, _ids: _stations(),
+        lambda _session, _ids, _fuel: _stations(),
     )
     app.dependency_overrides[get_session] = _override_session
     app.dependency_overrides[get_routing_provider] = override_provider
@@ -206,7 +206,7 @@ def test_multi_stop_route_request_rejects_invalid_itineraries(
 def test_multi_stop_route_reports_missing_station(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         "compass.api.stations.load_station_route_points",
-        lambda _session, _ids: {"1001": _stations()["1001"]},
+        lambda _session, _ids, _fuel: {"1001": _stations()["1001"]},
     )
     app.dependency_overrides[get_session] = _override_session
     try:

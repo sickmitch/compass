@@ -24,7 +24,8 @@ from compass.etl.osm_pbf import extract
 LOGGER = logging.getLogger(__name__)
 SOURCE = "https://download.geofabrik.de/europe/italy/italy-latest.osm.pbf"
 PBF = "italy.osm.pbf"
-GENERATION = re.compile(r"osm-[a-f0-9]{64}")
+EXTRACTION_SCHEMA = 2
+GENERATION = re.compile(r"osm-[a-f0-9]{64}(?:-v[0-9]+)?")
 
 
 def _write_json(path: Path, value: dict) -> None:
@@ -95,9 +96,10 @@ def _refresh(root: Path, settings: Settings, transport) -> Path:
     link = root / "latest"
     current = link.resolve() if link.is_symlink() else None
     state = json.loads((current / "source.json").read_text()) if current else {}
+    needs_reextract = bool(current and state.get("extraction_schema") != EXTRACTION_SCHEMA)
     checked = root / "checked"
     now = datetime.now(UTC)
-    if current and checked.exists() and datetime.fromtimestamp(
+    if current and not needs_reextract and checked.exists() and datetime.fromtimestamp(
         checked.stat().st_mtime, UTC
     ) > now - timedelta(minutes=45):
         return current
@@ -107,10 +109,16 @@ def _refresh(root: Path, settings: Settings, transport) -> Path:
     with tempfile.TemporaryDirectory(prefix=".stage-", dir=root) as work:
         staging = Path(work) / "snapshot"
         staging.mkdir()
-        candidate = _download(staging / PBF, state, settings, transport)
-        if candidate is None or (current and candidate["sha256"] == state["sha256"]):
-            checked.touch()
-            return current
+        if needs_reextract:
+            # Continue using the same PBF for routing and regenerate only the derived evidence.
+            os.link(current / PBF, staging / PBF)
+            candidate = dict(state)
+        else:
+            candidate = _download(staging / PBF, state, settings, transport)
+            if candidate is None or (current and candidate["sha256"] == state["sha256"]):
+                checked.touch()
+                return current
+        candidate["extraction_schema"] = EXTRACTION_SCHEMA
         cng, enforcement = extract(staging / PBF)
         if state and datetime.fromisoformat(cng["observed_at"]) < datetime.fromisoformat(
             state["observed_at"]
@@ -122,14 +130,14 @@ def _refresh(root: Path, settings: Settings, transport) -> Path:
             item.latitude is not None and item.longitude is not None
             for item in cng_records.records
         ):
-            raise AcquisitionError("Geofabrik extraction has no usable CNG or enforcement data")
+            raise AcquisitionError("Geofabrik extraction has no usable fuel or enforcement data")
         candidate["observed_at"] = cng["observed_at"]
         for name, payload in (("cng", cng), ("enforcement", enforcement)):
             # An extract is tied to the exact PBF while the raw selected objects remain auditable.
             payload["pbf_sha256"] = candidate["sha256"]
             _write_json(staging / f"{name}.json", payload)
         _write_json(staging / "source.json", candidate)
-        generation = root / f"osm-{candidate['sha256']}"
+        generation = root / f"osm-{candidate['sha256']}-v{EXTRACTION_SCHEMA}"
         if not generation.exists():
             _sync_directory(staging)
             staging.rename(generation)

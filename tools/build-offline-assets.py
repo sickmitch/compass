@@ -25,6 +25,7 @@ NAMES = ("nord-ovest", "nord-est", "centro", "sud-isole")
 MAX_ZIP_BYTES = 2_000_000_000
 TOKEN = Path("/run/secrets/compass_offline_lfs_token")
 OUTPUT = Path("/offline_assets")
+FUEL_INVENTORY = Path("/osm-cache/fuel-stations.json")
 WORK = Path("/custom_files")
 TOOLS = Path(__file__).resolve().parent
 
@@ -217,15 +218,26 @@ def probe_graph(folder: Path, regions: list[dict]) -> None:
                 process.wait()
 
 
-def generate(folder: Path, staging: Path, regions: list[dict]) -> str:
+def generate(
+    folder: Path, staging: Path, regions: list[dict],
+    *, inventory_path: Path | None = None,
+) -> str:
     spec = importlib.util.spec_from_file_location(
         "offline_split", TOOLS / "split-offline-routing.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    with (inventory_path or FUEL_INVENTORY).open("rb") as source:
+        content = source.read(8 * 1024**2 + 1)
+    if len(content) > 8 * 1024**2:
+        raise ValueError("Offline fuel inventory exceeds size limit")
+    inventory = json.loads(content)
+    if inventory["schemaVersion"] != 1 or set(inventory["fuels"]) != {"cng", "lpg"}:
+        raise ValueError("Offline fuel inventory is missing a supported product")
     results = module.export_regions(
         folder / "valhalla_tiles.tar", staging, regions, f"snapshot-{now():%Y-%m-%d}",
         workers=int(os.environ.get("COMPASS_OFFLINE_ZIP_WORKERS", "4")),
+        fuel_inventory=inventory,
     )
     families = {entry["graphFamily"] for entry in results}
     if len(families) != 1 or {entry["file"] for entry in results} != {f"{n}.zip" for n in NAMES}:
@@ -251,7 +263,16 @@ def probe_export(folder: Path, staging: Path, regions: list[dict], family: str) 
             ):
                 raise ValueError(f"Incompatible offline package: {path.name}")
             names = archive.namelist()
-            if names != ["manifest.json", *(tile["path"] for tile in manifest["tiles"])]:
+            expected = ["manifest.json", *(tile["path"] for tile in manifest["tiles"])]
+            if fuel := manifest.get("fuelInventory"):
+                expected.append("fuel-stations.json")
+                payload = archive.read("fuel-stations.json")
+                if (
+                    len(payload) != fuel["bytes"]
+                    or hashlib.sha256(payload).hexdigest() != fuel["sha256"]
+                ):
+                    raise ValueError("Offline fuel inventory integrity check failed")
+            if names != expected:
                 raise ValueError(f"Unexpected ZIP inventory: {path.name}")
             for tile in manifest["tiles"]:
                 key = tile["path"]
@@ -307,6 +328,8 @@ def main(*, date: str | None = None) -> None:
                 if abandoned.is_dir() and not abandoned.is_symlink():
                     shutil.rmtree(abandoned)
         if existing is None:
+            if not FUEL_INVENTORY.is_file():
+                raise RuntimeError("Run the MIMIT fuel refresh before building offline packages")
             folder = WORK / f"offline-build-{uuid.uuid4().hex}"
             staging = Path(tempfile.mkdtemp(prefix=".compass-offline-stage-", dir=OUTPUT))
             try:

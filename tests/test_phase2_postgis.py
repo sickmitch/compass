@@ -156,6 +156,15 @@ def test_phase2_pipeline_on_postgis(monkeypatch: pytest.MonkeyPatch) -> None:
             assert overridden["metrics"]["unmatched"] == 2
             assert overridden["metrics"]["manual_links"] == 1
             assert _count(session, StationOsmLink) == 2
+
+            set_match_override(
+                session, mimit_station_id="1002", action="clear",
+                reason="remove fixture override", created_by="pytest",
+            )
+            restored = normalize_and_reconcile(session)
+            assert restored["reconciliation_run_id"] == first["reconciliation_run_id"]
+            assert _count(session, StationOsmLink) == 1
+            assert normalize_and_reconcile(session)["reused"] is True
     finally:
         engine.dispose()
         get_settings.cache_clear()

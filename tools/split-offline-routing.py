@@ -54,7 +54,7 @@ def intersects(path, bounds):
     return s < c + 0.25 and n > a - 0.25 and w < d + 0.25 and e > b - 0.25
 
 
-def write_region(archive, members, output, manifest, header):
+def write_region(archive, members, output, manifest, header, fuel_data):
     temporary = output.with_suffix(".zip.part")
     stream = temporary.open("xb")
     try:
@@ -71,6 +71,8 @@ def write_region(archive, members, output, manifest, header):
                         package.open(tile["path"], "w", force_zip64=True) as dst,
                     ):
                         shutil.copyfileobj(src, dst, 1024 * 1024)
+                if fuel_data is not None:
+                    package.writestr("fuel-stations.json", fuel_data)
             stream.flush()
             os.fsync(stream.fileno())
         os.link(temporary, output)
@@ -81,7 +83,8 @@ def write_region(archive, members, output, manifest, header):
 
 
 def export_regions(
-    archive: Path, output_dir: Path, regions: list[dict], source_date: str, *, workers: int = 1
+    archive: Path, output_dir: Path, regions: list[dict], source_date: str, *,
+    workers: int = 1, fuel_inventory: dict | None = None,
 ) -> list[dict]:
     if not regions or not 1 <= len(source_date) <= 40:
         raise ValueError("Regions and source date are required")
@@ -159,11 +162,26 @@ def export_regions(
             graphFamily=family,
             tiles=tiles,
         )
+        fuel_data = None
+        if fuel_inventory is not None:
+            regional = [
+                station for station in fuel_inventory["stations"]
+                if s <= station["latitude"] <= n and w <= station["longitude"] <= e
+            ]
+            fuel_data = json.dumps(
+                {**fuel_inventory, "stations": regional},
+                separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+            ).encode()
+            if len(fuel_data) > 8 * 1024**2:
+                raise ValueError("Offline fuel inventory exceeds size limit")
+            manifest["fuelInventory"] = dict(
+                bytes=len(fuel_data), sha256=hashlib.sha256(fuel_data).hexdigest(),
+            )
         header = json.dumps(manifest, ensure_ascii=False).encode()
         if len(header) > 4 * 1024**2:
             raise ValueError("Region inventory exceeds manifest limit")
         output = output_dir / f"{region['id']}.zip"
-        jobs.append((archive, members, output, manifest, header))
+        jobs.append((archive, members, output, manifest, header, fuel_data))
     worker_count = min(workers, len(jobs))
     print(f"Compressing {len(jobs)} regions with {worker_count} ZIP workers", file=sys.stderr)
     with ThreadPoolExecutor(max_workers=worker_count) as pool:

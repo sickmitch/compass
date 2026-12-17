@@ -1060,6 +1060,10 @@
             "title": "Effective Cng Range Km",
             "type": "number"
           },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
+          },
           "language": {
             "anyOf": [
               {
@@ -1803,6 +1807,10 @@
             "title": "Effective Cng Range Km",
             "type": "number"
           },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
+          },
           "language": {
             "anyOf": [
               {
@@ -2147,6 +2155,14 @@
         ],
         "title": "ErrorResponse",
         "type": "object"
+      },
+      "FuelType": {
+        "enum": [
+          "cng",
+          "lpg"
+        ],
+        "title": "FuelType",
+        "type": "string"
       },
       "GasolineFallbackResponse": {
         "additionalProperties": false,
@@ -2963,6 +2979,68 @@
         "title": "NavigationTimingResponse",
         "type": "object"
       },
+      "NearbyFuelStation": {
+        "additionalProperties": false,
+        "properties": {
+          "distance_meters": {
+            "title": "Distance Meters",
+            "type": "number"
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "location": {
+            "$ref": "#/components/schemas/StationLocationResponse"
+          },
+          "mimit_station_id": {
+            "title": "Mimit Station Id",
+            "type": "string"
+          },
+          "municipality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipality"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StationCurrentCngPriceResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "mimit_station_id",
+          "fuel_type",
+          "name",
+          "municipality",
+          "location",
+          "distance_meters",
+          "price"
+        ],
+        "title": "NearbyFuelStation",
+        "type": "object"
+      },
       "NetworkCostBasisResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3655,6 +3733,10 @@
             "maxItems": 32,
             "title": "Excluded Mimit Station Ids",
             "type": "array"
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "include_closed": {
             "default": false,
@@ -4579,6 +4661,10 @@
             "description": "Optional remaining CNG road range from the route origin. Candidates beyond this inclusive limit are excluded after the routing matrix is evaluated.",
             "title": "Estimated Remaining Cng Range Km"
           },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
+          },
           "include_closed": {
             "default": false,
             "description": "Include stations evaluated as closed at ETA with a zero opening score. Unknown opening state remains included regardless of this option.",
@@ -4934,7 +5020,10 @@
             "type": "number"
           },
           "price_selection": {
-            "const": "lowest_current_cng_unit_price",
+            "enum": [
+              "lowest_current_cng_unit_price",
+              "lowest_current_lpg_unit_price"
+            ],
             "title": "Price Selection",
             "type": "string"
           },
@@ -5440,6 +5529,10 @@
             "title": "Estimated Remaining Cng Range Km",
             "type": "number"
           },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
+          },
           "language": {
             "anyOf": [
               {
@@ -5603,6 +5696,10 @@
           },
           "destination": {
             "$ref": "#/components/schemas/CoordinateRequest"
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "language": {
             "anyOf": [
@@ -6093,10 +6190,8 @@
             "type": "string"
           },
           "fuel_type": {
-            "const": "cng",
-            "default": "cng",
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "ingested_at": {
             "format": "date-time",
@@ -7351,6 +7446,15 @@
               "description": "Optional timezone-aware arrival instant for opening evaluation.",
               "title": "Arrival At"
             }
+          },
+          {
+            "in": "query",
+            "name": "fuel_type",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FuelType",
+              "default": "cng"
+            }
           }
         ],
         "responses": {
@@ -8062,6 +8166,137 @@
         "summary": "Road Context",
         "tags": [
           "enforcement"
+        ]
+      }
+    },
+    "/api/v1/fuel/stations": {
+      "get": {
+        "operationId": "nearby_fuel_stations_api_v1_fuel_stations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "latitude",
+            "required": true,
+            "schema": {
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Latitude",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "longitude",
+            "required": true,
+            "schema": {
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Longitude",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fuel_type",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FuelType",
+              "default": "cng"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_meters",
+            "required": false,
+            "schema": {
+              "default": 20000,
+              "maximum": 100000,
+              "minimum": 100,
+              "title": "Radius Meters",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "query",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Query",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/NearbyFuelStation"
+                  },
+                  "title": "Response Nearby Fuel Stations Api V1 Fuel Stations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid Compass API credentials."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Nearby Fuel Stations",
+        "tags": [
+          "stations"
         ]
       }
     },

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from compass.candidates.domain import CorridorPolicy
 from compass.detours.domain import NetworkCostBasis, NetworkDetourPolicy, NetworkDetourResult
 from compass.detours.service import evaluate_cng_detours
+from compass.fuels import FuelType
 from compass.models import (
     OsmFeature,
     Station,
@@ -58,6 +59,7 @@ async def rank_cng_candidates(
         network_result,
         include_closed=request.include_closed,
         ranking_policy=ranking_policy,
+        fuel_type=request.network_request.corridor_request.fuel_type,
     )
 
 
@@ -69,12 +71,14 @@ def rank_network_candidates(
     ranking_policy: RankingPolicy,
     enrichments: Mapping[int, CandidateEnrichment] | None = None,
     enrichment_queries: int | None = None,
+    fuel_type: FuelType = FuelType.CNG,
 ) -> RankedCandidatesResult:
     """Enrich and rank an already bounded set of road-network candidates."""
     if enrichments is None:
         enrichments = load_candidate_enrichments(
             session,
             (candidate.station.station_id for candidate in network_result.candidates),
+            fuel_type=fuel_type,
         )
         executed_enrichment_queries = 1 if network_result.candidates else 0
     else:
@@ -169,7 +173,7 @@ def rank_network_candidates(
 
 
 def load_candidate_enrichments(
-    session: Session, station_ids: Iterable[int]
+    session: Session, station_ids: Iterable[int], *, fuel_type: FuelType = FuelType.CNG
 ) -> dict[int, CandidateEnrichment]:
     unique_station_ids = tuple(dict.fromkeys(station_ids))
     if not unique_station_ids:
@@ -204,7 +208,7 @@ def load_candidate_enrichments(
             StationCurrentPrice,
             and_(
                 StationCurrentPrice.station_id == Station.id,
-                StationCurrentPrice.fuel_type == "cng",
+                StationCurrentPrice.fuel_type == fuel_type,
             ),
         )
         .outerjoin(StationPrice, StationPrice.id == StationCurrentPrice.station_price_id)

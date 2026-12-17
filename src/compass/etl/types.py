@@ -3,6 +3,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
+from compass.fuels import FuelType
+
 
 @dataclass(frozen=True)
 class MimitStationRecord:
@@ -27,6 +29,7 @@ class MimitPriceRecord:
     dataset_date: date | None
     station_id: str
     source_fuel_name: str
+    fuel_type: FuelType
     unit_price: Decimal
     is_self_service: bool
     observed_at: datetime

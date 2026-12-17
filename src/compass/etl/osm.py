@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from compass.etl.types import OsmCngFeature, ParsedDataset
+from compass.fuels import osm_fuel_mask
 
 
 class OsmParseError(ValueError):
@@ -51,7 +52,7 @@ def parse_cng_features(payload: bytes) -> tuple[ParsedDataset[OsmCngFeature], da
         tags = element.get("tags") or {}
         if osm_type not in {"node", "way", "relation"} or not isinstance(osm_id, int):
             continue
-        if tags.get("amenity") != "fuel" or tags.get("fuel:cng") != "yes":
+        if tags.get("amenity") != "fuel" or not osm_fuel_mask(tags):
             continue
         identity = (osm_type, osm_id)
         if identity in seen:

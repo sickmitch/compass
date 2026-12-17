@@ -90,7 +90,7 @@ def test_station_detail_exposes_provenance_price_freshness_and_opening_at_eta(
 ) -> None:
     monkeypatch.setattr(
         "compass.api.stations.load_station_detail",
-        lambda _session, station_id: _station() if station_id == "43690" else None,
+        lambda _session, station_id, _fuel: _station() if station_id == "43690" else None,
     )
     app.dependency_overrides[get_session] = _override_session
     try:
@@ -123,7 +123,7 @@ def test_station_detail_uses_stable_not_found_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "compass.api.stations.load_station_detail", lambda _session, _station_id: None
+        "compass.api.stations.load_station_detail", lambda _session, _station_id, _fuel: None
     )
     app.dependency_overrides[get_session] = _override_session
     try:
@@ -142,7 +142,7 @@ def test_station_detail_rejects_naive_arrival_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "compass.api.stations.load_station_detail", lambda _session, _station_id: _station()
+        "compass.api.stations.load_station_detail", lambda _session, _station_id, _fuel: _station()
     )
     app.dependency_overrides[get_session] = _override_session
     try:
@@ -197,7 +197,7 @@ def test_route_with_selected_cng_stop_returns_exactly_two_legs(
         return provider
 
     monkeypatch.setattr(
-        "compass.api.stations.load_station_detail", lambda _session, _station_id: _station()
+        "compass.api.stations.load_station_detail", lambda _session, _station_id, _fuel: _station()
     )
     app.dependency_overrides[get_session] = _override_session
     app.dependency_overrides[get_routing_provider] = override_provider
@@ -261,7 +261,7 @@ def test_route_with_selected_stop_rejects_unusable_station(
 ) -> None:
     monkeypatch.setattr(
         "compass.api.stations.load_station_detail",
-        lambda _session, _station_id: station,
+        lambda _session, _station_id, _fuel: station,
     )
     app.dependency_overrides[get_session] = _override_session
     try:

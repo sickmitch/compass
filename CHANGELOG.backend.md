@@ -6,6 +6,22 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+### Added
+
+- Ingest and reconcile MIMIT LPG and Geofabrik OSM fuel metadata in the same
+  refresh as CNG. One physical station keeps its MIMIT ID and independent
+  product prices, service modes and units.
+- Select LPG in API v1 station queries, detour ranking and trip planning. Calls
+  from existing Android clients keep the CNG default. Migration `0007` is additive.
+- Publish a verified CNG/LPG inventory inside each regional offline package.
+  Updated Android clients can find fuel stations and route through a manual stop
+  without a connection.
+
+### Changed
+
+- Reuse the last committed reconciliation when source inputs and policy are
+  identical. Bound price-history materialization during changed imports.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

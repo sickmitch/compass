@@ -3,6 +3,7 @@ from decimal import Decimal
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
+from compass.fuels import FUELS, FuelType
 from compass.stations.domain import (
     StationCurrentPriceRecord,
     StationDetail,
@@ -11,7 +12,9 @@ from compass.stations.domain import (
 )
 
 
-def load_station_detail(session: Session, mimit_station_id: str) -> StationDetail | None:
+def load_station_detail(
+    session: Session, mimit_station_id: str, fuel_type: FuelType = FuelType.CNG
+) -> StationDetail | None:
     """Load one station and all its current CNG service-mode prices in one query."""
     rows = session.execute(
         text(
@@ -28,15 +31,16 @@ def load_station_detail(session: Session, mimit_station_id: str) -> StationDetai
             "l.match_method, l.confidence, l.distance_meters, l.is_manual "
             "FROM stations AS s "
             "LEFT JOIN station_current_prices AS cp "
-            "  ON cp.station_id = s.id AND cp.fuel_type = 'cng' "
+            "  ON cp.station_id = s.id AND cp.fuel_type = :fuel_type "
             "LEFT JOIN station_prices AS p ON p.id = cp.station_price_id "
             "LEFT JOIN station_osm_links AS l ON l.station_id = s.id "
             "LEFT JOIN osm_cng_features AS o "
             "  ON o.id = l.osm_feature_id AND o.is_active "
-            "WHERE s.mimit_station_id = :mimit_station_id "
+            "WHERE s.mimit_station_id = :mimit_station_id AND (s.fuel_mask & :fuel_mask) <> 0 "
             "ORDER BY p.service_mode, p.id"
         ),
-        {"mimit_station_id": mimit_station_id},
+        {"mimit_station_id": mimit_station_id, "fuel_type": fuel_type,
+         "fuel_mask": FUELS[fuel_type].bit},
     ).all()
     if not rows:
         return None
@@ -99,6 +103,7 @@ def load_station_detail(session: Session, mimit_station_id: str) -> StationDetai
 def load_station_route_points(
     session: Session,
     mimit_station_ids: tuple[str, ...],
+    fuel_type: FuelType = FuelType.CNG,
 ) -> dict[str, StationRoutePoint]:
     """Load the routing fields for an ordered station itinerary in one query."""
     if not mimit_station_ids:
@@ -108,11 +113,11 @@ def load_station_route_points(
         "s.province, ST_Y(s.location::geometry) AS latitude, "
         "ST_X(s.location::geometry) AS longitude, s.is_active "
         "FROM stations AS s "
-        "WHERE s.mimit_station_id IN :mimit_station_ids"
+        "WHERE s.mimit_station_id IN :mimit_station_ids AND (s.fuel_mask & :fuel_mask) <> 0"
     ).bindparams(bindparam("mimit_station_ids", expanding=True))
     rows = session.execute(
         statement,
-        {"mimit_station_ids": mimit_station_ids},
+        {"mimit_station_ids": mimit_station_ids, "fuel_mask": FUELS[fuel_type].bit},
     ).all()
     return {
         row.mimit_station_id: StationRoutePoint(

@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from compass.fuels import FuelType
 from compass.routing.domain import BaseRoute, RouteRequest
 
 
@@ -57,6 +58,7 @@ class CorridorCandidateRequest:
     route: RouteRequest
     effective_cng_range_km: float
     excluded_mimit_station_ids: tuple[str, ...] = ()
+    fuel_type: FuelType = FuelType.CNG
 
     def __post_init__(self) -> None:
         if self.effective_cng_range_km <= 0:

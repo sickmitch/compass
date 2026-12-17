@@ -1,4 +1,4 @@
-"""Extract CNG and enforcement evidence from one Geofabrik OSM snapshot."""
+"""Extract fuel and enforcement evidence from one Geofabrik OSM snapshot."""
 
 from collections.abc import Iterable
 from datetime import datetime
@@ -6,6 +6,8 @@ from pathlib import Path
 
 import osmium
 from osmium.osm import NODE, RELATION, WAY
+
+from compass.fuels import OSM_FUEL_TAGS
 
 KINDS = {"n": "node", "w": "way", "r": "relation"}
 
@@ -25,7 +27,9 @@ def _element(obj, kind: str) -> dict:
 
 
 def _is_fuel(obj) -> bool:
-    return obj.tags.get("amenity") == "fuel" and obj.tags.get("fuel:cng") == "yes"
+    return obj.tags.get("amenity") == "fuel" and any(
+        obj.tags.get(key) == value for key, value in OSM_FUEL_TAGS
+    )
 
 
 def _members(relations: Iterable[dict], kind: str) -> set[int]:
@@ -78,7 +82,7 @@ def extract(path: Path) -> tuple[dict, dict]:
     control_relations = {}
     fuel_relations = {}
     for obj in osmium.FileProcessor(path, NODE).with_filter(
-        osmium.filter.TagFilter(("fuel:cng", "yes"), ("highway", "speed_camera"))
+        osmium.filter.TagFilter(*OSM_FUEL_TAGS, ("highway", "speed_camera"))
     ):
         node = _element(obj, "node")
         if _is_fuel(obj):
@@ -87,7 +91,7 @@ def extract(path: Path) -> tuple[dict, dict]:
             controls.append(node)
             nodes[obj.id] = node
     for obj in osmium.FileProcessor(path, RELATION).with_filter(
-        osmium.filter.TagFilter(("fuel:cng", "yes"), ("type", "enforcement"))
+        osmium.filter.TagFilter(*OSM_FUEL_TAGS, ("type", "enforcement"))
     ):
         if _is_fuel(obj):
             fuel_relations[obj.id] = _element(obj, "relation")
@@ -140,6 +144,6 @@ def extract(path: Path) -> tuple[dict, dict]:
     ]
     # A boundary relation can legitimately have unresolved members; pass them to quarantine.
     if not fuel or not (controls or control_relations):
-        raise ValueError("Incomplete OSM extraction: CNG or enforcement inventory is empty")
+        raise ValueError("Incomplete OSM extraction: fuel or enforcement inventory is empty")
     return ({"observed_at": observed_at, "elements": fuel},
             {"elements": control_elements})

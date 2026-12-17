@@ -96,6 +96,10 @@ class RawMimitStation(Base):
 class RawMimitCngPrice(Base):
     __tablename__ = "raw_mimit_cng_prices"
     __table_args__ = (
+        CheckConstraint(
+            "(fuel_type = 'cng' AND unit = 'kg') OR (fuel_type = 'lpg' AND unit = 'l')",
+            name="ck_raw_mimit_cng_prices_fuel_unit",
+        ),
         UniqueConstraint("ingestion_run_id", "source_row_number", name="uq_mimit_price_run_row"),
         Index("ix_raw_mimit_cng_prices_station_id", "mimit_station_id"),
     )
@@ -153,6 +157,7 @@ class Station(Base):
     __tablename__ = "stations"
     __table_args__ = (
         Index("ix_stations_location_gist", "location", postgresql_using="gist"),
+        CheckConstraint("fuel_mask BETWEEN 1 AND 3", name="ck_stations_fuel_mask"),
         Index("ix_stations_normalized_name", "normalized_name"),
     )
 
@@ -177,6 +182,7 @@ class Station(Base):
         Geography(geometry_type="POINT", srid=4326, spatial_index=False), nullable=True
     )
     location_source: Mapped[str | None] = mapped_column(String(32))
+    fuel_mask: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     source_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     field_provenance: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
@@ -193,6 +199,7 @@ class OsmFeature(Base):
     __table_args__ = (
         UniqueConstraint("osm_type", "osm_id", name="uq_osm_cng_feature_identity"),
         Index("ix_osm_cng_features_location_gist", "location", postgresql_using="gist"),
+        CheckConstraint("fuel_mask BETWEEN 1 AND 3", name="ck_osm_cng_features_fuel_mask"),
         Index("ix_osm_cng_features_normalized_name", "normalized_name"),
     )
 
@@ -215,6 +222,7 @@ class OsmFeature(Base):
         Geography(geometry_type="POINT", srid=4326, spatial_index=False), nullable=True
     )
     tags: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    fuel_mask: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     source_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
@@ -228,6 +236,10 @@ class OsmFeature(Base):
 class StationPrice(Base):
     __tablename__ = "station_prices"
     __table_args__ = (
+        CheckConstraint(
+            "(fuel_type = 'cng' AND unit = 'kg') OR (fuel_type = 'lpg' AND unit = 'l')",
+            name="ck_station_prices_fuel_unit",
+        ),
         UniqueConstraint(
             "station_id",
             "fuel_type",
@@ -262,7 +274,10 @@ class StationPrice(Base):
 
 class StationCurrentPrice(Base):
     __tablename__ = "station_current_prices"
-    __table_args__ = (UniqueConstraint("station_price_id", name="uq_current_station_price_row"),)
+    __table_args__ = (
+        UniqueConstraint("station_price_id", name="uq_current_station_price_row"),
+        CheckConstraint("fuel_type IN ('cng', 'lpg')", name="ck_station_current_prices_fuel_type"),
+    )
 
     station_id: Mapped[int] = mapped_column(
         ID_TYPE, ForeignKey("stations.id", ondelete="CASCADE"), primary_key=True
