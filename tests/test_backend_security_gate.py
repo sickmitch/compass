@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ def run_record(number, **overrides):
         "event": "push",
         "status": "completed",
         "conclusion": "success",
+        "updated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "html_url": f"https://github.com/{REPOSITORY}/actions/runs/{number}",
         **overrides,
     }
@@ -65,6 +67,7 @@ def test_reuses_success_from_the_dispatched_main_commit(check_gate):
         run_record(3, head_branch="feature"),
         run_record(4, head_repository={"full_name": "fork/compass"}),
         run_record(5, event="pull_request"),
+        run_record(6, event="schedule"),
     ])
     assert result.returncode == 0
     assert "/actions/runs/1" in result.stdout
@@ -86,3 +89,11 @@ def test_failed_newest_gate_cannot_fall_back_to_an_older_success(check_gate, con
     result = check_gate([run_record(1), run_record(2, conclusion=conclusion)])
     assert result.returncode != 0
     assert f"ended with {conclusion}" in result.stderr
+
+
+def test_stale_success_requires_rerunning_the_exact_commit(check_gate):
+    yesterday = (datetime.now(UTC) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    result = check_gate([run_record(1, updated_at=yesterday)])
+    assert result.returncode != 0
+    assert "older than 24 hours" in result.stderr
+    assert "/actions/runs/1" in result.stderr

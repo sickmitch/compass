@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Wait for Security Gates on the commit selected by the release dispatch.
+# Wait for Security Gates on the exact main commit selected for release.
 set -euo pipefail
 
 workflow="repos/${GITHUB_REPOSITORY:?}/actions/workflows/security.yml/runs"
 sha=${GITHUB_SHA:?}
 
-for ((attempt = 0; attempt < 90; attempt++)); do
+for ((attempt = 0; attempt < 150; attempt++)); do
     run=$(gh api --method GET "$workflow" -f branch=main -f head_sha="$sha" -F per_page=100 |
         jq -c --arg sha "$sha" --arg repository "$GITHUB_REPOSITORY" '
             [.workflow_runs[] | select(
@@ -18,6 +18,10 @@ for ((attempt = 0; attempt < 90; attempt++)); do
         conclusion=$(jq -er '.conclusion' <<< "$run")
         if [[ $conclusion != success ]]; then
             echo "Security Gates for $sha ended with $conclusion. Inspect or rerun $url." >&2
+            exit 1
+        fi
+        if ! jq -e '(.updated_at | fromdateiso8601) >= (now - 86400)' <<< "$run" >/dev/null; then
+            echo "Security Gates for $sha are older than 24 hours or have an invalid timestamp. Rerun $url." >&2
             exit 1
         fi
         echo "Reusing Security Gates for $sha from $url"

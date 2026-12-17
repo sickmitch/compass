@@ -4,7 +4,6 @@ on:
   pull_request:
   push:
     branches: [main, security/public-exposure-hardening]
-  workflow_call:
   workflow_dispatch:
   schedule:
     - cron: '17 5 * * 1'
@@ -13,7 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: security-${{ github.workflow }}-${{ github.ref }}
+  # Main commits are release candidates. Keep their results even when main advances.
+  group: security-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
