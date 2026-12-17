@@ -318,7 +318,8 @@ fun RoutePlannerScreen(
             dismissButton = {
                 CompassTextButton(
                     onClick = viewModel::recalculateWithoutHighways,
-                    enabled = cngAvailable || (state.selectedRoute == null && state.selectedItineraryRoute == null),
+                    enabled = cngAvailable || (state.selectedItineraryRoute == null &&
+                        (state.selectedRoute == null || manualFuelAvailable)),
                 ) {
                     Text("Ricalcola senza")
                 }
@@ -579,6 +580,7 @@ fun RoutePlannerScreen(
                     PlannerStage.INTERMEDIATE_STOPS -> IntermediateStopsContent(
                         searchAvailable = searchAvailable,
                         cngAvailable = manualFuelAvailable,
+                        predictiveAvailable = cngAvailable,
                         route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
                         stops = state.plannedIntermediateStops,
                         mode = state.intermediateStopsMode,
@@ -1357,6 +1359,7 @@ private fun MapPointPickerContent(
 private fun IntermediateStopsContent(
     searchAvailable: Boolean,
     cngAvailable: Boolean,
+    predictiveAvailable: Boolean,
     route: RoutePreview,
     stops: List<PlannedIntermediateStop>,
     mode: IntermediateStopsMode,
@@ -1616,7 +1619,7 @@ private fun IntermediateStopsContent(
                 CompassButton(
                     onClick = onCalculate,
                     enabled = (stops.isNotEmpty() || mode == IntermediateStopsMode.CNG_PLAN) &&
-                        !isCalculating && (mode != IntermediateStopsMode.CNG_PLAN || cngAvailable),
+                        !isCalculating && (mode != IntermediateStopsMode.CNG_PLAN || predictiveAvailable),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (isCalculating) {

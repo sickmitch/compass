@@ -449,7 +449,15 @@ class RoutePlannerViewModel(
                     PlannerOperation.SELECTED_ROUTE,
                 ) || (state.operation == PlannerOperation.HIGHWAY_RECALCULATION &&
                     (state.selectedRoute != null || state.selectedItineraryRoute != null))
-                if (!available && calculatingCng) {
+                val manualFuelOperation = state.pendingActiveFuelChange == null && when (state.operation) {
+                    PlannerOperation.CNG_CANDIDATES -> true
+                    PlannerOperation.SELECTED_ROUTE -> state.stage == PlannerStage.CNG_CANDIDATES
+                    PlannerOperation.HIGHWAY_RECALCULATION -> state.selectedRoute != null &&
+                        state.selectedItineraryRoute == null
+                    else -> false
+                }
+                val canUseLocalFuelGraph = manualFuelOperation && offlineRoutingStatus.value.ready
+                if (!available && calculatingCng && !canUseLocalFuelGraph) {
                     requestJob?.cancel()
                     mutableUiState.value = mutableUiState.value.copy(operation = null, pendingStation = null)
                     requireCngServer()
@@ -662,7 +670,8 @@ class RoutePlannerViewModel(
     fun recalculateWithoutHighways() {
         val state = mutableUiState.value
         if (!state.highwayConfirmationPromptVisible || state.isBusy) return
-        if ((state.selectedItineraryRoute != null || state.selectedRoute != null) && !requireCngServer()) return
+        if (state.selectedItineraryRoute != null && !requireCngServer()) return
+        if (state.selectedRoute != null && !requireCngServer(allowOffline = true)) return
         requestJob?.cancel()
         requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
             mutableUiState.value = state.copy(

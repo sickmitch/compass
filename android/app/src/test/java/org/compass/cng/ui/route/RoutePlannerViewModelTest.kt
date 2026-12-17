@@ -261,6 +261,39 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun lossOfBackendDoesNotCancelManualLpgSearchWhenOfflineRoutingCanTakeOver() = runTest {
+        val availability = org.compass.cng.offline.BackendAvailability()
+        val lpg = org.compass.cng.domain.fuel.FuelType.LPG
+        val status = kotlinx.coroutines.flow.MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus(
+            packages = listOf(org.compass.cng.offline.OfflineRoutingPackage("regional", "Nord-Est", "fixture", 1024,
+                fuels = setOf(lpg))),
+        ))
+        val base = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val repository = object : RoutingRepository by base {
+            override suspend fun rankedCngStationsAlongItinerary(
+                origin: Coordinate, destination: Coordinate, intermediateStops: List<Coordinate>,
+                effectiveCngRangeKm: Double, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
+                allowHighways: Boolean,
+            ): RankedCngStations {
+                assertEquals(lpg, org.compass.cng.domain.fuel.routingFuel())
+                availability.serverResponded(false)
+                kotlinx.coroutines.delay(100)
+                return sampleRankedStations()
+            }
+        }
+        val vm = RoutePlannerViewModel(repository, backendAvailability = availability, offlineRoutingStatus = status)
+        runCurrent()
+        vm.updateManualFuel(lpg)
+        vm.openAddStop()
+        vm.updateEffectiveRange("350")
+        vm.searchCngStations()
+        advanceUntilIdle()
+        assertFalse(vm.cngAvailable.value)
+        assertEquals(PlannerStage.CNG_CANDIDATES, vm.uiState.value.stage)
+        assertEquals(sampleRankedStations(), vm.uiState.value.rankedStations)
+    }
+
+    @Test
     fun spokenMetanoOpensExistingCngWorkflowWithoutPlacesSearch() = runTest {
         val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
         val viewModel = RoutePlannerViewModel(repository)
