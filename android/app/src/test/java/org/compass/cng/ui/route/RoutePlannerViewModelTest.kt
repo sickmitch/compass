@@ -6,9 +6,11 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.compass.cng.data.preferences.migratedManualFuel
 import org.compass.cng.domain.RoutePreviewException
 import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RouteOriginDirection
@@ -2595,6 +2597,89 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun lpgVehicleOverridesManualFuelAndEditDoesNotPersistTripRange() = runTest {
+        val profiles = InMemoryVehicleProfileRepository()
+        val manual = org.compass.cng.domain.preferences.InMemoryAppPreferencesRepository()
+        val vm = RoutePlannerViewModel(
+            routingRepository = FakeRoutingRepository(Result.success(sampleRoute())),
+            vehicleProfileRepository = profiles, appPreferencesRepository = manual,
+        )
+        val lpg = org.compass.cng.domain.fuel.FuelType.LPG
+        val cng = org.compass.cng.domain.fuel.FuelType.CNG
+        vm.editVehicleProfile(null)
+        vm.updateVehicleProfileName("Sandero")
+        vm.updateVehicleProfileFuel(lpg)
+        vm.updateVehicleProfileCngRange("480")
+        vm.updateVehicleProfileGasolineRange("0")
+        assertTrue(vm.saveVehicleProfile())
+        assertNull(profiles.load().selectedProfileId)
+        val saved = profiles.load().profiles.single()
+        vm.selectVehicleProfile(saved.id)
+        assertEquals(lpg, vm.uiState.value.effectiveFuelType)
+        assertEquals("480", vm.uiState.value.effectiveRangeKmInput)
+        vm.updateEffectiveRange("420")
+        assertEquals(480.0, profiles.load().profiles.single().effectiveCngRangeKm, 0.0)
+        vm.clearVehicleProfileSelection()
+        assertEquals(cng, vm.uiState.value.effectiveFuelType)
+        assertEquals(RoutePlannerUiState.DEFAULT_EFFECTIVE_RANGE_KM, vm.uiState.value.effectiveRangeKmInput)
+        vm.updateManualFuel(lpg)
+        assertEquals("", vm.uiState.value.effectiveRangeKmInput)
+        val recreated = RoutePlannerViewModel(
+            routingRepository = FakeRoutingRepository(Result.success(sampleRoute())),
+            vehicleProfileRepository = profiles, appPreferencesRepository = manual,
+        )
+        assertEquals(lpg, recreated.uiState.value.effectiveFuelType)
+        recreated.updateManualFuel(cng)
+        recreated.selectVehicleProfile(saved.id)
+        recreated.editVehicleProfile(saved)
+        recreated.updateVehicleProfileName("Sandero GPL")
+        assertTrue(recreated.saveVehicleProfile())
+        assertEquals(saved.id, profiles.load().selectedProfileId)
+        recreated.deleteVehicleProfile(saved.id)
+        assertNull(profiles.load().selectedProfileId)
+        assertEquals(cng, recreated.uiState.value.effectiveFuelType)
+    }
+
+    @Test
+    fun activeFuelChangeKeepsOriginalRouteUntilSafeReplacementIsConfirmed() = runTest {
+        val session = NavigationSession()
+        val route = sampleSelectedRoute().toNavigationRoute()
+        session.preview(route)
+        session.start()
+        val repository = FakeRoutingRepository(
+            baseResult = Result.success(sampleRoute()),
+            predictiveResult = Result.success(samplePredictiveSuggestion(PredictiveSuggestionState.NOT_NEEDED)),
+        )
+        val vm = RoutePlannerViewModel(routingRepository = repository, navigationSession = session)
+        val cng = org.compass.cng.domain.fuel.FuelType.CNG
+        val lpg = org.compass.cng.domain.fuel.FuelType.LPG
+        vm.updateManualFuel(lpg)
+        assertEquals(lpg, vm.uiState.value.pendingActiveFuelChange?.fuelType)
+        assertEquals(route, session.state.value.route)
+        assertEquals(cng, vm.uiState.value.effectiveFuelType)
+        vm.confirmActiveFuelChange("480", "10")
+        advanceUntilIdle()
+        assertEquals(route, session.state.value.route)
+        assertEquals(cng, vm.uiState.value.effectiveFuelType)
+        vm.confirmActiveFuelChange("480", "380")
+        advanceUntilIdle()
+        assertEquals(lpg, vm.uiState.value.effectiveFuelType)
+        assertEquals(lpg, session.state.value.route?.fuelType)
+        assertEquals(route.destination, session.state.value.route?.destination)
+        assertTrue(requireNotNull(session.state.value.route).fuelStops.isEmpty())
+    }
+
+    @Test
+    fun initialFuelSelectionDifferentiatesNewInstallAndUpgrade() {
+        assertNull(migratedManualFuel(null, initialized = false, existingInstall = false))
+        assertEquals(org.compass.cng.domain.fuel.FuelType.CNG,
+            migratedManualFuel(null, initialized = false, existingInstall = true))
+        assertNull(migratedManualFuel("", initialized = true, existingInstall = true))
+        assertEquals(org.compass.cng.domain.fuel.FuelType.LPG,
+            migratedManualFuel("lpg", initialized = true, existingInstall = true))
+    }
+
+    @Test
     fun selectedVehicleProfilePrefillsCngAndGasolinePolicyAcrossViewModels() = runTest {
         val profiles = InMemoryVehicleProfileRepository()
         val first = RoutePlannerViewModel(
@@ -2603,12 +2688,13 @@ class RoutePlannerViewModelTest {
         )
         first.openVehicleProfiles()
         first.updateVehicleProfileName("Panda Natural Power")
+        first.updateVehicleProfileFuel(org.compass.cng.domain.fuel.FuelType.CNG)
         first.updateVehicleProfileCngRange("240")
         first.updateVehicleProfileCngReserve("25")
         first.updateVehicleProfileGasolineRange("520")
         first.updateVehicleProfileGasolineReserve("50")
 
-        first.saveVehicleProfile()
+        first.saveVehicleProfile(select = true)
 
         assertEquals("Panda Natural Power", first.uiState.value.vehicleProfiles.selectedProfile?.name)
         assertEquals("240", first.uiState.value.effectiveRangeKmInput)
@@ -2629,6 +2715,7 @@ class RoutePlannerViewModelTest {
     fun extendedPlanningCanClearASelectedVehicleAndKeepEditableValues() = runTest {
         val profiles = InMemoryVehicleProfileRepository().apply {
             save(VehicleProfile("panda", "Panda", 240.0, 25.0, 520.0, 50.0))
+            select("panda")
         }
         val viewModel = RoutePlannerViewModel(
             routingRepository = FakeRoutingRepository(Result.success(sampleRoute())),
@@ -2669,6 +2756,7 @@ class RoutePlannerViewModelTest {
         )
         val profiles = InMemoryVehicleProfileRepository().apply {
             save(VehicleProfile("panda", "Panda", 300.0, 30.0, 500.0, 30.0))
+            select("panda")
         }
         val viewModel = RoutePlannerViewModel(
             routingRepository = repository,

@@ -1,5 +1,7 @@
 package org.compass.cng.domain.vehicle
 
+import org.compass.cng.domain.fuel.FuelType
+
 data class VehicleProfile(
     val id: String,
     val name: String,
@@ -7,6 +9,7 @@ data class VehicleProfile(
     val cngReserveKm: Double,
     val effectiveGasolineRangeKm: Double,
     val gasolineReserveKm: Double,
+    val fuelType: FuelType = FuelType.CNG,
 ) {
     init {
         require(id.isNotBlank()) { "vehicle profile id must not be blank" }
@@ -19,10 +22,10 @@ data class VehicleProfile(
         require(cngReserveKm >= 0 && cngReserveKm < effectiveCngRangeKm) {
             "CNG reserve must be below effective CNG range"
         }
-        require(effectiveGasolineRangeKm > 0 && effectiveGasolineRangeKm <= 2_000) {
+        require(effectiveGasolineRangeKm in 0.0..2_000.0) {
             "effective gasoline range must be between 0 and 2,000 km"
         }
-        require(gasolineReserveKm >= 0 && gasolineReserveKm < effectiveGasolineRangeKm) {
+        require(gasolineReserveKm == 0.0 || gasolineReserveKm in 0.0..<effectiveGasolineRangeKm) {
             "gasoline reserve must be below effective gasoline range"
         }
     }
@@ -68,7 +71,7 @@ class InMemoryVehicleProfileRepository(
         val profiles = value.profiles.filterNot { it.id == profile.id } + profile
         value = VehicleProfiles(
             profiles = profiles.sortedBy { it.name.lowercase() },
-            selectedProfileId = value.selectedProfileId ?: profile.id,
+            selectedProfileId = value.selectedProfileId,
         )
         return value
     }
@@ -89,7 +92,7 @@ class InMemoryVehicleProfileRepository(
         value = VehicleProfiles(
             profiles = profiles,
             selectedProfileId = if (value.selectedProfileId == profileId) {
-                profiles.firstOrNull()?.id
+                null
             } else {
                 value.selectedProfileId
             },

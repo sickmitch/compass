@@ -20,7 +20,7 @@ def test_driving_surface_has_first_class_cng_card() -> None:
 
     assert 'testTag("navigation_next_cng_stop")' in content
     assert "Aperto all'arrivo" not in content  # Derived by the UI model, not Compose.
-    assert 'Text("Salta o sostituisci la prossima tappa CNG")' in content
+    assert 'Text("Salta o sostituisci la prossima sosta carburante")' in content
     assert "stop.reason" in content
     assert "stop.dwellDuration" in content
     driving_overlay = content.index("ManeuverOverlay(")

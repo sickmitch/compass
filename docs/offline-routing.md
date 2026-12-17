@@ -240,29 +240,20 @@ unit tests use fixture graphs/fake native callbacks and do not establish those r
 
 ## Initial planning
 
-Initial offline planning supports car routes with ordinary intermediate stops.
+Ordinary car routes and waypoints work with compatible regional graph packages.
+Versioned fuel inventories in newer packages include MIMIT CNG and LPG
+stations, service modes, prices and observation times alongside the same graph.
+The importer checks the inventory size and SHA-256 before switching packages.
+Older installed graphs handle ordinary stops. Compass prompts for an area
+update when an offline fuel query needs a missing inventory.
 
-`OfflinePlanningRepository` decorates the existing HTTP repository for direct/waypoint
-planning only. An unreachable backend or an eight-second deadline falls back to the installed
-regional package; known offline state bypasses HTTP. Highway exclusions, origin heading,
-ordered legs, distances, nominal durations and explicit destination selection are preserved.
-Native calls remain serialized off the UI thread. Authentication, invalid/no-route responses
-and caller cancellation do not silently trigger fallback.
-
-While the activity is visible, network changes and routing request failures trigger
-a backend probe. LAN-only connections can reach a self-hosted backend. A successful
-probe or routing request restores CNG commands.
-
-When unavailable, CNG stop search, station selection, whole CNG planning and replacement are
-disabled/dimmed. Pending CNG calculations are cancelled without discarding the base route.
-Ordinary stops can still be added, reordered, removed and calculated with the local graph.
-Existing navigation retains its prior CNG stops/range/dwell through the accepted rerouting
-flow; this is not a new offline CNG ranking engine.
-
-Select endpoints/stops using **favorites, coordinates, current GPS position or map points**.
-New address/Google Places/POI search still requires the backend. The package does not include
-the visual basemap: only cached map imagery may be available. Walking, cycling and new CNG selection require the backend.
-A car route outside the installed graph fails explicitly; coverage is not extended by fallback.
+With an updated package, Android can search nearby stations and calculate a
+manual detour via the selected product. It bounds road-network candidate checks,
+retains the product on the route and shows the age of cached prices. Opening
+hours are not evaluated offline. Automatic refuelling plans, live price and
+opening status, Google Places search, walking and cycling require the backend.
+Endpoints and personal stops still work through favorites, coordinates, GPS or
+map selection. Basemap availability is independent of the graph data.
 
 ### Initial planning checks
 
@@ -272,12 +263,12 @@ A car route outside the installed graph fails explicitly; coverage is not extend
    ETA and local-route status; start navigation without first calculating online.
 3. Add two ordinary stops from favorites/map, reorder/delete one, calculate and start. Verify
    stop order, distance/time and unchanged destination; repeat with highways excluded.
-4. CNG buttons must be dimmed and untappable in preview, Add stop and any CNG page left open
-   before disconnection. Losing connectivity during CNG calculation must stop the busy state
-   and preserve the ordinary route. Repeat with the backend unreachable but Wi-Fi active.
+4. With an updated area, search and select a manual CNG stop in airplane mode.
+   Switch to GPL and repeat. Check the unit and observation timestamp for a dual-fuel station.
+   With an older area, expect an update message and working ordinary routing.
 5. In the trip planner, check the offline icon next to Settings. The map screens omit
    the icon. Restore access while the app stays visible and check that the icon disappears
-   and CNG actions return after the first successful probe. New routes prefer the backend.
+   and automatic fuel planning returns after the first successful probe. New routes prefer the backend.
 6. Test outside coverage and walking/cycling without a server: no invented route or silent
    mode change. Confirm existing offline off-route recalculation still behaves as before.
 

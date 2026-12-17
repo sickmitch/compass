@@ -129,3 +129,6 @@ the recorded pre-release Git revision and private configuration and use the reco
 local images. Preserve volumes and scheduled job state. If reverting code requires
 an older schema, use the release-specific restore or forward-fix procedure and
 reconcile subsequent writes. Alembic downgrade requires a separate reviewed decision.
+
+See the [multi-fuel deploy and rollback procedure](fuels-and-vehicles.md#deploy-e-migrazione)
+for backend 0.4.0 and Alembic revision 0007.

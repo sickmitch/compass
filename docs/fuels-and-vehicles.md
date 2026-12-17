@@ -1,0 +1,123 @@
+# Carburanti e veicoli in Compass
+
+Compass offre Metano (CNG) e GPL. I prezzi MIMIT sono espressi in €/kg per
+`cng` e €/l per `lpg`, con osservazione, provenienza e servizio separati.
+Un impianto che vende entrambi i prodotti mantiene un solo ID MIMIT.
+Geofabrik aggiunge i metadati OSM nello stesso passaggio per `fuel:cng=yes`
+e `fuel:lpg=yes`.
+
+Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
+Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
+**Impostazioni → Gestione → Carburante di riferimento** per cambiarla.
+In **I miei veicoli** puoi salvare più veicoli e sceglierne uno. Il veicolo
+selezionato determina carburante e autonomie piene per i nuovi viaggi.
+**Nessun veicolo** ripristina la preferenza manuale. L'autonomia residua va
+stimata separatamente e le modifiche a un viaggio non riscrivono il profilo.
+Durante un viaggio con soste carburante il cambio richiede conferma,
+un'autonomia residua stimata e il ricalcolo verificato delle soste. Destinazione
+e tappe personali vengono riutilizzate.
+
+Il pulsante carburante della mappa cerca entro 20 km dal GPS. Nel viaggio, usa
+**Aggiungi tappe → Sosta CNG/GPL** oppure il piano automatico del backend.
+Per la ricerca offline installa le aree aggiornate. Le offerte locali mostrano
+l'osservazione MIMIT e possono essere superate. Gli orari offline non sono
+valutati all'arrivo. Il piano automatico con riserve, gli orari valutati e la
+ricerca di indirizzi richiedono il backend per entrambi i prodotti.
+
+## Pubblicazione backend
+
+Dopo aver integrato la feature in `main`, usa il workflow
+[Backend release](backend-release.md). Il commit `feat` determina l'incremento
+MINOR da 0.3.0 a 0.4.0. Rivedi il PR generato e uniscilo prima di pubblicare.
+
+```bash
+gh workflow run backend-release.yml --repo sickmitch/compass --ref main -f operation=prepare
+gh run list --repo sickmitch/compass --workflow backend-release.yml --limit 5
+# Dopo aver verificato e unito il PR di release.
+gh workflow run backend-release.yml --repo sickmitch/compass --ref main \
+  -f operation=publish -f version=0.4.0
+```
+
+Approva l'ambiente protetto solo per la revisione verificata. Android 0.30.0
+(versionCode 128) ha il suo processo di firma e release. Il contratto API resta
+`v1`. I client Android precedenti usano CNG omettendo il parametro.
+
+## Deploy e migrazione
+
+Nel checkout di produzione `~/docker/compass`, applica la procedura di
+[backup e verifica dei digest](backend-release.md#deploy-an-approved-release).
+Prima del cambio coordina la finestra, verifica il ripristino del backup e
+attiva la [manutenzione del watchdog](watchdog.md#maintenance-and-shutdown).
+Con i servizi DB e Valhalla già operativi:
+
+```bash
+cd ~/docker/compass
+docker compose exec -T watchdog python3 /opt/compass/watchdog.py maintenance on
+docker compose --profile routing stop scheduled-updates
+git fetch origin tag backend/v0.4.0
+git switch --detach backend/v0.4.0
+docker compose --profile routing --profile jobs config --quiet
+docker compose --profile routing pull --policy always api scheduled-updates
+docker compose --profile jobs run --rm --no-deps -T migrate alembic upgrade head
+docker compose --profile jobs run --rm --no-deps -T migrate alembic current
+docker compose --profile routing up -d --no-deps --no-build --pull never --wait api scheduled-updates watchdog
+docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py cng
+docker compose exec -T watchdog python3 /opt/compass/watchdog.py maintenance off
+```
+
+Attendi `0007 (head)` e verifica che il refresh abbia completato sia MIMIT sia
+normalizzazione. Il comando usa lo stesso lock del job pianificato. Il task
+`cng` mantiene il nome operativo e aggiorna entrambi i carburanti.
+Il ruolo di migrazione richiede la proprietà delle tabelle esistenti. La
+migrazione aggiunge colonne e vincoli alle tabelle esistenti, perciò conserva
+i grant in essere e non richiede un reset.
+
+```bash
+docker compose exec -T db sh -ec \
+  'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT fuel_mask, count(*) FROM stations WHERE is_active GROUP BY fuel_mask ORDER BY fuel_mask;
+SELECT fuel_type, unit, count(*) FROM station_prices GROUP BY fuel_type, unit ORDER BY fuel_type;
+SQL
+```
+
+Le maschere 1, 2 e 3 significano rispettivamente solo CNG, solo GPL ed entrambi.
+Verifica la ricerca e una sosta da un dispositivo con il nuovo client, e
+ripeti la ricerca CNG da un client precedente. Per gli asset, distribuisci
+prima il client compatibile e conserva gli ZIP già verificati previsti dal
+piano di ripristino. Dopo aver verificato il refresh ETL:
+
+```bash
+docker compose --profile offline-build build offline-assets
+docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py offline-assets
+docker compose exec -T scheduled-updates cat /state/offline-lfs.last-success
+```
+
+L'ultimo comando di generazione pubblica sul branch `offline-assets` attraverso
+il processo esistente e richiede il file token LFS. Se lo slot settimanale ha
+già un set locale, il job lo riutilizza. Per ottenere un nuovo set senza
+toccare quello esistente, attendi il prossimo slot settimanale oppure, in una
+finestra libera da altri job, esegui il servizio offline con la data corrente:
+
+```bash
+docker compose --profile jobs run --rm --no-deps -T etl osm-cache
+docker compose --profile offline-build run --rm --no-deps -T offline-assets
+```
+
+Controlla la data del catalogo, poi prova in modalità aereo con GPS e aree
+aggiornate. Una stazione mista deve mostrare prezzi e unità distinti passando
+da CNG a GPL. Il grafo precedente continua a calcolare tragitti ordinari, e
+Compass segnala quando l'area non contiene l'inventario necessario. Un Android
+precedente conserva i suoi grafi già installati e rifiuta i nuovi ZIP estesi.
+
+## Ripristino
+
+Per un guasto di disponibilità del catalogo conserva il set locale verificato
+e i pacchetti già installati. Per un rollback backend, ferma lo scheduler in
+manutenzione, conserva i digest di entrambe le immagini della release target e
+segui il [ripristino PostGIS validato](deployment.md). Coordina il ripristino
+del checkpoint precedente a `0007` con l'operatore del database e riconcilia
+eventuali scritture successive. Riattiva API e scheduler dalla revisione
+corrispondente solo dopo avere verificato ruoli, schema e dati CNG. La
+retrocessione di Alembic disattiva le righe solo GPL e conserva lo storico
+prezzi, ma da sola non rende compatibili gli snapshot misti con l'ETL precedente.
+Un client aggiornato può continuare a usare CNG con il backend precedente.

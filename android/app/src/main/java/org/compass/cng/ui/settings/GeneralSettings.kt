@@ -35,13 +35,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import org.compass.cng.BuildConfig
 import org.compass.cng.domain.preferences.AppThemePreference
 import org.compass.cng.offline.OfflineRoutingSettings
+import androidx.compose.ui.res.stringResource
+import org.compass.cng.R
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.route.RoutePlannerUiState
 import org.compass.cng.ui.theme.CompassOutlinedButton
 import org.compass.cng.update.ClientUpdateViewModel
 import org.compass.cng.voice.VoiceSettings
 
 internal enum class SettingsSection {
-    THEME, ROUTE, OFFLINE, VOICE_SEARCH, VOICE_LICENSES, MANAGEMENT, FAVORITES, CONNECTION, INFO, DEBUG,
+    THEME, ROUTE, OFFLINE, VOICE_SEARCH, VOICE_LICENSES, MANAGEMENT, FUEL, VEHICLES, FAVORITES, CONNECTION, INFO, DEBUG,
 }
 
 internal val AppThemePreference.settingsLabel: String
@@ -62,6 +65,8 @@ internal fun GeneralSettings(
     onTheme: (AppThemePreference) -> Unit,
     onVoice: (Boolean) -> Unit,
     onHighways: (Boolean) -> Unit,
+    onFuel: (FuelType) -> Unit,
+    vehicles: @Composable () -> Unit,
     favorites: @Composable () -> Unit,
     connection: @Composable () -> Unit,
     onRefreshInfo: () -> Unit,
@@ -135,12 +140,36 @@ internal fun GeneralSettings(
             )
         }
         SettingsAccordion(
-            "Gestione", "Preferiti e connessione", Icons.Rounded.Settings,
+            "Gestione", "Carburante, veicoli e preferiti", Icons.Rounded.Settings,
             SettingsSection.MANAGEMENT, expanded, onToggle,
         ) {
             val favoritesExpanded = SettingsSection.FAVORITES.name in expanded
             val connectionExpanded = SettingsSection.CONNECTION.name in expanded
+            val fuelExpanded = SettingsSection.FUEL.name in expanded
+            val vehiclesExpanded = SettingsSection.VEHICLES.name in expanded
             SettingsGroup {
+                SettingsAccordionRow(
+                    stringResource(R.string.fuel_preference),
+                    detail = state.effectiveFuelType.displayName(),
+                    icon = Icons.Rounded.Route,
+                    expanded = fuelExpanded,
+                    onToggle = { onToggle(SettingsSection.FUEL) },
+                )
+                SettingsExpansion(fuelExpanded) {
+                    val manualEnabled = state.vehicleProfiles.selectedProfile == null
+                    if (!manualEnabled) SettingsRow(stringResource(R.string.fuel_from_vehicle))
+                    FuelOptions(state.effectiveFuelType, manualEnabled, onFuel)
+                }
+                SettingsDivider()
+                SettingsAccordionRow(
+                    stringResource(R.string.fuel_vehicles),
+                    detail = state.vehicleProfiles.selectedProfile?.name ?: stringResource(R.string.fuel_no_vehicle),
+                    icon = Icons.Rounded.Route,
+                    expanded = vehiclesExpanded,
+                    onToggle = { onToggle(SettingsSection.VEHICLES) },
+                )
+                SettingsExpansion(vehiclesExpanded, vehicles)
+                SettingsDivider()
                 SettingsAccordionRow(
                     "Luoghi preferiti", icon = Icons.Rounded.BookmarkBorder,
                     expanded = favoritesExpanded,

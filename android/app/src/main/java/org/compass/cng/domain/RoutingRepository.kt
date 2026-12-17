@@ -30,6 +30,10 @@ data class RouteOriginDirection(
 }
 
 interface RoutingRepository {
+    suspend fun nearbyFuelStations(position: Coordinate, query: String = ""):
+        List<org.compass.cng.domain.model.NearbyFuelStation> =
+        throw UnsupportedOperationException("nearby fuel stations are unavailable")
+
     suspend fun searchAlongRoute(request: AlongRouteSearchRequest): AlongRouteSearchResults =
         throw UnsupportedOperationException("along-route search is unavailable")
 
@@ -331,6 +335,7 @@ enum class RoutePreviewFailure {
     NO_ROUTE,
     STATION_NOT_FOUND,
     STATION_UNAVAILABLE,
+    OFFLINE_FUEL_DATA_REQUIRED,
     CNG_ITINERARY_OUT_OF_RANGE,
     ROUTE_REQUIRED,
     STALE_SEARCH_CONTEXT,

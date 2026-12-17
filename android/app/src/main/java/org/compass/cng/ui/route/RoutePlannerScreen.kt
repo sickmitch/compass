@@ -31,6 +31,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,6 +74,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +87,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRequester
@@ -128,6 +133,9 @@ import org.compass.cng.navigation.NavigationRouteSource
 import org.compass.cng.navigation.NavigationState
 import org.compass.cng.ui.map.RouteMap
 import org.compass.cng.ui.map.RoutePointPickerMap
+import org.compass.cng.R
+import org.compass.cng.ui.settings.FuelOptions
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.settings.GeneralSettings
 import org.compass.cng.ui.settings.SettingsSection
 import org.compass.cng.ui.settings.SettingsBody
@@ -137,6 +145,8 @@ import org.compass.cng.ui.theme.CompassButton
 import org.compass.cng.ui.theme.CompassOutlinedButton
 import org.compass.cng.ui.theme.CompassTextButton
 import org.compass.cng.ui.theme.compassSemanticColors
+
+private val LocalPlanningFuel = staticCompositionLocalOf { FuelType.CNG }
 
 private val INTERMEDIATE_STOP_ACTION_HEIGHT = 56.dp
 
@@ -171,6 +181,41 @@ fun RoutePlannerScreen(
     val cngAvailable by viewModel.cngAvailable.collectAsStateWithLifecycle()
     val searchAvailable by viewModel.placeSearchAvailable.collectAsStateWithLifecycle()
     val navigationState by viewModel.navigationState.collectAsStateWithLifecycle()
+    val offlineStatus by viewModel.offlinePackageStatus.collectAsStateWithLifecycle()
+    val manualFuelAvailable = cngAvailable || offlineStatus.ready
+    val currentFuel = if (state.stage == PlannerStage.NAVIGATION_PREVIEW) {
+        navigationState.route?.fuelType ?: state.effectiveFuelType
+    } else state.effectiveFuelType
+    CompositionLocalProvider(LocalPlanningFuel provides currentFuel) {
+    state.pendingActiveFuelChange?.let { change ->
+        var full by rememberSaveable(change.fuelType) { mutableStateOf("") }
+        var remaining by rememberSaveable(change.fuelType) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!state.isBusy) viewModel.cancelActiveFuelChange() },
+            title = { Text("Cambiare carburante per il viaggio in corso?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Compass ricalcolerà le soste ${change.fuelType.abbreviation} mantenendo destinazione e tappe personali.")
+                    if (change.fullRangeKm == null) VehicleProfileNumberField(full, { full = it }, "Autonomia piena (km)")
+                    VehicleProfileNumberField(remaining, { remaining = it }, "Autonomia residua stimata (km)")
+                    state.message?.let { InlineError(it) }
+                    if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                CompassButton(
+                    onClick = { viewModel.confirmActiveFuelChange(full, remaining) },
+                    enabled = !state.isBusy && remaining.isNotBlank() &&
+                        (change.fullRangeKm != null || full.isNotBlank()),
+                ) { Text("Ricalcola") }
+            },
+            dismissButton = {
+                CompassTextButton(onClick = viewModel::cancelActiveFuelChange, enabled = !state.isBusy) {
+                    Text("Annulla")
+                }
+            },
+        )
+    }
     LaunchedEffect(state.directNavigationRequested, state.isBusy, state.highwayConfirmationPromptVisible) {
         if (state.directNavigationRequested && !state.isBusy && !state.highwayConfirmationPromptVisible &&
             state.stage == PlannerStage.NAVIGATION_PREVIEW) {
@@ -218,11 +263,11 @@ fun RoutePlannerScreen(
     if (state.gasolineFallbackPromptVisible) {
         AlertDialog(
             onDismissRequest = viewModel::dismissGasolineFallbackPrompt,
-            title = { Text("Piano CNG non disponibile") },
+            title = { Text("Piano ${LocalPlanningFuel.current.abbreviation} non disponibile") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Puoi correggere i parametri CNG oppure verificare un percorso " +
+                        "Puoi correggere i parametri del carburante oppure verificare un percorso " +
                             "di emergenza usando la benzina residua.",
                     )
                     OutlinedTextField(
@@ -320,9 +365,45 @@ fun RoutePlannerScreen(
                 onSaveParking = viewModel::requestSaveParking,
             )
         }
-        return
+        return@CompositionLocalProvider
     }
     if (state.stage == PlannerStage.FOLLOW) {
+        state.nearbyFuelSearch?.let { search ->
+            var query by rememberSaveable(currentFuel) { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = viewModel::closeNearbyFuelSearch,
+                title = { Text(stringResource(R.string.fuel_search_nearby, currentFuel.abbreviation)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = query, onValueChange = { query = it.take(100) },
+                            label = { Text("Nome o comune") }, singleLine = true,
+                        )
+                        CompassTextButton(onClick = { viewModel.searchNearbyFuel(query) }) { Text("Cerca") }
+                        if (search.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        search.message?.let { InlineError(it) }
+                        if (!search.loading && search.message == null && search.stations.isEmpty()) {
+                            Text(stringResource(R.string.fuel_search_empty, currentFuel.abbreviation))
+                        }
+                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                            itemsIndexed(search.stations, key = { _, station -> station.id }) { _, station ->
+                                CompassTextButton(onClick = { viewModel.useNearbyFuelStation(station) }) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(station.name ?: station.municipality ?: currentFuel.abbreviation)
+                                        val details = listOfNotNull(station.municipality, formatDistance(station.distanceMeters),
+                                            station.price?.let { formatPrice(it) + " · " + formatDateTime(it.observedAt) })
+                                        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    CompassTextButton(onClick = viewModel::closeNearbyFuelSearch) { Text("Chiudi") }
+                },
+            )
+        }
         Surface(modifier = modifier.fillMaxSize()) {
             RouteFreeFollowScreen(
                 location = state.followLocation,
@@ -330,9 +411,11 @@ fun RoutePlannerScreen(
                 onCreateTrip = viewModel::openRouteConfiguration,
                 onSaveParking = viewModel::requestSaveParking,
                 onOpenOptions = openSettings,
+                fuelSearchLabel = stringResource(R.string.fuel_search_nearby, currentFuel.abbreviation),
+                onSearchFuel = { viewModel.searchNearbyFuel() },
             )
         }
-        return
+        return@CompositionLocalProvider
     }
     val voiceSnackbar = remember(state.stage, state.placeSearchTarget) { SnackbarHostState() }
     Surface(modifier = modifier.fillMaxSize()) {
@@ -388,6 +471,8 @@ fun RoutePlannerScreen(
                     onTheme = viewModel::updateAppTheme,
                     onVoice = viewModel::updateVoiceGuidanceDefault,
                     onHighways = viewModel::updateHighwaysEnabled,
+                    onFuel = viewModel::updateManualFuel,
+                    vehicles = { VehicleProfilesContent(state, viewModel) },
                     favorites = { PlannerFavorites(state, viewModel, selectionEnabled = false) },
                     connection = { PlannerConnection(state, viewModel) },
                     onRefreshInfo = viewModel::refreshBackendSystemInfo,
@@ -493,7 +578,7 @@ fun RoutePlannerScreen(
                     PlannerStage.INTERMEDIATE_STOP_PREVIEW -> Unit
                     PlannerStage.INTERMEDIATE_STOPS -> IntermediateStopsContent(
                         searchAvailable = searchAvailable,
-                        cngAvailable = cngAvailable,
+                        cngAvailable = manualFuelAvailable,
                         route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
                         stops = state.plannedIntermediateStops,
                         mode = state.intermediateStopsMode,
@@ -526,7 +611,7 @@ fun RoutePlannerScreen(
                         onAddIntermediateStops = viewModel::addIntermediateStop,
                     )
                     PlannerStage.CONFIGURE_CNG -> ConfigureCngContent(
-                        cngAvailable = cngAvailable,
+                        cngAvailable = manualFuelAvailable,
                         route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
                         rangeInput = state.effectiveRangeKmInput,
                         detourInput = state.maximumDetourMinutesInput,
@@ -560,6 +645,9 @@ fun RoutePlannerScreen(
                         onEditVehicleProfile = viewModel::editVehicleProfile,
                         onDeleteVehicleProfile = viewModel::deleteVehicleProfile,
                         vehicleProfileNameInput = state.vehicleProfileNameInput,
+                        effectiveFuel = state.effectiveFuelType,
+                        vehicleProfileFuel = state.vehicleProfileFuel,
+                        onVehicleProfileFuel = viewModel::updateVehicleProfileFuel,
                         vehicleProfileCngRangeInput = state.vehicleProfileCngRangeInput,
                         vehicleProfileCngReserveInput = state.vehicleProfileCngReserveInput,
                         vehicleProfileGasolineRangeInput = state.vehicleProfileGasolineRangeInput,
@@ -574,34 +662,18 @@ fun RoutePlannerScreen(
                             viewModel::updateVehicleProfileGasolineRange,
                         onVehicleProfileGasolineReserveChanged =
                             viewModel::updateVehicleProfileGasolineReserve,
-                        onSaveVehicleProfile = viewModel::saveVehicleProfile,
+                        onSaveVehicleProfile = { viewModel.saveVehicleProfile(select = true) },
                         onDetourChanged = viewModel::updateMaximumDetour,
                         onAddIntermediateStop = viewModel::addIntermediateStopForCngPlan,
                         onEvaluate = viewModel::evaluatePredictiveRange,
                     )
-                    PlannerStage.VEHICLE_PROFILES -> VehicleProfilesContent(
-                        profiles = state.vehicleProfiles,
-                        editingProfileId = state.editingVehicleProfileId,
-                        nameInput = state.vehicleProfileNameInput,
-                        cngRangeInput = state.vehicleProfileCngRangeInput,
-                        cngReserveInput = state.vehicleProfileCngReserveInput,
-                        gasolineRangeInput = state.vehicleProfileGasolineRangeInput,
-                        gasolineReserveInput = state.vehicleProfileGasolineReserveInput,
-                        message = state.message,
-                        onEdit = viewModel::editVehicleProfile,
-                        onSelect = viewModel::selectVehicleProfile,
-                        onDelete = viewModel::deleteVehicleProfile,
-                        onNameChanged = viewModel::updateVehicleProfileName,
-                        onCngRangeChanged = viewModel::updateVehicleProfileCngRange,
-                        onCngReserveChanged = viewModel::updateVehicleProfileCngReserve,
-                        onGasolineRangeChanged = viewModel::updateVehicleProfileGasolineRange,
-                        onGasolineReserveChanged = viewModel::updateVehicleProfileGasolineReserve,
-                        onSave = viewModel::saveVehicleProfile,
-                    )
+                    PlannerStage.VEHICLE_PROFILES -> Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    ) { VehicleProfilesContent(state, viewModel) }
                     PlannerStage.SERVER_CONNECTION -> Unit
                     PlannerStage.OPTIONS -> Unit
                     PlannerStage.CNG_CANDIDATES -> CandidateContent(
-                        cngAvailable = cngAvailable,
+                        cngAvailable = manualFuelAvailable,
                         rankedStations = requireNotNull(state.rankedStations),
                         predictiveSuggestion = state.predictiveSuggestion,
                         pendingStation = state.pendingStation,
@@ -658,6 +730,7 @@ fun RoutePlannerScreen(
         }
     }
 }
+}
 
 @Composable
 private fun OfflineConnectionIcon() {
@@ -697,14 +770,14 @@ private fun Header(
         PlannerStage.INTERMEDIATE_STOP_PREVIEW -> "Verifica tappa"
         PlannerStage.INTERMEDIATE_STOPS -> "Organizza le tappe"
         PlannerStage.PREVIEW -> "Personalizza viaggio"
-        PlannerStage.CONFIGURE_CNG -> "Imposta tappa CNG"
-        PlannerStage.CONFIGURE_PREDICTIVE -> "Imposta piano CNG"
+        PlannerStage.CONFIGURE_CNG -> "Imposta tappa ${LocalPlanningFuel.current.abbreviation}"
+        PlannerStage.CONFIGURE_PREDICTIVE -> "Imposta piano ${LocalPlanningFuel.current.abbreviation}"
         PlannerStage.VEHICLE_PROFILES -> "Profili dei mezzi"
         PlannerStage.SERVER_CONNECTION -> "Connessione al server"
         PlannerStage.OPTIONS -> "Impostazioni"
-        PlannerStage.CNG_CANDIDATES -> "Seleziona tappa CNG"
+        PlannerStage.CNG_CANDIDATES -> "Seleziona tappa ${LocalPlanningFuel.current.abbreviation}"
         PlannerStage.PREDICTIVE_ITINERARY -> "Piano rifornimenti"
-        PlannerStage.PREDICTIVE_STATUS -> "Autonomia CNG"
+        PlannerStage.PREDICTIVE_STATUS -> "Autonomia ${LocalPlanningFuel.current.abbreviation}"
         PlannerStage.NAVIGATION_PREVIEW -> when (navigationPhase) {
             NavigationPhase.ROUTE_PREVIEW -> "Riepilogo viaggio"
             NavigationPhase.REROUTING -> "Ricalcolo percorso"
@@ -1093,7 +1166,7 @@ private fun PreviewContent(
                 RouteSummary(route = route, modifier = Modifier.fillMaxWidth())
                 Text(
                     if (cngAvailable) "Scegli una modalità. La mappa e il riepilogo si aggiorneranno senza perdere partenza e destinazione."
-                    else "Server non raggiungibile. Percorso e tappe normali disponibili con l’area offline; piano metano non disponibile.",
+                    else "Il piano automatico delle soste richiede una connessione. Puoi aggiungere tappe con le aree offline.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1130,7 +1203,7 @@ private fun PreviewContent(
                         ) {
                             Icon(Icons.Rounded.Tune, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Piano CNG")
+                            Text("Piano ${LocalPlanningFuel.current.abbreviation}")
                         }
                         CompassButton(
                             onClick = onStartNavigation,
@@ -1413,7 +1486,7 @@ private fun IntermediateStopsContent(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (stop.isCng) "Sosta CNG ${index + 1}" else "Tappa ${index + 1}",
+                            if (stop.isCng) "Sosta ${LocalPlanningFuel.current.abbreviation} ${index + 1}" else "Tappa ${index + 1}",
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
@@ -1523,7 +1596,9 @@ private fun IntermediateStopsContent(
                                             .height(INTERMEDIATE_STOP_ACTION_HEIGHT),
                                     ) {
                                         Text(
-                                            action.label,
+                                            if (action == IntermediateStopAddAction.CNG)
+                                                stringResource(R.string.fuel_stop, LocalPlanningFuel.current.abbreviation)
+                                            else action.label,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis,
@@ -1684,7 +1759,7 @@ private fun NavigationPreviewContent(
                         state.routeSource == NavigationRouteSource.CACHE
                     ) {
                         Text(
-                            "Prezzi e orari CNG potrebbero non essere aggiornati.",
+                            "Prezzi e orari dei distributori potrebbero non essere aggiornati.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.compassSemanticColors.onWarningContainer,
                         )
@@ -1695,6 +1770,7 @@ private fun NavigationPreviewContent(
                                 totalStopCount = totalStopCount,
                                 cngStopCount = route.fuelStops.size,
                                 ordinaryStopCount = route.intermediateStops.size,
+                                fuel = LocalPlanningFuel.current,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -1716,7 +1792,7 @@ private fun NavigationPreviewContent(
         if (route.fuelStops.isNotEmpty()) {
             item {
                 Text(
-                    "Tappe CNG",
+                    "Tappe ${LocalPlanningFuel.current.abbreviation}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -1827,7 +1903,7 @@ private fun NavigationPreviewContent(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Sosta CNG ${index + 1} · ${stop.name ?: stop.mimitStationId}")
+                            Text("Sosta ${LocalPlanningFuel.current.abbreviation} ${index + 1} · ${stop.name ?: stop.mimitStationId}")
                         }
                         AnimatedVisibility(visible = selectedEditItem == itemKey) {
                             Row(
@@ -2634,128 +2710,98 @@ private fun ServerConnectionContent(
 }
 
 @Composable
-private fun VehicleProfilesContent(
-    profiles: VehicleProfiles,
-    editingProfileId: String?,
-    nameInput: String,
-    cngRangeInput: String,
-    cngReserveInput: String,
-    gasolineRangeInput: String,
-    gasolineReserveInput: String,
-    message: String?,
-    onEdit: (VehicleProfile?) -> Unit,
-    onSelect: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    onNameChanged: (String) -> Unit,
-    onCngRangeChanged: (String) -> Unit,
-    onCngReserveChanged: (String) -> Unit,
-    onGasolineRangeChanged: (String) -> Unit,
-    onGasolineReserveChanged: (String) -> Unit,
-    onSave: () -> Unit,
-) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        "Parametri per mezzo",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Il profilo precompila autonomie piene e riserve. Le autonomie residue " +
-                            "restano sempre una stima inserita dal conducente.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+private fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: RoutePlannerViewModel) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    val profiles = state.vehicleProfiles
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CompassTextButton(
+            onClick = viewModel::clearVehicleProfileSelection,
+            enabled = profiles.selectedProfileId != null,
+        ) { Text(stringResource(R.string.fuel_no_vehicle)) }
+        profiles.profiles.forEach { profile ->
+            Text(profile.name, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "${profile.fuelType.abbreviation} ${formatKilometers(profile.effectiveCngRangeKm)} · " +
+                    "benzina ${formatKilometers(profile.effectiveGasolineRangeKm)}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val selected = profiles.selectedProfileId == profile.id
+                CompassTextButton(
+                    onClick = { viewModel.selectVehicleProfile(profile.id) },
+                    enabled = !selected,
+                ) { Text(if (selected) "Selezionato" else "Seleziona") }
+                CompassTextButton(onClick = { viewModel.editVehicleProfile(profile); editing = true }) {
+                    Text("Modifica")
                 }
+                CompassTextButton(onClick = { deleting = profile.id }) { Text("Elimina") }
             }
         }
-        if (profiles.profiles.isEmpty()) {
-            item {
-                Text(
-                    "Nessun profilo salvato.",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        itemsIndexed(profiles.profiles) { _, profile ->
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(profile.name, fontWeight = FontWeight.Bold)
-                    Text(
-                        "CNG ${formatKilometers(profile.effectiveCngRangeKm)} " +
-                            "(riserva ${formatKilometers(profile.cngReserveKm)}) · " +
-                            "benzina ${formatKilometers(profile.effectiveGasolineRangeKm)} " +
-                            "(riserva ${formatKilometers(profile.gasolineReserveKm)})",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CompassButton(
-                            onClick = { onSelect(profile.id) },
-                            enabled = profiles.selectedProfileId != profile.id,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (profiles.selectedProfileId == profile.id) "Selezionato" else "Usa")
-                        }
-                        CompassOutlinedButton(
-                            onClick = { onEdit(profile) },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Modifica") }
-                        CompassTextButton(onClick = { onDelete(profile.id) }) { Text("Elimina") }
-                    }
+        if (editing) {
+            VehicleProfileFields(
+                state.vehicleProfileNameInput, viewModel::updateVehicleProfileName,
+                state.vehicleProfileFuel, viewModel::updateVehicleProfileFuel,
+                state.vehicleProfileCngRangeInput, viewModel::updateVehicleProfileCngRange,
+                state.vehicleProfileCngReserveInput, viewModel::updateVehicleProfileCngReserve,
+                state.vehicleProfileGasolineRangeInput, viewModel::updateVehicleProfileGasolineRange,
+                state.vehicleProfileGasolineReserveInput, viewModel::updateVehicleProfileGasolineReserve,
+            )
+            state.message?.let { InlineError(it) }
+            Row {
+                CompassButton(onClick = { if (viewModel.saveVehicleProfile()) editing = false }) {
+                    Text("Salva")
+                }
+                CompassTextButton(onClick = { editing = false; viewModel.editVehicleProfile(null) }) {
+                    Text("Annulla")
                 }
             }
-        }
-        item {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        if (editingProfileId == null) "Nuovo profilo" else "Modifica profilo",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    CompassTextButton(onClick = { onEdit(null) }) { Text("Svuota") }
-                }
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = onNameChanged,
-                    label = { Text("Nome mezzo") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                VehicleProfileNumberField(cngRangeInput, onCngRangeChanged, "Autonomia CNG piena (km)")
-                VehicleProfileNumberField(cngReserveInput, onCngReserveChanged, "Riserva CNG (km)")
-                VehicleProfileNumberField(
-                    gasolineRangeInput,
-                    onGasolineRangeChanged,
-                    "Autonomia benzina piena (km)",
-                )
-                VehicleProfileNumberField(
-                    gasolineReserveInput,
-                    onGasolineReserveChanged,
-                    "Riserva benzina (km)",
-                )
-                message?.let { InlineError(it) }
-                CompassButton(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
-                    Text("Salva e seleziona")
-                }
+        } else {
+            CompassTextButton(onClick = { viewModel.editVehicleProfile(null); editing = true }) {
+                Text("Aggiungi veicolo")
             }
         }
     }
+    deleting?.let { id ->
+        ConfirmVehicleDeletion(onDismiss = { deleting = null }, onDelete = {
+            viewModel.deleteVehicleProfile(id)
+            deleting = null
+        })
+    }
+}
+
+@Composable
+private fun ConfirmVehicleDeletion(onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Eliminare il veicolo?") },
+        confirmButton = { CompassTextButton(onClick = onDelete) { Text("Elimina") } },
+        dismissButton = { CompassTextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+@Composable
+private fun VehicleProfileFields(
+    name: String, onName: (String) -> Unit,
+    fuel: FuelType?, onFuel: (FuelType) -> Unit,
+    range: String, onRange: (String) -> Unit,
+    reserve: String, onReserve: (String) -> Unit,
+    gasolineRange: String, onGasolineRange: (String) -> Unit,
+    gasolineReserve: String, onGasolineReserve: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = name, onValueChange = onName, label = { Text("Nome del veicolo") },
+        singleLine = true, modifier = Modifier.fillMaxWidth(),
+    )
+    FuelOptions(fuel, onSelect = onFuel)
+    val product = fuel?.abbreviation.orEmpty()
+    VehicleProfileNumberField(range, onRange, stringResource(R.string.fuel_range_full, product))
+    VehicleProfileNumberField(reserve, onReserve, stringResource(R.string.fuel_range_reserve, product))
+    VehicleProfileNumberField(gasolineRange, onGasolineRange, "Autonomia benzina piena (km)")
+    VehicleProfileNumberField(gasolineReserve, onGasolineReserve, "Riserva benzina (km)")
 }
 
 @Composable
@@ -2798,6 +2844,9 @@ private fun ConfigurePredictiveContent(
     onEditVehicleProfile: (VehicleProfile?) -> Unit,
     onDeleteVehicleProfile: (String) -> Unit,
     vehicleProfileNameInput: String,
+    effectiveFuel: FuelType,
+    vehicleProfileFuel: FuelType?,
+    onVehicleProfileFuel: (FuelType) -> Unit,
     vehicleProfileCngRangeInput: String,
     vehicleProfileCngReserveInput: String,
     vehicleProfileGasolineRangeInput: String,
@@ -2813,6 +2862,13 @@ private fun ConfigurePredictiveContent(
     onEvaluate: () -> Unit,
 ) {
     val selectedVehicleName = vehicleProfiles.selectedProfile?.name
+    var deletingVehicle by rememberSaveable { mutableStateOf<String?>(null) }
+    deletingVehicle?.let { id ->
+        ConfirmVehicleDeletion(onDismiss = { deletingVehicle = null }, onDelete = {
+            onDeleteVehicleProfile(id)
+            deletingVehicle = null
+        })
+    }
     var vehiclePanel by rememberSaveable { mutableStateOf(VehiclePanel.PARAMETERS) }
     val reserveFocus = remember { FocusRequester() }
     val effectiveRangeFocus = remember { FocusRequester() }
@@ -2905,7 +2961,7 @@ private fun ConfigurePredictiveContent(
                         ) {
                             Text(profile.name, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "CNG ${formatKilometers(profile.effectiveCngRangeKm)} · " +
+                                "${profile.fuelType.abbreviation} ${formatKilometers(profile.effectiveCngRangeKm)} · " +
                                     "riserva ${formatKilometers(profile.cngReserveKm)}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -2924,7 +2980,7 @@ private fun ConfigurePredictiveContent(
                                     },
                                     modifier = Modifier.weight(1f),
                                 ) { Text("Modifica") }
-                                CompassTextButton(onClick = { onDeleteVehicleProfile(profile.id) }) {
+                                CompassTextButton(onClick = { deletingVehicle = profile.id }) {
                                     Text("Elimina")
                                 }
                             }
@@ -2954,32 +3010,13 @@ private fun ConfigurePredictiveContent(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                 )
-                OutlinedTextField(
-                    value = vehicleProfileNameInput,
-                    onValueChange = onVehicleProfileNameChanged,
-                    label = { Text("Nome del mezzo") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                VehicleProfileNumberField(
-                    vehicleProfileCngRangeInput,
-                    onVehicleProfileCngRangeChanged,
-                    "Autonomia CNG piena (km)",
-                )
-                VehicleProfileNumberField(
-                    vehicleProfileCngReserveInput,
-                    onVehicleProfileCngReserveChanged,
-                    "Riserva CNG (km)",
-                )
-                VehicleProfileNumberField(
-                    vehicleProfileGasolineRangeInput,
-                    onVehicleProfileGasolineRangeChanged,
-                    "Autonomia benzina piena (km)",
-                )
-                VehicleProfileNumberField(
-                    vehicleProfileGasolineReserveInput,
-                    onVehicleProfileGasolineReserveChanged,
-                    "Riserva benzina (km)",
+                VehicleProfileFields(
+                    vehicleProfileNameInput, onVehicleProfileNameChanged,
+                    vehicleProfileFuel, onVehicleProfileFuel,
+                    vehicleProfileCngRangeInput, onVehicleProfileCngRangeChanged,
+                    vehicleProfileCngReserveInput, onVehicleProfileCngReserveChanged,
+                    vehicleProfileGasolineRangeInput, onVehicleProfileGasolineRangeChanged,
+                    vehicleProfileGasolineReserveInput, onVehicleProfileGasolineReserveChanged,
                 )
                 message?.let { InlineError(it) }
                 CompassButton(
@@ -3004,7 +3041,7 @@ private fun ConfigurePredictiveContent(
                     CompactPlanField(
                         value = remainingRangeInput,
                         onValueChange = onRemainingRangeChanged,
-                        label = "CNG residuo (km)",
+                        label = "${effectiveFuel.abbreviation} residuo (km)",
                         modifier = Modifier.weight(1f),
                     )
                     CompactPlanField(
@@ -3099,7 +3136,7 @@ private fun ConfigureCngContent(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Tipo di tappa", style = MaterialTheme.typography.labelLarge)
                     Text(
-                        "Metano (CNG)",
+                        "${LocalPlanningFuel.current.abbreviation}",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
@@ -3128,7 +3165,7 @@ private fun ConfigureCngContent(
                 OutlinedTextField(
                     value = rangeInput,
                     onValueChange = onRangeChanged,
-                    label = { Text("Autonomia CNG residua (km)") },
+                    label = { Text("Autonomia ${LocalPlanningFuel.current.abbreviation} residua (km)") },
                     supportingText = { Text("Usata per costruire il corridoio di ricerca.") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
@@ -3349,7 +3386,7 @@ private fun CandidateCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } ?: Text(
-                        "Prezzo CNG non disponibile",
+                        "Prezzo ${LocalPlanningFuel.current.abbreviation} non disponibile",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -3541,7 +3578,7 @@ private fun PredictiveItineraryStopCard(stop: PredictiveItineraryStop) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             } ?: Text(
-                "Prezzo CNG non disponibile",
+                "Prezzo ${LocalPlanningFuel.current.abbreviation} non disponibile",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -3582,7 +3619,7 @@ private fun PredictiveStatusContent(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val status = predictiveStatusCopy(suggestion.state)
+                    val status = predictiveStatusCopy(suggestion.state, LocalPlanningFuel.current)
                     Text(
                         status.first,
                         style = MaterialTheme.typography.titleLarge,
@@ -3804,10 +3841,11 @@ internal fun formatTripStopSummary(
     totalStopCount: Int,
     cngStopCount: Int,
     ordinaryStopCount: Int,
+    fuel: FuelType = FuelType.CNG,
 ): String = buildList {
     add("$totalStopCount ${if (totalStopCount == 1) "tappa totale" else "tappe totali"}")
     if (cngStopCount > 0) {
-        add("$cngStopCount ${if (cngStopCount == 1) "rifornimento CNG" else "rifornimenti CNG"}")
+        add("$cngStopCount ${if (cngStopCount == 1) "rifornimento" else "rifornimenti"} ${fuel.abbreviation}")
     }
     if (ordinaryStopCount > 0) {
         add(
@@ -3888,7 +3926,7 @@ private fun formatPrice(price: CngPrice): String = String.format(
 )
 
 
-private fun predictiveStatusCopy(state: PredictiveSuggestionState): Pair<String, String> = when (state) {
+private fun predictiveStatusCopy(state: PredictiveSuggestionState, fuel: FuelType): Pair<String, String> = when (state) {
     PredictiveSuggestionState.NOT_NEEDED -> Pair(
         "Rifornimento non necessario",
         "La destinazione è raggiungibile conservando la riserva impostata.",
@@ -3902,13 +3940,13 @@ private fun predictiveStatusCopy(state: PredictiveSuggestionState): Pair<String,
         "Esistono stazioni raggiungibili, ma nessuna rispetta disponibilità e deviazione massima.",
     )
     PredictiveSuggestionState.NO_COMPLETE_ITINERARY -> Pair(
-        "Viaggio CNG non completabile",
+        "Viaggio ${fuel.abbreviation} non completabile",
         "Esiste una prima stazione raggiungibile, ma non una catena completa di rifornimenti che conservi la riserva fino alla destinazione. Non fare affidamento su questo itinerario.",
     )
     PredictiveSuggestionState.SUGGESTED -> error("suggested results use the itinerary screen")
     PredictiveSuggestionState.GASOLINE_FALLBACK -> Pair(
         "Fallback benzina disponibile",
-        "Non esiste un itinerario completo a metano, ma la rotta diretta è stimata percorribile usando la benzina e conservando entrambe le riserve.",
+        "Non esiste un itinerario completo con il carburante selezionato, ma la rotta diretta è stimata percorribile usando la benzina e conservando entrambe le riserve.",
     )
 }
 
