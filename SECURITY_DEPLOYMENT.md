@@ -111,7 +111,12 @@ Attach only the ingress and approved Compass services to their respective extern
 
 Bound ingress request bodies to the application cap (default 2 MiB), headers to 16 KiB, and slow header/body reads; keep a separate response timeout for authenticated large offline-package downloads. Disable logging of query strings, authorization, cookies, provider keys and request/response bodies in ingress, tracing and error collection. Configure a documented retention period in each log sink and restrict access to operators. Database admission metadata uses keyed identifiers and short expiry. Restrict and encrypt database, identity-provider and configuration backups, set operator-approved lifetimes and rehearse restoration into isolation. Review PostgreSQL statement, parameter and diagnostic logging for coordinate and address retention.
 
-The scheduler image uses Ubuntu 24.04 with Python and the Europe/Rome timezone data. It copies the Docker client and Compose plugin from versioned, digest-pinned images. The operator builds or pulls the job images before scheduled execution.
+The scheduler image uses Ubuntu 24.04 with Python and the Europe/Rome timezone data. It uses a digest-pinned Docker client and builds the versioned Compose plugin from checksum-verified source with a pinned Go toolchain. The operator builds or pulls the job images before scheduled execution.
+
+The [Compose watchdog](docs/watchdog.md) uses the same scheduler image and
+daemon socket, plus an isolated bridge for outbound Telegram HTTPS. Treat both
+as daemon clients and use a dedicated rootless deployment account. Enter
+watchdog maintenance before restore, rollback or planned service stops.
 
 The scheduler has no network and uses its Unix socket for local Compose jobs. It can still control **every container and every file accessible to the daemon account**. Use a dedicated rootless daemon/account for Compass with a filesystem and network trust boundary appropriate to that privilege. Verify `COMPASS_DOCKER_SOCKET` is the socket path on that daemon's host. Recreate the scheduler after changing any individually mounted configuration file or upgrading the socket. The API has no socket mount. [Docker rootless deployment](https://docs.docker.com/engine/security/rootless/)
 

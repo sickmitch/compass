@@ -1,5 +1,7 @@
 package org.compass.cng.data.vehicle
 
+import org.compass.cng.domain.fuel.FuelType
+
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -29,7 +31,7 @@ class SharedPreferencesVehicleProfileRepository internal constructor(
         return persist(
             VehicleProfiles(
                 profiles = updatedProfiles,
-                selectedProfileId = current.selectedProfileId ?: profile.id,
+                selectedProfileId = current.selectedProfileId,
             ),
         )
     }
@@ -49,7 +51,7 @@ class SharedPreferencesVehicleProfileRepository internal constructor(
             VehicleProfiles(
                 profiles = updatedProfiles,
                 selectedProfileId = if (current.selectedProfileId == profileId) {
-                    updatedProfiles.firstOrNull()?.id
+                    null
                 } else {
                     current.selectedProfileId
                 },
@@ -89,7 +91,9 @@ internal class VehicleProfileDocumentCodec(
             val stored = json.decodeFromString<StoredVehicleProfiles>(value)
             VehicleProfiles(
                 profiles = stored.profiles.map(StoredVehicleProfile::toDomain),
-                selectedProfileId = stored.selectedProfileId,
+                selectedProfileId = stored.selectedProfileId?.takeIf { id ->
+                    stored.profiles.any { it.id == id }
+                },
             )
         } catch (_: SerializationException) {
             VehicleProfiles()
@@ -118,6 +122,7 @@ private data class StoredVehicleProfile(
     val cngReserveKm: Double,
     val effectiveGasolineRangeKm: Double,
     val gasolineReserveKm: Double,
+    val fuelType: FuelType = FuelType.CNG,
 ) {
     fun toDomain(): VehicleProfile = VehicleProfile(
         id = id,
@@ -126,6 +131,7 @@ private data class StoredVehicleProfile(
         cngReserveKm = cngReserveKm,
         effectiveGasolineRangeKm = effectiveGasolineRangeKm,
         gasolineReserveKm = gasolineReserveKm,
+        fuelType = fuelType,
     )
 
     companion object {
@@ -136,6 +142,7 @@ private data class StoredVehicleProfile(
             cngReserveKm = profile.cngReserveKm,
             effectiveGasolineRangeKm = profile.effectiveGasolineRangeKm,
             gasolineReserveKm = profile.gasolineReserveKm,
+            fuelType = profile.fuelType,
         )
     }
 }

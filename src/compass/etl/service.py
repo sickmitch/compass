@@ -5,12 +5,18 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from compass.etl.mimit import MimitParseError, dataset_observed_at, parse_cng_prices, parse_stations
+from compass.etl.mimit import (
+    MimitParseError,
+    dataset_observed_at,
+    parse_fuel_prices,
+    parse_stations,
+)
 from compass.etl.osm import (
     OSM_CONTENT_IDENTITY_VERSION,
     cng_feature_collection_sha256,
     parse_cng_features,
 )
+from compass.fuels import FUELS, FuelType
 from compass.models import (
     IngestionRun,
     RawMimitCngPrice,
@@ -100,13 +106,13 @@ def ingest_mimit(
     prices_content_type: str = "text/csv",
     fetched_at: datetime | None = None,
 ) -> dict[str, Any]:
-    digest = _combined_sha256(stations_content, prices_content)
+    digest = _combined_sha256(b"mimit-fuels-v2", stations_content, prices_content)
     if existing := _completed_run(session, "mimit_cng", digest):
         return _result(existing, reused=True)
 
     fetched_at = fetched_at or datetime.now(UTC)
     stations = parse_stations(stations_content)
-    prices = parse_cng_prices(prices_content)
+    prices = parse_fuel_prices(prices_content)
     if (
         stations.dataset_date is not None
         and prices.dataset_date is not None
@@ -135,19 +141,27 @@ def ingest_mimit(
         fetched_at=fetched_at,
         source_observed_at=dataset_observed_at(prices.dataset_date),
     )
-    cng_station_ids = {record.station_id for record in prices.records}
+    station_fuels: dict[str, set[FuelType]] = {}
+    for record in prices.records:
+        station_fuels.setdefault(record.station_id, set()).add(record.fuel_type)
+    cng_station_ids = {key for key, fuels in station_fuels.items() if FuelType.CNG in fuels}
+    lpg_station_ids = {key for key, fuels in station_fuels.items() if FuelType.LPG in fuels}
     selected_stations = [
-        record for record in stations.records if record.station_id in cng_station_ids
+        record for record in stations.records if record.station_id in station_fuels
     ]
     imported_station_ids = {record.station_id for record in selected_stations}
-    missing_station_ids = sorted(cng_station_ids - imported_station_ids)
+    missing_station_ids = sorted(station_fuels.keys() - imported_station_ids)
     metrics: dict[str, Any] = {
         "station_rows_seen": stations.rows_seen,
         "price_rows_seen": prices.rows_seen,
-        "cng_station_records": len(selected_stations),
-        "cng_price_records": len(prices.records),
+        "cng_station_records": len(cng_station_ids & imported_station_ids),
+        "lpg_station_records": len(lpg_station_ids & imported_station_ids),
+        "multifuel_station_records": len(cng_station_ids & lpg_station_ids & imported_station_ids),
+        "cng_price_records": sum(row.fuel_type == FuelType.CNG for row in prices.records),
+        "lpg_price_records": sum(row.fuel_type == FuelType.LPG for row in prices.records),
         "cng_price_station_ids": len(cng_station_ids),
-        "cng_station_ids_missing_from_registry": len(missing_station_ids),
+        "cng_station_ids_missing_from_registry": len(cng_station_ids - imported_station_ids),
+        "lpg_station_ids_missing_from_registry": len(lpg_station_ids - imported_station_ids),
         "missing_station_id_sample": missing_station_ids[:10],
     }
     run = IngestionRun(
@@ -188,10 +202,10 @@ def ingest_mimit(
             dataset_date=record.dataset_date,
             mimit_station_id=record.station_id,
             source_fuel_name=record.source_fuel_name,
-            fuel_type="cng",
+            fuel_type=record.fuel_type,
             unit_price=record.unit_price,
             currency="EUR",
-            unit="kg",
+            unit=FUELS[record.fuel_type].unit,
             is_self_service=record.is_self_service,
             price_observed_at=record.observed_at,
             raw_record=record.raw_record,

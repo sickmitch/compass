@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import Field, model_validator
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from compass.api.routes import (
 )
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
+from compass.fuels import FUELS, FuelType
 from compass.navigation.domain import build_navigation_timing, fuel_stop_arrival_times
 from compass.predictive.domain import MAX_CNG_ITINERARY_STOPS
 from compass.ranking.domain import CurrentCngPrice
@@ -71,7 +73,7 @@ class StationOpeningAtArrivalResponse(StrictModel):
 
 
 class StationCurrentCngPriceResponse(CurrentCngPriceResponse):
-    fuel_type: Literal["cng"] = "cng"
+    fuel_type: FuelType = FuelType.CNG
 
 
 class StationDetailResponse(StrictModel):
@@ -94,6 +96,7 @@ class StationDetailResponse(StrictModel):
 
 
 class RouteWithCngStopRequest(BaseRouteRequest):
+    fuel_type: FuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
     mimit_station_id: str = Field(pattern=r"^[0-9]{1,32}$")
 
@@ -132,6 +135,7 @@ class RouteWithCngStopResponse(StrictModel):
 
 
 class RouteWithCngItineraryRequest(BaseRouteRequest):
+    fuel_type: FuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
     mimit_station_ids: list[str] = Field(
         min_length=1,
@@ -200,6 +204,87 @@ class RouteWithCngItineraryResponse(StrictModel):
     navigation: NavigationTimingResponse
 
 
+class NearbyFuelStation(StrictModel):
+    mimit_station_id: str
+    fuel_type: FuelType
+    name: str | None
+    municipality: str | None
+    location: StationLocationResponse
+    distance_meters: float
+    price: StationCurrentCngPriceResponse | None
+
+
+@router.get(
+    "/fuel/stations",
+    response_model=list[NearbyFuelStation],
+    responses={503: {"model": ErrorResponse}},
+)
+async def nearby_fuel_stations(
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_api_settings)],
+    latitude: Annotated[float, Query(ge=-90, le=90)],
+    longitude: Annotated[float, Query(ge=-180, le=180)],
+    fuel_type: FuelType = FuelType.CNG,
+    radius_meters: Annotated[int, Query(ge=100, le=100_000)] = 20_000,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    query: Annotated[str, Query(max_length=100)] = "",
+) -> list[NearbyFuelStation] | JSONResponse:
+    statement = text("""
+        WITH center AS (
+            SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography AS point
+        ), matches AS (
+            SELECT s.id, s.mimit_station_id, s.name, s.municipality, s.location_source,
+                   ST_X(s.location::geometry) AS longitude,
+                   ST_Y(s.location::geometry) AS latitude,
+                   ST_Distance(s.location, center.point) AS distance_meters
+            FROM stations s CROSS JOIN center
+            WHERE s.is_active AND (s.fuel_mask & :mask) <> 0
+              AND ST_DWithin(s.location, center.point, :radius)
+              AND (:query = '' OR strpos(
+                    lower(concat_ws(' ', s.name, s.brand, s.address, s.municipality)), :query
+                  ) > 0)
+            ORDER BY distance_meters, s.id LIMIT :limit
+        )
+        SELECT matches.*, price.id AS price_id, price.unit_price, price.currency,
+               price.unit, price.service_mode, price.observed_at, price.ingested_at,
+               price.source_name
+        FROM matches
+        LEFT JOIN LATERAL (
+            SELECT p.* FROM station_current_prices cp
+            JOIN station_prices p ON p.id = cp.station_price_id
+            WHERE cp.station_id = matches.id AND cp.fuel_type = :fuel_type
+            ORDER BY p.unit_price, p.observed_at DESC, p.service_mode LIMIT 1
+        ) price ON true
+        ORDER BY matches.distance_meters, matches.id
+    """)
+    try:
+        rows = session.execute(statement, {
+            "lat": latitude, "lon": longitude, "mask": FUELS[fuel_type].bit,
+            "fuel_type": fuel_type, "radius": radius_meters, "limit": limit,
+            "query": query.strip().lower(),
+        }).all()
+    except SQLAlchemyError:
+        return error_response(503, "database_unavailable", "The station database is unavailable.")
+    now = datetime.now(UTC)
+    results = []
+    for row in rows:
+        price = None
+        if row.price_id is not None:
+            price = _current_price_response(
+                row, fuel_type=fuel_type, reference_at=now,
+                freshness_seconds=settings.cng_price_freshness_hours * 3600,
+            )
+        results.append(NearbyFuelStation(
+            mimit_station_id=row.mimit_station_id, fuel_type=fuel_type, name=row.name,
+            municipality=row.municipality, distance_meters=row.distance_meters,
+            location=StationLocationResponse(
+                latitude=row.latitude, longitude=row.longitude, source=row.location_source,
+            ),
+            price=price,
+        ))
+    return results
+
+
 @router.get(
     "/cng/stations/{mimit_station_id}",
     response_model=StationDetailResponse,
@@ -217,16 +302,21 @@ async def station_detail(
         datetime | None,
         Query(description="Optional timezone-aware arrival instant for opening evaluation."),
     ] = None,
+    fuel_type: FuelType = FuelType.CNG,
 ) -> StationDetailResponse | JSONResponse:
     if arrival_at is not None and (arrival_at.tzinfo is None or arrival_at.utcoffset() is None):
         return error_response(422, "invalid_request", "arrival_at must include a UTC offset.")
     try:
-        station = load_station_detail(session, mimit_station_id)
+        station = load_station_detail(session, mimit_station_id, fuel_type)
     except SQLAlchemyError:
         return error_response(503, "database_unavailable", "The station database is unavailable.")
     if station is None:
-        return error_response(404, "station_not_found", "The CNG station was not found.")
-    return _station_detail_response(station, arrival_at=arrival_at, settings=settings)
+        return error_response(
+            404, "station_not_found", f"The {fuel_type.name} station was not found.",
+        )
+    return _station_detail_response(
+        station, arrival_at=arrival_at, settings=settings, fuel_type=fuel_type,
+    )
 
 
 @router.post(
@@ -247,18 +337,20 @@ async def route_with_cng_stop(
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> RouteWithCngStopResponse | JSONResponse:
     try:
-        station = load_station_detail(session, request.mimit_station_id)
+        station = load_station_detail(session, request.mimit_station_id, request.fuel_type)
     except SQLAlchemyError:
         return error_response(503, "database_unavailable", "The station database is unavailable.")
     if station is None:
-        return error_response(404, "station_not_found", "The CNG station was not found.")
+        return error_response(
+            404, "station_not_found", f"The {request.fuel_type.name} station was not found.",
+        )
     if not station.is_active:
-        return error_response(409, "station_inactive", "The CNG station is inactive.")
+        return error_response(409, "station_inactive", "The fuel station is inactive.")
     if station.latitude is None or station.longitude is None:
         return error_response(
             409,
             "station_location_unavailable",
-            "The CNG station has no usable location.",
+            "The fuel station has no usable location.",
         )
 
     origin = Coordinate(request.origin.latitude, request.origin.longitude)
@@ -372,7 +464,7 @@ async def route_with_cng_itinerary(
 ) -> RouteWithCngItineraryResponse | JSONResponse:
     station_ids = tuple(request.mimit_station_ids)
     try:
-        stations_by_id = load_station_route_points(session, station_ids)
+        stations_by_id = load_station_route_points(session, station_ids, request.fuel_type)
     except SQLAlchemyError:
         return error_response(503, "database_unavailable", "The station database is unavailable.")
     missing_ids = [station_id for station_id in station_ids if station_id not in stations_by_id]
@@ -380,20 +472,20 @@ async def route_with_cng_itinerary(
         return error_response(
             404,
             "station_not_found",
-            "One or more CNG stations in the itinerary were not found.",
+            "One or more fuel stations in the itinerary were not found.",
         )
     stations = [stations_by_id[station_id] for station_id in station_ids]
     if any(not station.is_active for station in stations):
         return error_response(
             409,
             "station_inactive",
-            "One or more CNG stations in the itinerary are inactive.",
+            "One or more fuel stations in the itinerary are inactive.",
         )
     if any(station.latitude is None or station.longitude is None for station in stations):
         return error_response(
             409,
             "station_location_unavailable",
-            "One or more CNG stations in the itinerary have no usable location.",
+            "One or more fuel stations in the itinerary have no usable location.",
         )
 
     origin = Coordinate(request.origin.latitude, request.origin.longitude)
@@ -538,35 +630,42 @@ async def route_with_cng_itinerary(
     )
 
 
+def _current_price_response(
+    price, *, fuel_type: FuelType, reference_at: datetime, freshness_seconds: float,
+) -> StationCurrentCngPriceResponse:
+    evaluated = evaluate_price(
+        CurrentCngPrice(
+            unit_price=Decimal(price.unit_price),
+            currency=price.currency,
+            unit=price.unit,
+            service_mode=price.service_mode,
+            observed_at=price.observed_at,
+            ingested_at=price.ingested_at,
+            source_name=price.source_name,
+        ),
+        eta=reference_at,
+        freshness_seconds=freshness_seconds,
+    )
+    assert evaluated is not None
+    return StationCurrentCngPriceResponse.model_validate({
+        **asdict(evaluated),
+        "unit_price": float(evaluated.unit_price),
+        "fuel_type": fuel_type,
+    })
+
+
 def _station_detail_response(
-    station: StationDetail, *, arrival_at: datetime | None, settings: Settings
+    station: StationDetail, *, arrival_at: datetime | None, settings: Settings,
+    fuel_type: FuelType = FuelType.CNG,
 ) -> StationDetailResponse:
     reference_at = arrival_at or datetime.now(UTC)
-    prices = []
-    for price in station.current_cng_prices:
-        evaluated = evaluate_price(
-            CurrentCngPrice(
-                unit_price=Decimal(price.unit_price),
-                currency=price.currency,
-                unit=price.unit,
-                service_mode=price.service_mode,
-                observed_at=price.observed_at,
-                ingested_at=price.ingested_at,
-                source_name=price.source_name,
-            ),
-            eta=reference_at,
+    prices = [
+        _current_price_response(
+            price, fuel_type=fuel_type, reference_at=reference_at,
             freshness_seconds=settings.cng_price_freshness_hours * 3600,
         )
-        assert evaluated is not None
-        prices.append(
-            StationCurrentCngPriceResponse.model_validate(
-                {
-                    **asdict(evaluated),
-                    "unit_price": float(evaluated.unit_price),
-                    "fuel_type": "cng",
-                }
-            )
-        )
+        for price in station.current_cng_prices
+    ]
 
     osm = station.osm
     opening_status: Literal["not_requested", "evaluated", "location_unavailable"]

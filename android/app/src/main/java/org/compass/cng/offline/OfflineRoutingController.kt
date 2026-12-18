@@ -3,7 +3,6 @@ package org.compass.cng.offline
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import com.valhalla.valhalla.Valhalla
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,13 +14,18 @@ import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.RoutePreview
 
-/** One native call at a time; cancellation discards its result, never frees a live native actor. */
-class OfflineRoutingController(private val context: Context) : OfflineRouter {
+/** Serialize access to installed packages and the disposable native worker. */
+class OfflineRoutingController(
+    private val context: Context,
+    private val log: (String) -> Unit = {},
+) : OfflineRouter {
+    private val native = OfflineNativeClient(context)
     private val store = OfflineDatasetStore(File(context.noBackupFilesDir, "offline-routing"))
     private val assembly = OfflineGraphAssembly(File(context.noBackupFilesDir, "offline-routing-assembly"))
     private val mutex = Mutex()
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + io)
+    private val fuelInventories = mutableMapOf<String, OfflineFuelInventory?>()
     private var installed: List<InstalledOfflineDataset> = emptyList()
     private val mutableStatus = MutableStateFlow(OfflineRoutingStatus())
     val status = mutableStatus.asStateFlow()
@@ -30,10 +34,11 @@ class OfflineRoutingController(private val context: Context) : OfflineRouter {
     init {
         scope.launch { mutex.withLock {
             try {
-                assembly.clear()
                 installed = store.recover()
                 publish()
-            } catch (_: Exception) {
+                log("offline_store_ready installed=${installed.size}")
+            } catch (error: Exception) {
+                log("offline_store_failed kind=${error.javaClass.simpleName}")
                 mutableStatus.value = OfflineRoutingStatus(message = "Pacchetto non valido: importalo nuovamente.")
             }
         } }
@@ -128,15 +133,55 @@ class OfflineRoutingController(private val context: Context) : OfflineRouter {
         }
     }
 
-    override suspend fun route(points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?): List<RoutePreview> =
-        withContext(io) { mutex.withLock {
-            val job = currentCoroutineContext()
-            routeWithOfflinePackages(installed, points) { datasets ->
-                calculate(datasets, points, allowHighways, direction) { job.ensureActive() }
-            }
-        } }
+    internal suspend fun inventory(
+        fuel: org.compass.cng.domain.fuel.FuelType,
+        points: List<Coordinate>,
+    ): List<OfflineFuelInventory> = withContext(io) {
+        mutex.withLock {
+            installed.filter { fuel in fuelInventories[it.directory.name]?.fuels.orEmpty() }
+                .groupBy { it.manifest.graphFamily }.values
+                .firstOrNull { group -> points.all { point -> group.any { it.manifest.contains(point) } } }
+                ?.mapNotNull { fuelInventories[it.directory.name] }
+                .orEmpty()
+        }
+    }
 
-    private fun calculate(datasets: List<InstalledOfflineDataset>, points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?, checkCancelled: () -> Unit = {}): List<RoutePreview> {
+    override suspend fun route(
+        points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?,
+    ): List<RoutePreview> {
+        val start = System.nanoTime()
+        log("offline_route_waiting points=${points.size} highways=$allowHighways")
+        try {
+            val result = withTimeoutOrNull(150_000) {
+                withContext(io) {
+                    mutex.withLock {
+                        log("offline_route_started installed=${installed.size} wait_ms=${elapsed(start)}")
+                        val job = currentCoroutineContext()
+                        routeWithOfflinePackages(installed, points) { datasets ->
+                            calculate(datasets, points, allowHighways, direction) { job.ensureActive() }
+                        }
+                    }
+                }
+            } ?: throw OfflineRouteTimeout()
+            log("offline_route_completed duration_ms=${elapsed(start)}")
+            return result
+        } catch (error: CancellationException) {
+            log("offline_route_cancelled duration_ms=${elapsed(start)}")
+            throw error
+        } catch (error: Exception) {
+            val cause = (error.cause ?: error).javaClass.simpleName
+            Log.w("CompassOfflineRouting", "route_failed kind=$cause")
+            log("offline_route_failed kind=$cause duration_ms=${elapsed(start)}")
+            throw error
+        }
+    }
+
+    private suspend fun calculate(
+        datasets: List<InstalledOfflineDataset>, points: List<Coordinate>, allowHighways: Boolean,
+        direction: RouteOriginDirection?, checkCancelled: () -> Unit,
+    ): List<RoutePreview> {
+        val start = System.nanoTime()
+        log("offline_graph_preparing areas=${datasets.size}")
         val dataset = datasets.first()
         require(points.all { point -> datasets.any { it.manifest.contains(point) } }) { "Percorso fuori dall’area offline scaricata" }
         val config = File(dataset.directory, "runtime.json")
@@ -152,25 +197,32 @@ class OfflineRoutingController(private val context: Context) : OfflineRouter {
             }
         }
         config.writeText(JsonObject(template.toMutableMap().apply { put("mjolnir", JsonObject(mjolnir)) }).toString())
-        val start = System.nanoTime()
-        val request = OfflineRouteCodec.request(points, allowHighways, direction)
-        val result = Valhalla(config.absolutePath).use { engine ->
-            val loaded = System.nanoTime()
-            val response = engine.routeRaw(request)
-            Log.i("CompassOfflineRouting", "load_ms=${(loaded - start) / 1_000_000} route_ms=${(System.nanoTime() - loaded) / 1_000_000}")
-            OfflineRouteCodec.decode(response, points, allowHighways)
+        log("offline_graph_ready duration_ms=${elapsed(start)}")
+        val response = native.route(config, OfflineRouteCodec.request(points, allowHighways, direction)) {
+            log("offline_native_loaded duration_ms=${elapsed(start)}")
         }
-        return result
+        log("offline_native_completed duration_ms=${elapsed(start)}")
+        return OfflineRouteCodec.decode(response, points, allowHighways)
     }
+
+    private fun elapsed(start: Long) = (System.nanoTime() - start) / 1_000_000
 
     private fun publish(message: String? = null, busy: Boolean = false) {
         val subscriptions = store.subscriptions()
-        val unavailable = runCatching { store.unavailableIds() }.getOrDefault(emptyList())
+        val unavailable = runCatching { store.unavailableIds(installed) }.getOrDefault(emptyList())
+        fuelInventories.keys.retainAll(installed.map { it.directory.name }.toSet())
+        installed.forEach { dataset ->
+            if (dataset.directory.name !in fuelInventories) {
+                fuelInventories[dataset.directory.name] =
+                    runCatching { store.readFuelInventory(dataset) }.getOrNull()
+            }
+        }
         mutableStatus.value = OfflineRoutingStatus(
             packages = installed.map { OfflineRoutingPackage(
                 it.directory.name, subscriptions.firstOrNull { sub -> sub.datasetId == it.directory.name }
                     ?.let { sub -> offlineAreaLabels[sub.area] } ?: offlineDisplayName(it.manifest.label), it.manifest.sourceDate, it.manifest.bytes,
                 graphSet = it.manifest.graphFamily?.take(8),
+                fuels = fuelInventories[it.directory.name]?.fuels.orEmpty(),
             ) } + unavailable.map { OfflineRoutingPackage(it, "Pacchetto non leggibile", "", 0, usable = false) },
             busy = busy,
             message = message,
@@ -181,6 +233,7 @@ class OfflineRoutingController(private val context: Context) : OfflineRouter {
 data class OfflineRoutingPackage(
     val id: String, val label: String, val sourceDate: String, val bytes: Long, val usable: Boolean = true,
     val graphSet: String? = null,
+    val fuels: Set<org.compass.cng.domain.fuel.FuelType> = emptySet(),
 )
 
 data class OfflineRoutingStatus(
@@ -189,4 +242,5 @@ data class OfflineRoutingStatus(
     val message: String? = null,
 ) {
     val ready: Boolean get() = packages.any { it.usable }
+    val fuels get() = packages.flatMap { it.fuels }.toSet()
 }

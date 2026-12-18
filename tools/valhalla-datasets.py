@@ -154,8 +154,15 @@ def build(generation: str) -> None:
         folder.mkdir(exist_ok=False)
         env = dict(os.environ, path_extension=f"datasets/{generation}",
                    serve_tiles="False", force_rebuild="False", build_tar="True")
-        subprocess.run(["/valhalla/scripts/docker-entrypoint.sh", "build_tiles"],
-                       env=env, check=True)
+        try:
+            subprocess.run(
+                ["python3", "/opt/compass/build-valhalla-graph.py", str(folder)],
+                env=env, check=True,
+            )
+        finally:
+            cached_input = folder / "italy.osm.pbf"
+            if cached_input.is_symlink():
+                cached_input.unlink()
         mark_ready(generation)
 
 
@@ -291,8 +298,22 @@ def serve(generation: str | None = None) -> None:
         if threads < 1:
             raise ValueError("server_threads must be positive")
         os.set_inheritable(lease.fileno(), True)
-        print(f"Serving graph generation {generation}; automatic building is disabled", flush=True)
-        os.execvp("valhalla_service", ["valhalla_service", str(config), str(threads)])
+        cache_bytes = int(os.environ.get("VALHALLA_RUNTIME_CACHE_BYTES", "67108864"))
+        if cache_bytes < 16 * 1024**2:
+            raise ValueError("Valhalla runtime cache must be at least 16 MiB")
+        runtime = json.loads(config.read_text())
+        runtime["mjolnir"].update(
+            concurrency=threads, global_synchronized_cache=False, max_cache_size=cache_bytes,
+        )
+        # Keep the generation immutable and configuration out of the service command line.
+        with os.fdopen(os.memfd_create("valhalla-runtime"), "w+") as stream:
+            json.dump(runtime, stream)
+            stream.flush()
+            os.set_inheritable(stream.fileno(), True)
+            print(f"Serving graph generation {generation} with {threads} workers per stage "
+                  f"and {cache_bytes} bytes of tile cache per reader", flush=True)
+            os.execvp("valhalla_service",
+                      ["valhalla_service", f"/proc/self/fd/{stream.fileno()}", str(threads)])
 
 
 def main() -> None:

@@ -2,6 +2,7 @@ package org.compass.cng.offline
 
 import java.io.File
 import java.io.IOException
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
@@ -29,9 +30,9 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
         .callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = false }
 
-    suspend fun catalog(): RemoteOfflineCatalog {
+    suspend fun catalog(): RemoteOfflineCatalog = try {
         val request = Request.Builder().url(manifest).build()
-        return http.newCall(request).apply { timeout().timeout(60, TimeUnit.SECONDS) }.decodeCancellable { response ->
+        http.newCall(request).apply { timeout().timeout(60, TimeUnit.SECONDS) }.decodeCancellable { response ->
             if (!response.isSuccessful) throw IOException("Catalogo offline non disponibile (HTTP ${response.code})")
             val content = java.io.ByteArrayOutputStream().also { buffer ->
                 response.body.byteStream().use { input ->
@@ -46,6 +47,11 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
             require(content.size <= 65536) { "Catalogo troppo grande" }
             json.decodeFromString<LfsOfflineManifest>(content.decodeToString()).catalog()
         }
+    } catch (error: UnknownHostException) {
+        throw IOException(
+            "Catalogo offline irraggiungibile. Le aree installate restano disponibili.",
+            error,
+        )
     }
 
     /** Partial data is keyed by SHA within the account’s local download directory; Range resumes across OS job interruptions. */

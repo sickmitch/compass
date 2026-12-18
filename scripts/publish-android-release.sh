@@ -4,24 +4,24 @@ tag=${GITHUB_REF_NAME:?}
 [[ $GITHUB_REF == "refs/tags/$tag" && $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 [[ $(git rev-parse "$tag^{commit}") == "$(git rev-parse HEAD)" ]]
 asset="compass-${tag#v}.apk"
-# The updater must be able to read release metadata without a token.
-api="https://api.github.com/repos/$GITHUB_REPOSITORY"
-curl -fsS "$api" | jq -e '.private == false' >/dev/null
+# Require public visibility. Use the workflow token for release metadata so
+# shared runner IPs do not depend on the anonymous API quota.
+api="repos/$GITHUB_REPOSITORY"
+gh api "$api" | jq -e '.private == false and .visibility == "public"' >/dev/null
 latest_json=$(mktemp)
 trap 'rm -f "$latest_json"' EXIT
-status=$(curl -sS -o "$latest_json" -w '%{http_code}' "$api/releases/latest")
-case "$status" in
-  200)
-    latest=$(jq -er .tag_name "$latest_json")
-    if [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      [[ $tag != "$latest" && $(printf '%s\n' "$tag" "$latest" | sort -V | tail -1) == "$tag" ]]
-      old_code=$(git show "$latest:android/app/build.gradle.kts" | sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p')
-      new_code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts)
-      [[ $old_code =~ ^[0-9]+$ && $new_code -gt $old_code ]]
-    fi ;;
-  404) ;;
-  *) exit 1 ;;
-esac
+if failure=$(gh api "$api/releases/latest" 2>&1 >"$latest_json"); then
+  latest=$(jq -er .tag_name "$latest_json")
+  if [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    [[ $tag != "$latest" && $(printf '%s\n' "$tag" "$latest" | sort -V | tail -1) == "$tag" ]]
+    old_code=$(git show "$latest:android/app/build.gradle.kts" | sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p')
+    new_code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts)
+    [[ $old_code =~ ^[0-9]+$ && $new_code -gt $old_code ]]
+  fi
+elif [[ "$failure" != *"(HTTP 404)"* ]]; then
+  printf '%s\n' "$failure" >&2
+  exit 1
+fi
 case "$SOURCE" in
   bridge) [[ $(cat dist/last.txt) == "$asset" ]]; cp "dist/$asset" "$asset" ;;
   build) mv signed.apk "$asset" ;;

@@ -95,6 +95,9 @@ def test_pipeline_failures_preserve_published_set_and_cleanup(tmp_path, monkeypa
     monkeypatch.setattr(module, "WORK", work)
     token_file = tmp_path / "fixture-auth"
     token_file.write_text("fixture")
+    fuel_inventory = tmp_path / "fuel-stations.json"
+    fuel_inventory.write_text('{"schemaVersion": 1, "fuels": ["cng", "lpg"], "stations": []}')
+    monkeypatch.setattr(module, "FUEL_INVENTORY", fuel_inventory)
     monkeypatch.setattr(module, "TOKEN", token_file)
     monkeypatch.setattr(module, "now", lambda: datetime.fromisoformat("2026-11-21T10:00:00+01:00"))
     calls = []
@@ -142,7 +145,7 @@ def test_build_uses_isolated_fresh_directory_and_checks_output(tmp_path, monkeyp
     with pytest.raises(RuntimeError, match="did not produce"):
         module.build_graph(folder)
     args, kwargs = calls[0]
-    assert args[0] == ["/valhalla/scripts/docker-entrypoint.sh", "build_tiles"]
+    assert args[0] == ["python3", "/opt/compass/build-valhalla-graph.py", str(folder)]
     assert kwargs["env"]["path_extension"] == folder.name
     assert kwargs["env"]["serve_tiles"] == "False"
     assert kwargs["check"] is True
@@ -205,14 +208,30 @@ def test_four_real_zip_exports_share_the_same_graph(tmp_path):
             entry = tarfile.TarInfo(name)
             entry.size = 1
             archive.addfile(entry, io.BytesIO(b"x"))
-    family = module.generate(tmp_path, tmp_path / "export", regions)
+    inventory_path = tmp_path / "fuel-stations.json"
+    lat, lon = regions[0]["probe"][0]
+    inventory_path.write_text(json.dumps({
+        "schemaVersion": 1, "generatedAt": "2026-12-16T10:00:00+00:00",
+        "fuels": ["cng", "lpg"],
+        "stations": [{"id": "1001", "latitude": lat, "longitude": lon, "fuels": ["lpg"]}],
+    }))
+    family = module.generate(tmp_path, tmp_path / "export", regions, inventory_path=inventory_path)
+    with zipfile.ZipFile(tmp_path / "export" / f"{regions[0]['id']}.zip") as package:
+        inventory = package.read("fuel-stations.json")
+        manifest = json.loads(package.read("manifest.json"))
+        assert json.loads(inventory)["stations"][0]["id"] == "1001"
+        assert manifest["fuelInventory"]["sha256"] == hashlib.sha256(inventory).hexdigest()
     for name in module.NAMES:
         with zipfile.ZipFile(tmp_path / "export" / f"{name}.zip") as package:
             manifest = json.loads(package.read("manifest.json"))
             assert manifest["graphFamily"] == family
             assert manifest["engineVersion"] == "3.9.0"
             assert package.testzip() is None
-            assert set(package.namelist()) <= paths | {"manifest.json"}
+            assert set(package.namelist()) == {
+                "manifest.json", "fuel-stations.json",
+                *(tile["path"] for tile in manifest["tiles"]),
+            }
+            assert all(tile["path"] in paths for tile in manifest["tiles"])
 
 
 def test_cleanup_can_resume_after_partial_deletion(tmp_path):

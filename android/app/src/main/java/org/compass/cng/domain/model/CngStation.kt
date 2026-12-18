@@ -3,6 +3,15 @@ package org.compass.cng.domain.model
 import java.time.OffsetDateTime
 import kotlin.math.abs
 
+data class NearbyFuelStation(
+    val id: String,
+    val name: String?,
+    val municipality: String?,
+    val location: Coordinate,
+    val distanceMeters: Double,
+    val price: CngPrice?,
+)
+
 enum class OpeningState {
     OPEN,
     CLOSED,

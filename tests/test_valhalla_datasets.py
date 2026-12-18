@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tarfile
+from pathlib import Path
 
 import pytest
 
@@ -75,6 +76,35 @@ def test_reject_symlink_generation_and_archive(datasets, tmp_path):
         datasets.validate_graph("map-one")
 
 
+def test_builder_pins_cached_input_without_copy_even_after_unlink(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("build_graph", "tools/build-valhalla-graph.py")
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    cache = tmp_path / "cache.osm.pbf"
+    cache.write_bytes(b"immutable snapshot")
+    folder = tmp_path / "generation"
+    folder.mkdir()
+    monkeypatch.setattr(builder, "CACHED_PBF", cache.as_uri())
+    monkeypatch.setenv("tile_urls", cache.as_uri())
+    monkeypatch.setenv("server_threads", "12")
+
+    def native(executable, args):
+        assert executable == args[0] == builder.ENTRYPOINT
+        assert args[1] == "build_tiles"
+        pinned = folder / "italy.osm.pbf"
+        assert pinned.is_symlink()
+        cache.unlink()
+        child = subprocess.check_output(
+            [sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(pinned)],
+            pass_fds=(int(pinned.readlink().name),),
+            text=True,
+        )
+        assert child.strip() == "immutable snapshot"
+
+    monkeypatch.setattr(builder.os, "execv", native)
+    builder.main(folder)
+
+
 def test_build_is_isolated_and_preserves_active_graph(datasets, monkeypatch):
     old = make_graph(datasets)
     datasets.recover()
@@ -91,7 +121,8 @@ def test_build_is_isolated_and_preserves_active_graph(datasets, monkeypatch):
 
     monkeypatch.setattr(datasets.subprocess, "run", upstream)
     datasets.build("map-new")
-    assert calls == [["/valhalla/scripts/docker-entrypoint.sh", "build_tiles"]]
+    assert calls == [["python3", "/opt/compass/build-valhalla-graph.py",
+                      str(datasets.generation_path("map-new"))]]
     assert datasets.read_state()["active"] == "legacy"
     assert (old / "valhalla_tiles.tar").read_bytes() == before
     datasets.validate_graph("map-new")
@@ -217,10 +248,24 @@ def test_serve_execs_native_service_with_resolved_immutable_config(datasets, mon
     datasets.activate("map-one")
     datasets.finish("map-one")
     calls = []
-    monkeypatch.setattr(datasets.os, "execvp", lambda *args: calls.append(args))
+    original = (folder / "valhalla.json").read_bytes()
+
+    def native(executable, args):
+        assert executable == args[0] == "valhalla_service"
+        assert args[2] == "3"
+        calls.append(json.loads(Path(args[1]).read_text()))
+
+    monkeypatch.setattr(datasets.os, "execvp", native)
     monkeypatch.setenv("server_threads", "3")
+    monkeypatch.setenv("VALHALLA_RUNTIME_CACHE_BYTES", "268435456")
     datasets.serve()
-    assert calls == [("valhalla_service", ["valhalla_service", str(folder / "valhalla.json"), "3"])]
+    assert len(calls) == 1
+    runtime = calls[0]["mjolnir"]
+    assert runtime["concurrency"] == 3
+    assert runtime["tile_extract"] == str(folder / "valhalla_tiles.tar")
+    assert runtime["max_cache_size"] == 268435456
+    assert runtime["global_synchronized_cache"] is False
+    assert (folder / "valhalla.json").read_bytes() == original
 
 
 def test_lease_survives_native_exec(datasets):

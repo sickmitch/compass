@@ -163,7 +163,9 @@ def _rank(
         assert kwargs["detour_policy"] == NetworkDetourPolicy()
         return network_result
 
-    def fake_load(session: object, station_ids: object) -> dict[int, CandidateEnrichment]:
+    def fake_load(
+        session: object, station_ids: object, *, fuel_type="cng"
+    ) -> dict[int, CandidateEnrichment]:
         assert list(station_ids) == [1, 2, 3]  # type: ignore[arg-type]
         return _enrichments()
 

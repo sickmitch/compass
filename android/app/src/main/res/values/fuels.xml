@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fuel_cng_name">Metano (CNG)</string>
+    <string name="fuel_lpg_name">GPL</string>
+    <string name="fuel_onboarding_title">Quale carburante utilizzi?</string>
+    <string name="fuel_onboarding_body">Compass utilizzerà questa preferenza per cercare i distributori, pianificare i viaggi e suggerire le soste.</string>
+    <string name="fuel_continue">Continua</string>
+    <string name="fuel_preference">Carburante di riferimento</string>
+    <string name="fuel_from_vehicle">Carburante determinato dal veicolo selezionato.</string>
+    <string name="fuel_vehicles">I miei veicoli</string>
+    <string name="fuel_no_vehicle">Nessun veicolo</string>
+    <string name="fuel_range_full">Autonomia %1$s piena (km)</string>
+    <string name="fuel_range_reserve">Riserva %1$s (km)</string>
+    <string name="fuel_stop">Sosta %1$s</string>
+    <string name="fuel_search_nearby">Cerca distributori %1$s</string>
+    <string name="fuel_search_empty">Nessun distributore %1$s nelle vicinanze</string>
+    <string name="fuel_navigation_refuelling">Rifornimento %1$s · %2$s</string>
+</resources>

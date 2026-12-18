@@ -17,9 +17,9 @@ TOOLS = {
         "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
     ),
     "grype": (
-        "https://github.com/anchore/grype/releases/download/v0.122.1/"
-        "grype_0.122.1_linux_amd64.tar.gz",
-        "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538",
+        "https://github.com/anchore/grype/releases/download/v0.124.0/"
+        "grype_0.124.0_linux_amd64.tar.gz",
+        "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe",
     ),
 }
 

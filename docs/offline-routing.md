@@ -40,7 +40,9 @@ curl -fsS --max-time 30 --range 0-3 \
 ```
 
 Set `ZIP` to a filename from the manifest. Expect four areas in one graph family, with
-lengths and hashes, and the ZIP signature `50 4b 03 04`.
+lengths and hashes, and the ZIP signature `50 4b 03 04`. A catalog DNS error
+affects downloads and updates. Installed areas still serve routes within their
+coverage using coordinates, favorites or a map point.
 
 1. On Wi-Fi open Options, select two neighboring areas and verify no mobile-data prompt;
    wait for import and calculate a route across their boundary in airplane mode.
@@ -59,6 +61,20 @@ lengths and hashes, and the ZIP signature `50 4b 03 04`.
 For troubleshooting, capture the catalog HTTP status, client error text and
 `adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`. Remove private
 information before sharing logs. See [ADR 0029](adr/0029-offline-packages-git-lfs.md).
+
+## Debug logs on Android
+
+Open **Impostazioni → Debug**, then select **Copia log** next to the current or a
+previous session. Each app process creates a session. The last eight sessions
+stay in private storage across app restarts, with up to 48 KiB per session.
+The text contains timestamps, events, counts, durations and error categories.
+Coordinates, search text, authentication and request bodies are excluded.
+
+The client tries a covering individual area before assembling a compatible set.
+A route attempt has a 150-second budget, including the wait for package access.
+The native engine has a 120-second budget in a private worker process. Cancellation
+stops that worker so a retry can start with a fresh engine. The client also uses the
+bounded worker for the routing probes that verify package imports.
 
 ## Joint regional routing
 
@@ -129,9 +145,9 @@ adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I AndroidRuntime:E
 adb shell dumpsys meminfo org.compass.cng
 ```
 
-Native cross-region routing, import probes on the phone and physical hard-link support remain
-operator acceptance checks. Local fixtures and tile-integrity verification do not establish
-those device results.
+Android instrumentation exercises a native route over two linked private tile
+directories with a synthetic graph. Real regional package coverage and routing
+on a physical phone remain operator acceptance checks.
 
 ## Offline search availability
 
@@ -145,8 +161,10 @@ The ViewModel also rejects search/resolution actions, cancels pending debounce a
 clears old suggestions and invalidates their revision on backend loss. The typed query and
 existing route are retained. Local waypoint routing is not cancelled by this search guard.
 Backend recovery re-enables search without automatically submitting the retained query.
-Detection reuses the network callback and existing readiness probe (every 30 seconds while
-visible, five-second deadline); no extra polling or backend changes are introduced.
+A change in the default network or its validation triggers the readiness probe immediately.
+The cloud icon next to Options disappears once the server responds. The probe also runs every
+5 seconds while trying to reconnect and every 30 seconds while online and
+visible. Each probe has a five-second deadline.
 
 ### Search availability checks
 
@@ -222,31 +240,20 @@ unit tests use fixture graphs/fake native callbacks and do not establish those r
 
 ## Initial planning
 
-Initial offline planning supports car routes with ordinary intermediate stops.
+Ordinary car routes and waypoints work with compatible regional graph packages.
+Versioned fuel inventories in newer packages include MIMIT CNG and LPG
+stations, service modes, prices and observation times alongside the same graph.
+The importer checks the inventory size and SHA-256 before switching packages.
+Older installed graphs handle ordinary stops. Compass prompts for an area
+update when an offline fuel query needs a missing inventory.
 
-`OfflinePlanningRepository` decorates the existing HTTP repository for direct/waypoint
-planning only. An unreachable backend or an eight-second deadline falls back to the installed
-regional package; known offline state bypasses HTTP. Highway exclusions, origin heading,
-ordered legs, distances, nominal durations and explicit destination selection are preserved.
-Native calls remain serialized off the UI thread. Authentication, invalid/no-route responses
-and caller cancellation do not silently trigger fallback.
-
-While the activity is visible, a network callback plus a `/health/ready` probe every 30 seconds
-(with a five-second cancellable deadline) monitors backend availability. Routing request
-failures also update that state. A network connection alone does not establish readiness;
-a LAN-only connection can still reach a self-hosted backend. No extra GPS requests or background
-polling are introduced. Recovery re-enables CNG commands after a successful probe/request.
-
-When unavailable, CNG stop search, station selection, whole CNG planning and replacement are
-disabled/dimmed. Pending CNG calculations are cancelled without discarding the base route.
-Ordinary stops can still be added, reordered, removed and calculated with the local graph.
-Existing navigation retains its prior CNG stops/range/dwell through the accepted rerouting
-flow; this is not a new offline CNG ranking engine.
-
-Select endpoints/stops using **favorites, coordinates, current GPS position or map points**.
-New address/Google Places/POI search still requires the backend. The package does not include
-the visual basemap: only cached map imagery may be available. Walking, cycling and new CNG selection require the backend.
-A car route outside the installed graph fails explicitly; coverage is not extended by fallback.
+With an updated package, Android can search nearby stations and calculate a
+manual detour via the selected product. It bounds road-network candidate checks,
+retains the product on the route and shows the age of cached prices. Opening
+hours are not evaluated offline. Automatic refuelling plans, live price and
+opening status, Google Places search, walking and cycling require the backend.
+Endpoints and personal stops still work through favorites, coordinates, GPS or
+map selection. Basemap availability is independent of the graph data.
 
 ### Initial planning checks
 
@@ -256,11 +263,12 @@ A car route outside the installed graph fails explicitly; coverage is not extend
    ETA and local-route status; start navigation without first calculating online.
 3. Add two ordinary stops from favorites/map, reorder/delete one, calculate and start. Verify
    stop order, distance/time and unchanged destination; repeat with highways excluded.
-4. CNG buttons must be dimmed and untappable in preview, Add stop and any CNG page left open
-   before disconnection. Losing connectivity during CNG calculation must stop the busy state
-   and preserve the ordinary route. Repeat with the backend unreachable but Wi-Fi active.
-5. Restore access and keep the app visible: within a probe cycle (up to ~35 seconds), CNG
-   actions become available again. New routes prefer the backend.
+4. With an updated area, search and select a manual CNG stop in airplane mode.
+   Switch to GPL and repeat. Check the unit and observation timestamp for a dual-fuel station.
+   With an older area, expect an update message and working ordinary routing.
+5. In the trip planner, check the offline icon next to Settings. The map screens omit
+   the icon. Restore access while the app stays visible and check that the icon disappears
+   and automatic fuel planning returns after the first successful probe. New routes prefer the backend.
 6. Test outside coverage and walking/cycling without a server: no invented route or silent
    mode change. Confirm existing offline off-route recalculation still behaves as before.
 
@@ -319,8 +327,9 @@ and `OfflineNativeInitializationTest` (Android instrumentation, device required)
 
 Use the [Nord-Est extract](https://download.geofabrik.de/europe/italy/nord-est.html) for Veneto.
 
-These commands are for the operator's server, from `~/docker/compass`, with Docker access,
-Python 3.12+ and several GiB of free space. They download open Geofabrik data and run a
+Run this standalone acceptance build on a separate test host with Docker access,
+Python 3.12+ and several GiB of free space. On the serving host use the
+[scheduled offline build](scheduled-updates.md#weekly-offline-packages) and its shared lock. They download open Geofabrik data and run a
 separate build; they do not mount or alter `compass_valhalla_datasets`. Use the Nord-Est
 extract (including Veneto) for the initial Verona tests. The digest is pinned to the 3.9.0
 scripted image.
@@ -347,13 +356,10 @@ throughout the rectangle. Both probe endpoints must be routable within the extra
 Build completion and file sizes
 should be checked before export. The exporter refuses an existing output file: choose a
 new filename for updates. `source-date` records the operator-supplied snapshot/build date;
-it is not a live freshness guarantee. Building Nord-Est is intentionally separate from the
-server graph and can take time; do not start it concurrently with a resource-heavy nightly
-build on a constrained host. Additional local space is needed for source data and archives.
+it is not a live freshness guarantee. Allow local space for the source data, graph and archives.
 
 Transfer `nord-est-offline.zip` to the phone's Downloads using your normal file-transfer
-method. Install the versioned APK, open **Opzioni → Routing offline → Importa pacchetto
-offline**, select the ZIP and remain on this screen until verification finishes. Expect
+method. Install the versioned APK, open **Impostazioni → Percorso → Routing offline → Importa ZIP**, select the ZIP and remain on this screen until verification finishes. Expect
 `Pacchetto verificato` and the package label/date. Manual import requires no public dataset URL.
 
 Package structure: `manifest.json` first, then `tiles.tar`; no other entries. Schema version

@@ -1,5 +1,7 @@
 package org.compass.cng.domain.preferences
 
+import org.compass.cng.domain.fuel.FuelType
+
 enum class AppThemePreference {
     SYSTEM,
     LIGHT,
@@ -11,6 +13,7 @@ data class AppPreferences(
     val theme: AppThemePreference = AppThemePreference.SYSTEM,
     val voiceGuidanceDefault: Boolean = true,
     val highwaysEnabled: Boolean = true,
+    val manualFuelPreference: FuelType? = FuelType.CNG,
 )
 
 interface AppPreferencesRepository {

@@ -1,5 +1,7 @@
 package org.compass.cng.navigation
 
+import kotlinx.coroutines.withContext
+import org.compass.cng.domain.fuel.RoutingFuel
 import java.time.Clock
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
@@ -61,6 +63,16 @@ class CompassNavigationRouteRecalculator(
         reason: RouteUpdateReason,
     ): NavigationRoute {
         val route = requireNotNull(state.route)
+        return withContext(RoutingFuel(route.fuelType)) {
+            recalculateForFuel(state, reason).copy(fuelType = route.fuelType)
+        }
+    }
+
+    private suspend fun recalculateForFuel(
+        state: NavigationState,
+        reason: RouteUpdateReason,
+    ): NavigationRoute {
+        val route = requireNotNull(state.route)
         val origin = when (reason) {
             RouteUpdateReason.OFF_ROUTE,
             RouteUpdateReason.MANUAL_DEBUG,
@@ -103,7 +115,7 @@ class CompassNavigationRouteRecalculator(
             RerouteStop(it.stop.sequence, it.stop.location, NavigationOrderedStop(label = it.stop.mapLabel))
         } + remainingFuelStops(state).map {
             RerouteStop(it.sequence, it.location, NavigationOrderedStop(
-                label = it.name ?: "Sosta CNG", cngStop = it.toSelectedCngStop(),
+                label = it.name ?: "Sosta ${previous.fuelType.abbreviation}", cngStop = it.toSelectedCngStop(),
             ))
         }).sortedBy { it.sequence }
         val points = listOf(origin) + stops.map { it.location } + previous.destination
@@ -146,6 +158,13 @@ class CompassNavigationRouteRecalculator(
     }
 
     override suspend fun removeNextStop(state: NavigationState): NavigationRoute {
+        val route = requireNotNull(state.route)
+        return withContext(RoutingFuel(route.fuelType)) {
+            removeNextStopForFuel(state).copy(fuelType = route.fuelType)
+        }
+    }
+
+    private suspend fun removeNextStopForFuel(state: NavigationState): NavigationRoute {
         val route = requireNotNull(state.route)
         val nextFuelSequence = state.nextFuelStop?.stop?.sequence
         val nextIntermediateSequence = state.nextIntermediateStop?.stop?.sequence
@@ -196,7 +215,7 @@ class CompassNavigationRouteRecalculator(
                         sequence = stop.sequence,
                         location = stop.location,
                         metadata = NavigationOrderedStop(
-                            label = stop.name ?: "Sosta CNG",
+                            label = stop.name ?: "Sosta ${route.fuelType.abbreviation}",
                             cngStop = stop.toSelectedCngStop(),
                         ),
                     )
@@ -374,6 +393,15 @@ class CompassNavigationRouteRecalculator(
         state: NavigationState,
     ): FuelStopReplacementResult {
         val route = requireNotNull(state.route)
+        return withContext(RoutingFuel(route.fuelType)) {
+            replaceUnavailableForFuel(state)
+        }
+    }
+
+    private suspend fun replaceUnavailableForFuel(
+        state: NavigationState,
+    ): FuelStopReplacementResult {
+        val route = requireNotNull(state.route)
         val plan = route.fuelPlan
         val maximumDetourMinutes = plan?.maximumDetourMinutes
         if (plan == null || maximumDetourMinutes == null) {
@@ -430,7 +458,7 @@ class CompassNavigationRouteRecalculator(
             -> return FuelStopReplacementResult.NoSafeAlternative
         }
         return FuelStopReplacementResult.Replaced(
-            route = replacement.withFuelStopDetailsFrom(route.fuelStops),
+            route = replacement.withFuelStopDetailsFrom(route.fuelStops).copy(fuelType = route.fuelType),
             excludedMimitStationId = unavailableStop.mimitStationId,
         )
     }

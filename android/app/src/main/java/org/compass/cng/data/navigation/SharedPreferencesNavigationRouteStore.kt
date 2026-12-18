@@ -1,5 +1,6 @@
 package org.compass.cng.data.navigation
 
+import org.compass.cng.domain.fuel.FuelType
 import android.content.Context
 import java.time.OffsetDateTime
 import kotlinx.serialization.Serializable
@@ -628,6 +629,7 @@ private data class StoredNavigationRoute(
     val speedLimitSource: String? = null,
     val allowsHighways: Boolean = true,
     val travelMode: String = RouteTravelMode.DRIVING.name,
+    val fuel: FuelType = FuelType.CNG,
 ) {
     fun toDomain() = NavigationRoute(
         routeId = routeId,
@@ -648,6 +650,7 @@ private data class StoredNavigationRoute(
         speedLimits = speedLimits.map(StoredRouteSpeedLimit::toDomain),
         speedLimitSource = speedLimitSource,
         allowsHighways = allowsHighways,
+        fuelType = fuel,
         travelMode = RouteTravelMode.entries.firstOrNull { it.name == travelMode }
             ?: RouteTravelMode.DRIVING,
     )
@@ -668,6 +671,7 @@ private data class StoredNavigationRoute(
             value.speedLimits.map(StoredRouteSpeedLimit::fromDomain), value.speedLimitSource,
             value.allowsHighways,
             value.travelMode.name,
+            value.fuelType,
         )
     }
 }

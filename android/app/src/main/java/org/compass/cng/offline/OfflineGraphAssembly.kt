@@ -2,6 +2,7 @@ package org.compass.cng.offline
 
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
@@ -32,11 +33,12 @@ internal class OfflineGraphAssembly(private val root: File) {
                     require(previous == null || previous == tile) { "Tile incompatibili nello stesso set" }
                     if (previous == null) {
                         val source = File(dataset.directory, "tiles/${tile.path}")
-                        require(source.isFile && source.length() == tile.bytes) { "Pacchetto offline incompleto" }
+                        require(Files.isRegularFile(source.toPath(), NOFOLLOW_LINKS) &&
+                            source.length() == tile.bytes) { "Pacchetto offline incompleto" }
                         val destination = File(staging, tile.path)
                         destination.parentFile!!.mkdirs()
-                        // Same private filesystem: no second copy of graph bytes and no symlink traversal.
-                        Files.createLink(destination.toPath(), source.toPath())
+                        // Android blocks hard links. Link only to validated tiles in the private store.
+                        Files.createSymbolicLink(destination.toPath(), source.toPath().toAbsolutePath())
                     }
                 }
             }

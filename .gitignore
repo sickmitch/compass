@@ -84,3 +84,8 @@ offline-routing-build/
 /SECURITY_AUDIT.md
 /voice-benchmark.wav
 /voice-expected.txt
+
+# Private local Compose overrides. Public defaults under config/ stay tracked.
+/compose.override.yaml
+/compose.override.yml
+/config/local/

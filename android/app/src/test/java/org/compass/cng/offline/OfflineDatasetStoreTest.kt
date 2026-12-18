@@ -26,7 +26,7 @@ class OfflineDatasetStoreTest {
             it.putNextEntry(ZipEntry(name)); it.write(data); it.closeEntry()
         } }.toByteArray().inputStream()
 
-    @Test fun verifiedPackagesAccumulateAndSurviveRestart() {
+    @Test fun verifiedPackagesAccumulateAndSurviveRestart() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         var probed = false
@@ -42,7 +42,7 @@ class OfflineDatasetStoreTest {
         assertEquals(listOf(installed, newer), OfflineDatasetStore(root).recover())
     }
 
-    @Test fun duplicateGraphDoesNotConsumeAnotherPackageOrDiscardExistingOnes() {
+    @Test fun duplicateGraphDoesNotConsumeAnotherPackageOrDiscardExistingOnes() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val original = store.install(pack()) { }
@@ -52,7 +52,7 @@ class OfflineDatasetStoreTest {
         assertEquals(1, root.listFiles()!!.count { it.isDirectory })
     }
 
-    @Test fun corruptIncompatibleUnsafeOrCancelledImportKeepsWorkingDatasets() {
+    @Test fun corruptIncompatibleUnsafeOrCancelledImportKeepsWorkingDatasets() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val original = store.install(pack()) { }
@@ -72,7 +72,7 @@ class OfflineDatasetStoreTest {
         assertEquals(1, root.listFiles()!!.count { it.isDirectory })
     }
 
-    @Test fun legacyPointerMigratesWithoutReimportAndPartialImportsAreReclaimed() {
+    @Test fun legacyPointerMigratesWithoutReimportAndPartialImportsAreReclaimed() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val active = store.install(pack()) { }
@@ -90,7 +90,7 @@ class OfflineDatasetStoreTest {
         assertEquals(listOf(active), OfflineDatasetStore(root).recover())
     }
 
-    @Test fun catalogHasNoFixedPackageCountAndRemovalOnlyAffectsChosenGraph() {
+    @Test fun catalogHasNoFixedPackageCountAndRemovalOnlyAffectsChosenGraph() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val packages = (1..40).map { i ->
@@ -108,7 +108,7 @@ class OfflineDatasetStoreTest {
         assertTrue(OfflineDatasetStore(root).recover().isEmpty())
     }
 
-    @Test fun interruptedCatalogWriteAndInvalidNamesDoNotDeletePublishedGraphs() {
+    @Test fun interruptedCatalogWriteAndInvalidNamesDoNotDeletePublishedGraphs() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val original = store.install(pack()) { }
@@ -121,7 +121,7 @@ class OfflineDatasetStoreTest {
         assertTrue(original.directory.exists())
     }
 
-    @Test fun cancellationAfterNativeProbeDoesNotPublishTheNewPackage() {
+    @Test fun cancellationAfterNativeProbeDoesNotPublishTheNewPackage() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val original = store.install(pack()) { }
@@ -137,7 +137,7 @@ class OfflineDatasetStoreTest {
         assertEquals(1, root.listFiles()!!.count { it.isDirectory })
     }
 
-    @Test fun failedRemovalPublicationKeepsTheOriginalGraph() {
+    @Test fun failedRemovalPublicationKeepsTheOriginalGraph() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()
         val store = OfflineDatasetStore(root)
         val original = store.install(pack()) { }
@@ -147,7 +147,7 @@ class OfflineDatasetStoreTest {
         assertEquals(listOf(original), store.all())
     }
 
-    @Test fun oneUnreadableAreaDoesNotDisableOtherPackages() {
+    @Test fun oneUnreadableAreaDoesNotDisableOtherPackages() = kotlinx.coroutines.runBlocking<Unit> {
         val store = OfflineDatasetStore(temporary.newFolder())
         val original = store.install(pack()) { }
         val data = "second graph".toByteArray()

@@ -1,5 +1,9 @@
 x-backend-image: &backend-image "${COMPASS_API_IMAGE_REPOSITORY:-compass-app}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
 
+x-scheduler-image: &scheduler-image "${COMPASS_SCHEDULER_IMAGE_REPOSITORY:-compass-scheduler}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
+
+x-http-user-agent: &http-user-agent "${HTTP_USER_AGENT:-compass-cng/${COMPASS_BACKEND_VERSION:?Missing backend version}}"
+
 x-valhalla-runtime: &valhalla-runtime
   image: compass-valhalla:3.8.3-patched
   pull_policy: never
@@ -7,6 +11,15 @@ x-valhalla-runtime: &valhalla-runtime
     context: ./deploy/valhalla
     args:
       BASE_IMAGE: ${VALHALLA_IMAGE:-ghcr.io/valhalla/valhalla-scripted:3.8.3@sha256:24ef7955899dececb94e26c6dfb89d64fabfae875f980432694b0261eb6c251b}
+
+x-valhalla-build: &valhalla-build
+  # Let interactive services take priority when they compete with a build.
+  cpu_shares: ${VALHALLA_BUILD_CPU_SHARES:-512}
+
+x-restricted-service: &restricted-service
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 
 services:
   db:
@@ -18,23 +31,29 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-compass}
       POSTGRES_USER: ${POSTGRES_OWNER:?Set the existing database owner}
       POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?Set the database owner password}
+    env_file: ${COMPASS_CONFIG_ENV_DIR:-./config/env}/postgres.env
+    entrypoint: ["sh", "/etc/compass/postgres/start.sh"]
+    command: []
+    shm_size: ${POSTGRES_SHM_SIZE:-256m}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD", "sh", "/etc/compass/postgres/healthcheck.sh"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 10s
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./config/postgres:/etc/compass/postgres:ro
     restart: unless-stopped
     networks:
       - compass-backend
     security_opt: ["no-new-privileges:true"]
-    pids_limit: 256
-    mem_limit: 2g
-    cpus: 2.0
+    pids_limit: ${POSTGRES_PIDS_LIMIT:-256}
+    mem_limit: ${POSTGRES_MEMORY:-4g}
+    cpus: ${POSTGRES_CPUS:-3.0}
 
   migrate:
+    <<: *restricted-service
     profiles: ["jobs"]
     container_name: compass-migrate
     image: *backend-image
@@ -47,12 +66,10 @@ services:
     restart: "no"
     networks:
       - compass-backend
-    read_only: true
     tmpfs: ["/tmp:size=32m,noexec,nosuid,nodev"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
 
   api:
+    <<: *restricted-service
     container_name: compass-api
     ports:
       - "${API_BIND_ADDRESS:-127.0.0.1}:8000:8000"
@@ -62,100 +79,25 @@ services:
       args: &backend-build-args
         COMPASS_BACKEND_VERSION: ${COMPASS_BACKEND_VERSION:?Missing backend version}
         COMPASS_BUILD_REVISION: ${COMPASS_BUILD_REVISION:-}
+    env_file:
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/backend.env
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/api.env
     environment:
-      ENVIRONMENT: production
-      AUTH_MODE: oidc
-      API_AUTH_ENABLED: "true"
+      HTTP_USER_AGENT: *http-user-agent
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set a least-privilege runtime DSN}
-      OIDC_ISSUER: ${OIDC_ISSUER:?Set the verified HTTPS realm issuer}
-      OIDC_JWKS_URL: ${OIDC_JWKS_URL:?Set the trusted HTTPS realm certs endpoint}
-      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-compass-api}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-compass-android}
-      SECURITY_LIMITS_ENABLED: "true"
       SECURITY_IDENTITY_KEY: ${SECURITY_IDENTITY_KEY:?Set a random shared admission HMAC key}
-      SECURITY_ALLOWED_HOSTS: ${SECURITY_ALLOWED_HOSTS:?Set exact API host names}
-      SECURITY_TRUSTED_PROXIES: ${SECURITY_TRUSTED_PROXIES:-}
-      SECURITY_CORS_ORIGINS: ${SECURITY_CORS_ORIGINS:-}
-      SECURITY_GOOGLE_DAILY_BUDGET: ${SECURITY_GOOGLE_DAILY_BUDGET:-10000}
-      SECURITY_RATE_PER_MINUTE: ${SECURITY_RATE_PER_MINUTE:-180}
-      SECURITY_IP_PER_MINUTE: ${SECURITY_IP_PER_MINUTE:-300}
-      SECURITY_GLOBAL_PER_MINUTE: ${SECURITY_GLOBAL_PER_MINUTE:-3000}
-      SECURITY_ROUTING_PER_MINUTE: ${SECURITY_ROUTING_PER_MINUTE:-60}
-      SECURITY_SEARCH_PER_MINUTE: ${SECURITY_SEARCH_PER_MINUTE:-30}
-      SECURITY_CONCURRENCY: ${SECURITY_CONCURRENCY:-8}
-      SECURITY_USER_CONCURRENCY: ${SECURITY_USER_CONCURRENCY:-2}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      HTTP_USER_AGENT: ${HTTP_USER_AGENT:-compass-cng/${COMPASS_BACKEND_VERSION:?Missing backend version}}
-      VALHALLA_URL: ${VALHALLA_URL:-http://valhalla:8002}
-      VALHALLA_CONNECT_TIMEOUT_SECONDS: ${VALHALLA_CONNECT_TIMEOUT_SECONDS:-5}
-      VALHALLA_READ_TIMEOUT_SECONDS: ${VALHALLA_READ_TIMEOUT_SECONDS:-60}
-      VALHALLA_ROUTE_LANGUAGE: ${VALHALLA_ROUTE_LANGUAGE:-it-IT}
-      VALHALLA_MATRIX_BATCH_SIZE: ${VALHALLA_MATRIX_BATCH_SIZE:-40}
-      VALHALLA_SPEED_LIMITS_ENABLED: ${VALHALLA_SPEED_LIMITS_ENABLED:-true}
-      GEOCODING_PROVIDER: ${GEOCODING_PROVIDER:-none}
-      DESTINATION_SEARCH_PROVIDERS: ${DESTINATION_SEARCH_PROVIDERS:-google_places_new}
-      GOOGLE_PLACES_ENABLED: ${GOOGLE_PLACES_ENABLED:-true}
-      TOMTOM_SEARCH_ENABLED: ${TOMTOM_SEARCH_ENABLED:-false}
-      DESTINATION_SEARCH_FALLBACK_ENABLED: ${DESTINATION_SEARCH_FALLBACK_ENABLED:-false}
-      DESTINATION_ALONG_ROUTE_CANDIDATE_LIMIT: ${DESTINATION_ALONG_ROUTE_CANDIDATE_LIMIT:-10}
-      DESTINATION_ALONG_ROUTE_EVALUATION_TIMEOUT_SECONDS: ${DESTINATION_ALONG_ROUTE_EVALUATION_TIMEOUT_SECONDS:-20}
-      DESTINATION_ALONG_ROUTE_RECOVERY_CALLS: ${DESTINATION_ALONG_ROUTE_RECOVERY_CALLS:-2}
-      DESTINATION_ALONG_ROUTE_MINIMUM_RESULTS: ${DESTINATION_ALONG_ROUTE_MINIMUM_RESULTS:-3}
-      DESTINATION_SEARCH_MIN_CHARS: ${DESTINATION_SEARCH_MIN_CHARS:-3}
-      DESTINATION_SEARCH_REGION: ${DESTINATION_SEARCH_REGION:-it}
-      DESTINATION_SEARCH_INCLUDED_REGIONS: ${DESTINATION_SEARCH_INCLUDED_REGIONS:-it}
-      DESTINATION_SEARCH_BIAS_RADIUS_METERS: ${DESTINATION_SEARCH_BIAS_RADIUS_METERS:-25000}
-      DESTINATION_SEARCH_TIMEOUT_SECONDS: ${DESTINATION_SEARCH_TIMEOUT_SECONDS:-10}
-      DESTINATION_SEARCH_SESSION_TTL_SECONDS: ${DESTINATION_SEARCH_SESSION_TTL_SECONDS:-900}
-      DESTINATION_SEARCH_MAX_CONCURRENCY: ${DESTINATION_SEARCH_MAX_CONCURRENCY:-8}
-      DESTINATION_SEARCH_RATE_LIMIT_PER_MINUTE: ${DESTINATION_SEARCH_RATE_LIMIT_PER_MINUTE:-60}
-      GOOGLE_PLACES_TEXT_SEARCH_ENABLED: ${GOOGLE_PLACES_TEXT_SEARCH_ENABLED:-true}
-      DESTINATION_ALONG_ROUTE_ENABLED: ${DESTINATION_ALONG_ROUTE_ENABLED:-true}
-      DESTINATION_ALONG_ROUTE_PAGE_SIZE: ${DESTINATION_ALONG_ROUTE_PAGE_SIZE:-10}
-      DESTINATION_ALONG_ROUTE_MAX_GEOMETRY_POINTS: ${DESTINATION_ALONG_ROUTE_MAX_GEOMETRY_POINTS:-50000}
-      DESTINATION_ALONG_ROUTE_MAX_ENCODED_CHARS: ${DESTINATION_ALONG_ROUTE_MAX_ENCODED_CHARS:-100000}
-      GOOGLE_PLACES_CONTRACT_REGIME: ${GOOGLE_PLACES_CONTRACT_REGIME:-eea}
-      NOMINATIM_URL: ${NOMINATIM_URL:-https://nominatim.openstreetmap.org}
-      GOOGLE_PLACES_URL: ${GOOGLE_PLACES_URL:-https://places.googleapis.com/v1}
       GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
-      GOOGLE_PLACES_REGION_CODE: ${GOOGLE_PLACES_REGION_CODE:-IT}
-      GOOGLE_PLACES_CORROBORATION_RADIUS_METERS: ${GOOGLE_PLACES_CORROBORATION_RADIUS_METERS:-75}
-      GEOCODING_TIMEOUT_SECONDS: ${GEOCODING_TIMEOUT_SECONDS:-15}
-      GEOCODING_COUNTRY_CODES: ${GEOCODING_COUNTRY_CODES:-it}
-      GEOCODING_RESULT_LIMIT: ${GEOCODING_RESULT_LIMIT:-8}
-      CNG_REFUEL_DWELL_SECONDS: ${CNG_REFUEL_DWELL_SECONDS:-1200}
-      CNG_CORRIDOR_RANGE_FRACTION: ${CNG_CORRIDOR_RANGE_FRACTION:-0.20}
-      CNG_CORRIDOR_MINIMUM_RADIUS_KM: ${CNG_CORRIDOR_MINIMUM_RADIUS_KM:-5}
-      CNG_CORRIDOR_MAXIMUM_RADIUS_KM: ${CNG_CORRIDOR_MAXIMUM_RADIUS_KM:-50}
-      CNG_CORRIDOR_CANDIDATE_LIMIT: ${CNG_CORRIDOR_CANDIDATE_LIMIT:-200}
-      ROUTE_GEOMETRY_MAX_POINTS: ${ROUTE_GEOMETRY_MAX_POINTS:-200000}
-      OPENING_HOURS_TIMEZONE: ${OPENING_HOURS_TIMEZONE:-Europe/Rome}
-      CNG_RANKING_DETOUR_WEIGHT: ${CNG_RANKING_DETOUR_WEIGHT:-0.50}
-      CNG_RANKING_OPENING_WEIGHT: ${CNG_RANKING_OPENING_WEIGHT:-0.25}
-      CNG_RANKING_PRICE_WEIGHT: ${CNG_RANKING_PRICE_WEIGHT:-0.15}
-      CNG_RANKING_PRICE_FRESHNESS_WEIGHT: ${CNG_RANKING_PRICE_FRESHNESS_WEIGHT:-0.10}
-      CNG_RANKING_UNKNOWN_OPENING_SCORE: ${CNG_RANKING_UNKNOWN_OPENING_SCORE:-0.25}
-      CNG_RANKING_CLOSED_SCORE_MULTIPLIER: ${CNG_RANKING_CLOSED_SCORE_MULTIPLIER:-0.25}
-      CNG_PRICE_FRESHNESS_HOURS: ${CNG_PRICE_FRESHNESS_HOURS:-168}
-      MIMIT_DATA_FRESHNESS_HOURS: ${MIMIT_DATA_FRESHNESS_HOURS:-48}
-      OSM_DATA_FRESHNESS_HOURS: ${OSM_DATA_FRESHNESS_HOURS:-168}
-      RECONCILIATION_DATA_FRESHNESS_HOURS: ${RECONCILIATION_DATA_FRESHNESS_HOURS:-48}
     depends_on:
       db:
         condition: service_healthy
     healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)",
-        ]
+      test: ["CMD", "python", "/etc/compass/api/healthcheck.py"]
       interval: 10s
       timeout: 3s
       retries: 10
       start_period: 10s
     volumes:
+      - ./config/api:/etc/compass/api:ro
       - type: bind
         source: ./offline_assets
         target: /offline_assets
@@ -166,35 +108,31 @@ services:
     networks:
       - compass-backend
       - proxy
-    command: ["uvicorn", "compass.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers", "--no-access-log", "--no-server-header", "--limit-concurrency", "128", "--timeout-keep-alive", "5"]
+    command: ["sh", "/etc/compass/api/serve.sh"]
     user: "10001:10001"
-    read_only: true
     tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 128
-    mem_limit: 1g
-    cpus: 2.0
+    pids_limit: ${API_PIDS_LIMIT:-128}
+    mem_limit: ${API_MEMORY:-1536m}
+    cpus: ${API_CPUS:-3.0}
 
   valhalla-tiles:
+    init: true
     container_name: compass-valhalla-tiles
     profiles: ["routing-build"]
-    <<: *valhalla-runtime
-    entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
+    <<: [*valhalla-runtime, *valhalla-build]
+    entrypoint: ["sh", "/etc/compass/with-build-lock.sh", "python3", "/usr/local/bin/valhalla-datasets.py"]
     command: ["build"]
-    environment:
-      tile_urls: ${VALHALLA_TILE_URLS:-file:///osm-cache/latest/italy.osm.pbf}
-      serve_tiles: "False"
-      # Build a new isolated generation; never overwrite the serving graph.
-      use_tiles_ignore_pbf: "False"
-      force_rebuild: "False"
-      build_elevation: "False"
-      build_admins: "True"
-      build_time_zones: "True"
-      build_tar: "True"
-      use_default_speeds_config: "False"
-      server_threads: ${VALHALLA_THREADS:-2}
+    cpus: ${VALHALLA_BUILD_CPUS:-12.0}
+    mem_limit: ${VALHALLA_BUILD_MEMORY:-14g}
+    memswap_limit: ${VALHALLA_BUILD_MEMORY:-14g}
+    pids_limit: ${VALHALLA_BUILD_PIDS_LIMIT:-256}
+    env_file:
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/valhalla-build.env
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/valhalla-tiles.env
     volumes:
+      - valhalla_build_lock:/build-lock
+      - ./config/valhalla/with-build-lock.sh:/etc/compass/with-build-lock.sh:ro
+      - ./tools/build-valhalla-graph.py:/opt/compass/build-valhalla-graph.py:ro
       - ./tools/configure-valhalla-runtime.py:/usr/local/bin/configure-valhalla-runtime.py:ro
       - ./tools/valhalla-datasets.py:/usr/local/bin/valhalla-datasets.py:ro
       - valhalla_data:/custom_files
@@ -204,6 +142,7 @@ services:
       - compass-backend
 
   valhalla-config:
+    init: true
     container_name: compass-valhalla-config
     profiles: ["routing"]
     <<: *valhalla-runtime
@@ -220,13 +159,13 @@ services:
   valhalla:
     container_name: compass-valhalla
     profiles: ["routing"]
-    <<: *valhalla-runtime
+    <<: [*valhalla-runtime, *restricted-service]
     entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
     command: ["serve"]
-    environment:
-      server_threads: ${VALHALLA_THREADS:-2}
+    env_file:
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/valhalla.env
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8002/status >/dev/null"]
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8002/status"]
       interval: 15s
       timeout: 5s
       retries: 20
@@ -242,15 +181,13 @@ services:
     networks:
       - compass-backend
     user: "10001:10001"
-    read_only: true
     tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 128
-    mem_limit: 3g
-    cpus: 2.0
+    pids_limit: ${VALHALLA_RUNTIME_PIDS_LIMIT:-128}
+    mem_limit: ${VALHALLA_RUNTIME_MEMORY:-4g}
+    cpus: ${VALHALLA_RUNTIME_CPUS:-6.0}
 
   offline-assets:
+    init: true
     container_name: compass-offline-assets
     profiles: ["offline-build"]
     # Must match the native Android routing engine, independently of the server engine.
@@ -261,20 +198,21 @@ services:
       args:
         BASE_IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.0@sha256:89daaf61547167893cf58c03defd43c6eba0071dc965988c16a629260f8ac683
         OFFLINE_LFS: "true"
-    entrypoint: ["python3", "/opt/compass/build-offline-assets.py"]
+    <<: *valhalla-build
+    entrypoint: ["sh", "/etc/compass/with-build-lock.sh", "python3", "/opt/compass/build-offline-assets.py"]
     command: []
+    cpus: ${COMPASS_OFFLINE_CPUS:-12.0}
+    mem_limit: ${COMPASS_OFFLINE_MEMORY:-14g}
+    memswap_limit: ${COMPASS_OFFLINE_MEMORY:-14g}
+    pids_limit: ${COMPASS_OFFLINE_PIDS_LIMIT:-256}
     user: "0:0"
-    environment:
-      PYTHONUNBUFFERED: "1"
-      COMPASS_OFFLINE_LFS_BUDGET_BYTES: ${COMPASS_OFFLINE_LFS_BUDGET_BYTES:-10737418240}
-      tile_urls: file:///osm-cache/latest/italy.osm.pbf
-      serve_tiles: "False"
-      build_tar: "True"
-      build_elevation: "False"
-      build_admins: "True"
-      build_time_zones: "True"
-      server_threads: ${COMPASS_OFFLINE_THREADS:-2}
+    env_file:
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/valhalla-build.env
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/offline-assets.env
     volumes:
+      - valhalla_build_lock:/build-lock
+      - ./config/valhalla/with-build-lock.sh:/etc/compass/with-build-lock.sh:ro
+      - ./tools/build-valhalla-graph.py:/opt/compass/build-valhalla-graph.py:ro
       - offline_build_data:/custom_files
       - osm_cache:/osm-cache:ro
       - ./tools/build-offline-assets.py:/opt/compass/build-offline-assets.py:ro
@@ -297,19 +235,17 @@ services:
       - compass-backend
 
   scheduled-updates:
+    <<: *restricted-service
     container_name: compass-scheduled-updates
     profiles: ["routing"]
-    image: ${COMPASS_SCHEDULER_IMAGE_REPOSITORY:-compass-scheduler}:${COMPASS_BACKEND_VERSION:?Missing backend version}
+    image: *scheduler-image
     build:
       context: .
       dockerfile: deploy/scheduler/Dockerfile
       args: *backend-build-args
+    env_file: ${COMPASS_CONFIG_ENV_DIR:-./config/env}/scheduled-updates.env
     environment:
-      HOME: /tmp
-      DOCKER_CONFIG: /tmp/docker
-      DOCKER_HOST: unix:///var/run/docker.sock
       COMPASS_DOCKER_SOCKET: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}
-      COMPASS_MAP_PROBE_LOCATIONS: ${COMPASS_MAP_PROBE_LOCATIONS:-[{"lat":45.4642,"lon":9.1900},{"lat":45.4857,"lon":9.2045}]}
     volumes:
       - type: bind
         source: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}
@@ -319,11 +255,18 @@ services:
       - ./compose.yaml:/workspace/compose.yaml:ro
       - ./compose.services.yaml:/workspace/compose.services.yaml:ro
       - type: bind
+        source: ./config/env
+        target: /workspace/config/env
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: ./.env
         target: /workspace/.env
         read_only: true
         bind:
           create_host_path: false
+      - ./tools/build-valhalla-graph.py:/workspace/tools/build-valhalla-graph.py:ro
       - ./tools/valhalla-datasets.py:/workspace/tools/valhalla-datasets.py:ro
       - ./tools/configure-valhalla-runtime.py:/workspace/tools/configure-valhalla-runtime.py:ro
       - scheduled_update_state:/state
@@ -340,33 +283,69 @@ services:
       start_period: 30s
     restart: unless-stopped
     network_mode: none
-    read_only: true
+    stop_grace_period: 30s
     tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 64
-    mem_limit: 256m
-    cpus: 0.5
+    pids_limit: ${SCHEDULER_PIDS_LIMIT:-64}
+    mem_limit: ${SCHEDULER_MEMORY:-256m}
+    cpus: ${SCHEDULER_CPUS:-0.5}
+
+  watchdog:
+    <<: *restricted-service
+    profiles: ["routing"]
+    image: *scheduler-image
+    pull_policy: never
+    init: true
+    entrypoint: ["python3", "/opt/compass/watchdog.py"]
+    command: ["serve"]
+    environment:
+      WATCHDOG_ENABLED: ${WATCHDOG_ENABLED:-true}
+      WATCHDOG_CHECK_INTERVAL: ${WATCHDOG_CHECK_INTERVAL:-30}
+      WATCHDOG_STARTUP_GRACE_PERIOD: ${WATCHDOG_STARTUP_GRACE_PERIOD:-180}
+      WATCHDOG_FAILURE_THRESHOLD: ${WATCHDOG_FAILURE_THRESHOLD:-3}
+      WATCHDOG_RECOVERY_TIMEOUT: ${WATCHDOG_RECOVERY_TIMEOUT:-300}
+      WATCHDOG_SUCCESS_THRESHOLD: ${WATCHDOG_SUCCESS_THRESHOLD:-3}
+      WATCHDOG_STABILIZATION_PERIOD: ${WATCHDOG_STABILIZATION_PERIOD:-600}
+      WATCHDOG_TELEGRAM_BOT_TOKEN: ${WATCHDOG_TELEGRAM_BOT_TOKEN:-}
+      WATCHDOG_TELEGRAM_CHAT_ID: ${WATCHDOG_TELEGRAM_CHAT_ID:-}
+      WATCHDOG_TZ: ${WATCHDOG_TZ:-Europe/Rome}
+      WATCHDOG_HOSTNAME: ${WATCHDOG_HOSTNAME:-}
+    volumes:
+      - type: bind
+        source: ${WATCHDOG_DOCKER_SOCKET:-${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}}
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./compose.yaml:/workspace/compose.yaml:ro
+      - ./compose.services.yaml:/workspace/compose.services.yaml:ro
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}:/workspace/config/env:ro
+      - type: bind
+        source: ./.env
+        target: /workspace/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - watchdog_state:/watchdog-state
+    networks: [watchdog-egress]
+    restart: unless-stopped
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
+    pids_limit: 32
+    mem_limit: 128m
+    cpus: 0.25
 
   etl:
+    init: true
+    <<: *restricted-service
     container_name: compass-etl
     profiles: ["jobs"]
     image: *backend-image
     entrypoint: ["compass-etl"]
+    env_file:
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/backend.env
+      - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/etl.env
     environment:
-      VALHALLA_URL: ${VALHALLA_URL:-http://valhalla:8002}
+      HTTP_USER_AGENT: *http-user-agent
       DATABASE_URL: ${ETL_DATABASE_URL:?Set a dedicated ETL DSN}
-      HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS:-180}
-      HTTP_USER_AGENT: ${HTTP_USER_AGENT:-compass-cng/${COMPASS_BACKEND_VERSION:?Missing backend version}}
-      MIMIT_STATIONS_URL: ${MIMIT_STATIONS_URL:-https://www.mimit.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv}
-      MIMIT_PRICES_URL: ${MIMIT_PRICES_URL:-https://www.mimit.gov.it/images/exportCSV/prezzo_alle_8.csv}
-      MIMIT_MAX_DOWNLOAD_BYTES: ${MIMIT_MAX_DOWNLOAD_BYTES:-52428800}
-      OSM_PBF_MAX_DOWNLOAD_BYTES: ${OSM_PBF_MAX_DOWNLOAD_BYTES:-5368709120}
-      RECONCILIATION_MAX_DISTANCE_METERS: ${RECONCILIATION_MAX_DISTANCE_METERS:-250}
-      RECONCILIATION_AUTO_MATCH_DISTANCE_METERS: ${RECONCILIATION_AUTO_MATCH_DISTANCE_METERS:-50}
-      RECONCILIATION_NAMED_MATCH_DISTANCE_METERS: ${RECONCILIATION_NAMED_MATCH_DISTANCE_METERS:-150}
-      RECONCILIATION_NAME_SIMILARITY_THRESHOLD: ${RECONCILIATION_NAME_SIMILARITY_THRESHOLD:-0.75}
-      RECONCILIATION_AMBIGUITY_SCORE_MARGIN: ${RECONCILIATION_AMBIGUITY_SCORE_MARGIN:-0.08}
     volumes:
       - osm_cache:/osm-cache
     depends_on:
@@ -375,24 +354,25 @@ services:
     restart: "no"
     networks:
       - compass-backend
-    read_only: true
     tmpfs: ["/tmp:size=256m,noexec,nosuid,nodev"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 128
-    mem_limit: 1g
-    cpus: 2.0
+    pids_limit: ${ETL_PIDS_LIMIT:-128}
+    mem_limit: ${ETL_MEMORY:-1536m}
+    cpus: ${ETL_CPUS:-2.0}
 
 volumes:
   osm_cache:
   offline_build_data:
+  valhalla_build_lock:
+    name: compass_valhalla_build_lock
   scheduled_update_state:
+  watchdog_state:
   postgres_data:
     name: ${POSTGIS_DATA_VOLUME:-${COMPOSE_PROJECT_NAME:-compass}_postgres_data}
   valhalla_data:
     name: compass_valhalla_datasets
 
 networks:
+  watchdog-egress:
   compass-backend:
     external: true
   proxy:

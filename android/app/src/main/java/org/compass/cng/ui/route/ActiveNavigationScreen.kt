@@ -15,6 +15,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Refresh
@@ -116,6 +117,8 @@ internal fun RouteFreeFollowScreen(
     onCreateTrip: () -> Unit,
     onSaveParking: () -> Unit,
     onOpenOptions: () -> Unit,
+    fuelSearchLabel: String = "",
+    onSearchFuel: (() -> Unit)? = null,
 ) {
     val cameraConfig = remember { NavigationCameraConfig() }
     var cameraMode by rememberSaveable { mutableStateOf(NavigationCameraMode.FOLLOW) }
@@ -168,6 +171,15 @@ internal fun RouteFreeFollowScreen(
                 onClick = onSaveParking,
             ) {
                 Icon(Icons.Rounded.LocalParking, contentDescription = null)
+            }
+            if (location != null && onSearchFuel != null) {
+                MapIconControlButton(
+                    testTag = "follow_search_fuel",
+                    contentDescription = fuelSearchLabel,
+                    onClick = onSearchFuel,
+                ) {
+                    Icon(Icons.Rounded.LocalGasStation, contentDescription = null)
+                }
             }
             MapIconControlButton(
                 testTag = "follow_options",
@@ -664,7 +676,7 @@ private fun CngGuidanceCard(
                 } else {
                     Modifier.clearAndSetSemantics {
                         contentDescription = buildString {
-                            append("Prossima tappa CNG, ${stop.name}, ${stop.distance}")
+                            append("Prossima tappa ${stop.fuelLabel}, ${stop.name}, ${stop.distance}")
                             stop.arrivalTime?.let { append(", arrivo $it") }
                             stop.availabilityLabel?.let { append(", $it") }
                             stop.price?.let { append(", prezzo $it") }
@@ -688,7 +700,7 @@ private fun CngGuidanceCard(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) {
                     Text(
-                        text = "CNG",
+                        text = stop.fuelLabel,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
@@ -1394,7 +1406,7 @@ private fun TripBottomBar(
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
                         Text(
-                            text = "CNG",
+                            text = stop.fuelLabel,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -1476,7 +1488,7 @@ private fun CngDetailsSheet(
         ) {
             item {
                 Text(
-                    "Tappe CNG",
+                    "Tappe carburante",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1484,7 +1496,7 @@ private fun CngDetailsSheet(
             if (route.fuelStops.isNotEmpty()) {
                 item {
                     Text(
-                        "Tappe CNG pianificate",
+                        "Tappe carburante pianificate",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1565,7 +1577,7 @@ private fun CngDetailsSheet(
                                 state.activeFuelStopVisit == null,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Salta o sostituisci la prossima tappa CNG")
+                            Text("Salta o sostituisci la prossima sosta carburante")
                         }
                     }
                 }
@@ -2014,7 +2026,7 @@ private fun FuelStopReplacementDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Sostituire la tappa CNG?") },
+        title = { Text("Sostituire la sosta carburante?") },
         text = {
             Text(
                 "Compass escluderà ${state.nextFuelStop?.stop?.displayName() ?: "la stazione selezionata"} " +

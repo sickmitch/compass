@@ -1,6 +1,9 @@
 name: Backend release
 
 on:
+  push:
+    branches: [main]
+    paths: [src/compass/backend-version.env]
   workflow_dispatch:
     inputs:
       operation:
@@ -20,7 +23,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: compass-backend-release
+  group: compass-backend-release-${{ inputs.operation == 'prepare' && 'prepare' || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -48,7 +51,7 @@ jobs:
           current=$(python scripts/backend-release.py version)
           test "$(gh release view "backend/v$current" --json isDraft --jq .isDraft)" = false
           version=$(python scripts/backend-release.py prepare)
-          python scripts/export-openapi.py
+          PYTHONPATH=src python scripts/export-openapi.py
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Open a reviewable release PR
         env:
@@ -74,12 +77,14 @@ jobs:
             --body 'Review the backend version, release notes, and API contract before merging.'
 
   verify:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'publish'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.operation == 'publish')
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -97,29 +102,36 @@ jobs:
             jq -e 'any(.protection_rules[]; .type == "required_reviewers"
               and (.reviewers | length > 0))' >/dev/null
       - name: Verify the release inputs
+        id: version
         env:
-          VERSION: ${{ inputs.version }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
-          test -n "$VERSION"
-          python scripts/backend-release.py verify --version "$VERSION"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version=$(python scripts/backend-release.py version)
+          else
+            version=${REQUESTED_VERSION:?An exact release version is required}
+          fi
+          python scripts/backend-release.py verify --version "$version"
           python -m ruff check src tests scripts tools
           python scripts/export-openapi.py --check
           docker compose --env-file .env.example --profile '*' config --quiet
-
-  security:
-    needs: verify
-    uses: ./.github/workflows/security.yml
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Require Security Gates on this main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/require-backend-security-gates.sh
 
   publish:
-    needs: [verify, security]
+    needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: backend-release
     permissions:
+      actions: read
       contents: write
       packages: write
     env:
-      VERSION: ${{ inputs.version }}
+      VERSION: ${{ needs.verify.outputs.version }}
       COMPASS_BUILD_REVISION: ${{ github.sha }}
       COMPASS_API_IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}-api
       COMPASS_SCHEDULER_IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}-scheduler
@@ -128,6 +140,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Recheck Security Gates after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/require-backend-security-gates.sh
       - run: python3 scripts/security-tools.py grype
       - name: Publish scanned images and the GitHub release
         env:

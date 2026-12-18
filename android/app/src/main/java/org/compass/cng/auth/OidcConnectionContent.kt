@@ -3,10 +3,6 @@ package org.compass.cng.auth
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -15,12 +11,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.compass.cng.CompassApplication
+import org.compass.cng.ui.settings.SettingsGroup
+import org.compass.cng.ui.settings.SettingsBody
+import org.compass.cng.ui.settings.SettingsNote
+import org.compass.cng.ui.settings.SettingsRow
+import org.compass.cng.ui.theme.CompassButton
+import org.compass.cng.ui.theme.CompassOutlinedButton
 
 @Composable
 fun OidcConnectionContent(onContinue: () -> Unit) {
@@ -63,23 +68,27 @@ fun OidcConnectionContent(onContinue: () -> Unit) {
         } else complete(result)
     }
     val logout = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (account == null) "Accedi a Compass" else "Account connesso")
+    SettingsBody {
+        SettingsGroup {
+            SettingsRow(if (account == null) "Accedi a Compass" else "Account connesso",
+                icon = Icons.Rounded.CloudQueue)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         if (account == null) {
-            Button(enabled = !busy, onClick = {
+            CompassButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                 action {
                     session.restoreIfNeeded()
                     if (session.subject() == null) login.launch(session.loginIntent()) else onContinue()
                 }
-            }) {
-                Text("Accedi con il browser")
-            }
+            }) { Text("Accedi con il browser") }
         } else {
-            Button(enabled = !busy, onClick = onContinue) { Text("Continua") }
-            Button(enabled = !busy, onClick = { action { session.logout()?.let { logout.launch(it) } } }) {
-                Text("Esci dall’account")
+            CompassButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = onContinue) {
+                Text("Continua")
             }
+            CompassOutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                action { session.logout()?.let { logout.launch(it) } }
+            }) { Text("Esci dall’account") }
         }
-        if (message.isNotEmpty()) Text(message)
+        if (message.isNotEmpty()) { SettingsNote(message) }
     }
 }

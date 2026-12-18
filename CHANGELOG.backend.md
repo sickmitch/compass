@@ -6,6 +6,66 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+### Added
+
+- Ingest and reconcile MIMIT LPG and Geofabrik OSM fuel metadata in the same
+  refresh as CNG. One physical station keeps its MIMIT ID and independent
+  product prices, service modes and units.
+- Select LPG in API v1 station queries, detour ranking and trip planning. Calls
+  from existing Android clients keep the CNG default. Migration `0007` is additive.
+- Publish a verified CNG/LPG inventory inside each regional offline package.
+  Updated Android clients can find fuel stations and route through a manual stop
+  without a connection.
+
+### Changed
+
+- Reuse the last committed reconciliation when source inputs and policy are
+  identical. Bound price-history materialization during changed imports.
+
+## [0.3.0] - 2026-12-16
+
+### Added
+
+- Watch the full Compose routing stack and coordinate one bounded recovery per
+  incident. Persist the incident lock and maintenance state, and optionally deliver
+  failed-recovery alerts through Telegram. The watchdog shares the scheduler image.
+  Android clients, API contract v1 and Alembic revision `0006` remain compatible.
+
+### Changed
+
+- Verify that PostgreSQL accepts an authenticated TCP query and that the scheduler
+  has a recent loop heartbeat and a responsive Docker daemon.
+
+### Fixed
+
+- Fetch Ubuntu packages and security updates for API, scheduler, PostGIS and
+  Valhalla builds through the official HTTPS archive. Bootstrap the API build with
+  a checksum-pinned pip wheel outside the runtime virtual environment.
+- Update the Docker CLI and rebuild Docker Compose and Git LFS with the Go
+  security fixes for GO-2026-7051 and related advisories.
+
+## [0.2.2] - 2026-12-14
+
+### Changed
+
+- Tune the Compose resource profile for a dedicated 30 GB host. Separate
+  Valhalla serving and build concurrency, serialize heavy builds across
+  containers, reuse the Geofabrik snapshot without staging another PBF copy,
+  and compress the four regional ZIPs concurrently. API and database contracts
+  are unchanged. Existing Android clients and database revisions remain compatible.
+- Move public Compose defaults and startup checks into per-service configuration
+  files. Keep the existing deployment overrides, service identities and volumes.
+  Synchronize Compose, configuration and the scheduler image when deploying.
+
+### Fixed
+
+- Stop the scheduler on SIGTERM or SIGINT within the Docker grace period.
+  Cancel queued work, stop the scheduler's active job containers, and preserve
+  the last successful update state for backup and restart. API, Android, and
+  database contracts are unchanged.
+
 ## [0.2.1] - 2026-12-13
 
 ### Fixed

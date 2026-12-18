@@ -121,6 +121,8 @@ data class NavigationCameraConfig(
 class NavigationCameraController(
     val config: NavigationCameraConfig = NavigationCameraConfig(),
 ) {
+    internal val visualConfig = NavigationVisualConfig()
+
     fun instruction(state: NavigationState): NavigationCameraInstruction {
         val route = requireNotNull(state.route) { "navigation camera needs an active route" }
         val speed = state.currentSpeedMetersPerSecond.takeIf { it.isFinite() }

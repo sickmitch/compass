@@ -221,7 +221,9 @@ def _evaluate(
 
     loaded_station_ids: list[int] = []
 
-    def fake_enrichment(session: object, station_ids: object) -> dict[object, object]:
+    def fake_enrichment(
+        session: object, station_ids: object, *, fuel_type="cng"
+    ) -> dict[object, object]:
         loaded_station_ids.extend(station_ids)  # type: ignore[arg-type]
         return {
             station_id: CandidateEnrichment(

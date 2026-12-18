@@ -18,7 +18,13 @@ BREAKING = re.compile(r"^BREAKING(?: |-)CHANGE: .+", re.MULTILINE)
 UNRELEASED = "## [Unreleased]"
 BACKEND_PATHS = (
     "src", "migrations", "alembic.ini", "compose.yaml", "compose.services.yaml",
-    "Dockerfile", "deploy", "pyproject.toml", "scripts", "tools",
+    "Dockerfile", "config", "deploy", "pyproject.toml", "scripts", "tools",
+    # Distribution and gate tooling does not change the running backend.
+    ":(exclude)scripts/backend-release.py",
+    ":(exclude)scripts/publish-backend-release.sh",
+    ":(exclude)scripts/require-backend-security-gates.sh",
+    ":(exclude)scripts/publish-android-release.sh",
+    ":(exclude)scripts/verify-release-apk.sh",
 )
 
 

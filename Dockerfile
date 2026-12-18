@@ -1,6 +1,10 @@
+FROM docker:29.10.2-cli-alpine3.25@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS trust
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS base
 
-RUN apt-get -o APT::Update::Error-Mode=any update \
+COPY --from=trust /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+RUN sed -i -E 's@http://security\.ubuntu\.com@https://archive.ubuntu.com@g;s@http://((archive|ports)\.ubuntu\.com)@https://\1@g' \
+        /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=3 update \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates libstdc++6 python3 \
@@ -13,15 +17,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 FROM base AS build
-RUN apt-get -o APT::Update::Error-Mode=any update \
-    && apt-get install -y --no-install-recommends python3-venv \
-    && python3 -m venv /opt/compass
+# Bootstrap pip outside the venv so the runtime stays pip-free.
+ADD --checksum=sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13 \
+    https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl \
+    /tmp/pip-bootstrap.whl
+RUN python3 -m venv --without-pip /opt/compass \
+    && python3 -m zipfile -e /tmp/pip-bootstrap.whl /tmp/pip-bootstrap
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN python -m pip install --no-cache-dir . \
-    && python -m pip check \
-    && python -m pip uninstall -y pip
+RUN export PYTHONPATH=/tmp/pip-bootstrap \
+    && python -m pip install --no-cache-dir . \
+    && python -m pip check
 
 FROM base AS runtime
 ARG COMPASS_BACKEND_VERSION

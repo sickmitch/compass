@@ -18,31 +18,69 @@ Attempt slots and last-success timestamps persist in `scheduled_update_state`, p
 a restart within the same minute from launching the same slot again. CNG runs independently.
 Map and offline builds share a blocking build lock: if the weekly export is still running at
 03:00, the map job waits and then continues with enforcement. Three scheduler workers keep
-CNG available while a build is active and another is waiting. Use scheduler commands for
-manual builds too; starting builder services directly bypasses this coordination.
+CNG available while a build is active and another is waiting. Both builder services also
+hold an exclusive lock in the same `compass_valhalla_build_lock` Docker volume. This covers manual
+Compose runs and releases automatically when the container exits. Keep both services in the
+same deployment project and use the scheduler commands for probing and activation. The
+active graph continues serving during build and validation; switching graphs still uses the
+existing checked router recreation.
 Map and enforcement share a maintenance lock: a manual scheduler
 invocation cannot race a graph replacement or another enforcement refresh. The nightly map
 job always attempts enforcement afterwards, even if the map build/activation fails. The
 previous graph is used when rollback succeeds. Direct ETL commands bypass this scheduler
 lock and must not be run concurrently with maintenance.
 A failed job is logged and the next scheduled slot retries. Health checks verify the
-scheduler loop; last-success timestamps and logs report job outcomes separately.
+scheduler loop heartbeat and Docker connectivity. Last-success timestamps and logs
+report job outcomes separately.
 
 MIMIT may publish only daily: hourly imports reuse unchanged snapshots and do not invent
 new price observations. A failed MIMIT import stops the job. A failed OSM enrichment is
 logged but normalization still uses the retained OSM snapshot.
 
 The three CNG stages run sequentially inside **one temporary container per hourly cycle**,
-using `compass-etl cng`. Each existing importer retains its own DB session and transaction
+using `compass-etl cng` for both CNG and LPG. After reconciliation, ETL atomically exports the
+public station inventory to the shared cache for the regional ZIP builder. Each importer retains its own DB session and transaction
 boundary. The final JSON contains stage results and `osm_refresh_failed`; MIMIT or
 normalization failure makes the job fail, while OSM failure is logged and normalization
 still runs. Standalone `mimit`, `osm` and `normalize` commands remain available.
+## Shutdown for backups
+
+Put the [watchdog in maintenance](watchdog.md#maintenance-and-shutdown) before
+intentionally stopping the scheduler or database for backup.
+
+On SIGTERM or SIGINT, the scheduler stops dispatching work, cancels jobs waiting
+for the build lock, and sends SIGTERM to its active one-shot containers. Compose
+runs an init process in those containers to forward the signal. Shutdown cleanup
+has a shared 25-second budget inside the 30-second Compose grace period. The
+scheduler targets its own container names and logs when it cannot verify that one
+has stopped. An interrupted update leaves the last-success marker intact. Attempt
+slots keep their normal retry policy. If graph activation was interrupted, the
+scheduler tries to restore the previous confirmed graph before exiting. The
+dataset store retains its existing recovery record if rollback cannot complete.
+
+After deploying the matching scheduler image and Compose configuration, validate
+the stop and restart in a maintenance window:
+
+```bash
+cd ~/docker/compass
+time docker compose --profile routing stop scheduled-updates
+docker inspect --format '{{.State.ExitCode}}' compass-scheduled-updates
+docker ps --filter 'name=compass-scheduled-job-' --filter 'name=compass-map-check-'
+docker compose --profile routing start scheduled-updates
+```
+
+Expect exit code `0` within 30 seconds and no scheduler-created job or probe
+containers still running. Check the scheduler logs before running the backup if a
+container's stop could not be verified.
+
 ## Shared Geofabrik extract
 
 `etl osm-cache` streams the national PBF to a candidate file, checks the byte
 count and extracts both inventory sets before atomically switching the cache.
 The builder mounts the cache read-only and uses its verified file for the default
-daily map and weekly offline jobs. A file lock serializes refreshes. The cache
+daily map and weekly offline jobs. The upstream builder reads a pinned file descriptor to
+the selected PBF, so a later cache refresh can proceed without changing the ongoing build's
+input. No second PBF is staged in the graph volume. A file lock serializes refreshes. The cache
 rechecks after 45 minutes with conditional HTTP and retains the prior snapshot.
 Failed refreshes wait at least ten minutes before a new acquisition attempt.
 The CNG, map and enforcement schedules keep their existing times.
@@ -223,6 +261,13 @@ docker compose --profile routing up -d
 docker compose --profile routing ps
 docker compose logs --tail 50 scheduled-updates
 ```
+
+When upgrading from a checkout without `config/`, synchronize its public files along with
+Compose and the tools, then rebuild the scheduler image. The scheduler resolves public
+environment files under `/workspace/config/env` and uses the host checkout path for the
+bind mounts of the containers it starts. Wait for in-flight builds to finish before
+recreating the scheduler. For a deployment using published images, use the matching
+[backend release](backend-release.md#deploy-an-approved-release).
 
 Expect a healthy scheduler and the log `Scheduler ready: Europe/Rome; map 03:00 then enforcement; CNG hourly
 07:00–20:00`. Starting Compose outside the scheduled minute does not trigger a build/import.
