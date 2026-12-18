@@ -21,51 +21,61 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 The old Docker image variables and image tags can be removed from deployment configuration
 after the first migration. Keep the previous images and release metadata for rollback.
 
-## Configure GitHub once
+## GitHub repository controls
 
-1. Configure the **backend-release** environment with required reviewers and `main` as
-   the allowed deployment branch. Approve deployment to the production server separately.
-2. Enable **Allow GitHub Actions to create and approve pull requests** so the preparation
-   job can open a PR. The workflow never approves or merges it. Keep branch protection on
-   `main`. GitHub may require an operator to start the checks for an Actions-created PR.
-3. Allow the repository's workflow to publish its two GitHub Container Registry packages.
-   After the first push, make both packages public for anonymous pulls or provide a
-   separate read-only registry credential on the deployment host. Treat backend version tags
-   as immutable. Keep any token that can modify the registry scoped to authorized publishers.
+- The **Compass main delivery** ruleset requires a PR, resolved discussions and all five
+  GitHub Actions Security Gates on an up-to-date branch. GitHub auto-merge can complete
+  a reviewed PR as soon as these requirements pass. The ruleset also blocks force pushes
+  and deletion of `main`.
+- The **Compass release tag integrity** ruleset prevents updates and deletions of existing
+  numeric Android and backend release tags. The Android signing and publication environments
+  accept `v*` tags. The **backend-release** environment accepts only the `main` branch
+  and requires approval by a configured reviewer.
+- **Allow GitHub Actions to create and approve pull requests** lets the preparation job
+  open a PR. GitHub can require approval to **run the checks** on a PR opened by
+  `GITHUB_TOKEN`. Review the version, changelog and OpenAPI diff before enabling auto-merge.
+- The protected publication job needs write access to the two Compass GHCR packages.
+  Keep the packages public for anonymous pulls or use a separate read-only registry
+  credential on the deployment host. Production deployment is a separate operator action.
 
 See [GitHub environments](https://docs.github.com/en/actions/deployment/targeting-different-environments/managing-environments-for-deployment)
 and [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
-## Publish
-
-Merge the initial implementation through the usual PR and wait for the checks on `main`.
-Version `0.2.0` already has its release notes. Dispatch its publication directly:
-
-```bash
-gh workflow run backend-release.yml --repo sickmitch/compass --ref main \
-  -f operation=publish -f version=0.2.0
-gh run list --repo sickmitch/compass --workflow backend-release.yml --limit 5
-gh run watch RUN_ID --repo sickmitch/compass --exit-status
-gh release view backend/v0.2.0 --repo sickmitch/compass
-```
-
-Approve the waiting `backend-release` job after verification. The job runs Security Gates
-on the selected revision, scans the exact release images, publishes the two versioned
-images in GHCR, and records the image digests on the GitHub Release. Backend releases
-are excluded from GitHub's Latest selection, which the Android updater uses. A retry of
-a partially published version can reuse images carrying the same version and revision.
-Publication uses the dispatched revision even if `main` advances during validation.
-Review the registry and tag state before recovery from a conflicting publication.
-
-For later versions, first record the changes under Unreleased, then dispatch preparation:
+## Prepare and publish
 
 ```bash
 gh workflow run backend-release.yml --repo sickmitch/compass --ref main -f operation=prepare
 ```
 
-Review and merge the generated PR, including the updated OpenAPI document. Dispatch
-publication as above with the exact prepared version. If a candidate needs revision
-before merge, update its PR or close it and delete its branch before preparing again.
+Record changes under Unreleased before preparing. Review the generated PR and confirm the
+changelog, source version and OpenAPI together. Use GitHub auto-merge after review when
+the checks are still running. Merging the new version into `main` starts release
+verification automatically. The verifier waits for a successful Security Gates run on
+the exact `main` commit. A failed gate or one older than 24 hours blocks the release
+and links to that run for retry.
+
+Approve the waiting `backend-release` job after verification. Publication reconfirms
+the gate, scans the exact API and scheduler images, publishes their versioned tags to
+GHCR and records both digests on GitHub Releases. Backend releases are excluded from
+GitHub's Latest selection, which the Android updater uses. Publication keeps using the
+verified revision if `main` advances. A retry can reuse images carrying the same version
+and revision. Review the registry and tag state before recovery from a conflict.
+
+If publication needs a fresh dispatch and `main` is still the intended revision, pass
+its exact version. For an older approved revision, rerun its original release workflow
+so the commit and the version stay paired.
+
+```bash
+VERSION=$(python scripts/backend-release.py version)
+gh workflow run backend-release.yml --repo sickmitch/compass --ref main \
+  -f operation=publish -f version="$VERSION"
+gh run list --repo sickmitch/compass --workflow backend-release.yml --limit 5
+gh run watch RUN_ID --repo sickmitch/compass --exit-status
+gh release view "backend/v$VERSION" --repo sickmitch/compass
+```
+
+If a candidate needs revision before merge, update its PR or close it and delete its
+branch before preparing again.
 
 ## Deploy an approved release
 
