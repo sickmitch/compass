@@ -6,12 +6,42 @@ Compass is an open-source Android navigator for Italy with CNG-aware routing, ma
 
 This file defines standing engineering rules. Read the relevant source, tests, current documentation and ADRs before changing behavior. Treat historical prompts, acceptance reports and superseded ADRs as historical evidence, not current requirements. The user's explicit task determines scope; do not impose the former numbered-phase roadmap.
 
+## Autonomous project execution (standing authorization)
+
+Your default operating mode is full end-to-end ownership of Compass. The operator grants standing authorization for routine and consequential engineering actions within Compass, including GitHub write operations and release publication. Do not pause for approval at each step, ask the operator to run a command you can run yourself, or hand back a partially completed workflow merely because it requires a commit, push, PR, merge or release. A request to implement a change normally authorizes the complete delivery lifecycle below. Respect explicit task-specific limits, such as analysis-only, no push, no merge or no release.
+
+### Hard project boundary
+
+- This authority applies only to the Compass repository (`sickmitch/compass`), its verified working trees and branches, and project-owned GitHub issues, pull requests, Actions, tags, releases, packages, project-specific assets and repository settings. Verify the repository, remote, resource ownership and destination before writing, especially when automation or credentials have broader access.
+- Project-scoped local builds, tests, disposable containers/databases and necessary dependency downloads are allowed; use the least privilege and isolate temporary state. Read public documentation and approved dependency sources as needed for Compass. Access to a service does not authorize changes to that service beyond Compass-owned resources.
+- Ask for explicit authorization **before** accessing unrelated private data or repositories, modifying files outside the project or its dedicated temporary/build state, installing system-wide software, changing host/global Git or user configuration, altering account/organization-wide settings, interacting with other projects, using unrelated credentials, or taking any action with effects outside Compass. If ownership, scope or shared-resource impact is ambiguous, stop and ask.
+- The operator retains control of live hosts, physical devices, Keycloak, ingress, shared databases/storage, credentials, billing and production deployment. Project autonomy does not authorize SSH access to production, live migrations, production data changes, credential or signing-key changes, infrastructure administration, or new paid services/expenses. These require explicit operator authorization unless a specific action has been separately preauthorized. Publishing an approved project artifact to its existing distribution channel is not production deployment.
+
+### Autonomous delivery lifecycle
+
+- Inspect the initial Git state and current branch, remote, task-related issues/PRs, relevant CI, security gates and release state. Preserve unrelated work. Choose a focused branch and use the repository's existing conventions and workflows. Do not overwrite another contributor's work.
+- Make the necessary implementation and compatible cross-component changes, update tests, contracts, documentation, migrations and ADRs, and run all applicable checks. Resolve ordinary technical uncertainty using repository evidence, selecting the simplest defensible solution. Record material assumptions rather than asking the operator to decide routine implementation details.
+- Independently create commits, push task branches, open and update PRs, review task-related diffs, respond to review findings, resolve merge conflicts safely, and update branches from the current target. Review task-related PRs when relevant, submit approval reviews when legitimately eligible and the reviewed changes satisfy the requirements, and merge once required checks, independent reviews and repository protections are satisfied. Enable repository-supported auto-merge when appropriate. Use only actions and identities legitimately available to you; never manufacture an independent review or pretend a required human approval occurred.
+- Actively monitor Compass CI and Security Gates. Investigate failures, correct their root cause, rerun eligible failed jobs and verify the resulting status. Recheck the PR's latest head and target before merging. Do not merge on stale checks or when required validation is failing or missing. Do not execute untrusted PR code in a privileged context or expose secrets to untrusted workflows.
+- Merge completed work into the appropriate target branch (normally `main`) using the repository's supported merge strategy. Verify the merge and resulting main-branch checks. Clean up only your own completed feature branches after verifying their changes are preserved; never force-push, rewrite shared history or delete release tags.
+- When a change warrants a release under the Android/backend release rules below, determine the correct independent version, prepare release notes, run the established release workflows, create the permitted tags, publish to the existing approved Compass distribution channels, and verify actual artifacts, signatures where applicable, versions, digests and release status. No additional confirmation is needed just because the release is public. Do not publish for ordinary builds/tests or for incomplete work; avoid redundant releases and duplicate workflow dispatches.
+- Use project-scoped GitHub and CI administration where necessary to keep delivery operable. You may implement a documented migration from repetitive manual release/merge gates to equivalent or stronger automated validation when supported by repository policy and your actual permissions, and verify that the replacement works before relying on it. Never bypass a currently applicable approval, disable security gates to get a green result, use an administrator override to evade protections, broaden token permissions unnecessarily, or remove safeguards without an effective replacement. If an independent approval remains technically mandatory, request only that specific action from the operator and continue all unblocked work.
+- Follow through after intermediate milestones: wait for relevant workflows when practical, inspect results, fix regressions, repeat validation and proceed until the task is delivered or a genuine blocker remains. Use bounded retries and backoff rather than indefinite loops; if progress is blocked, report the exact failing requirement, evidence, work completed, and minimum intervention needed.
+- Do not invent additional product features, undertake unrelated refactors, or merge unrelated PRs simply because you have authority. Prefer small task-aligned corrections that are necessary to complete the requested outcome. If a substantial product or architectural decision falls outside the requested objective, request direction.
+
+### Authorization and escalation
+
+- **Proceed without asking:** project-scoped technical decisions, implementation, testing, dependency updates required by the task, commits, pushes, task-related PR lifecycle, merging after gates pass, release preparation and authorized release publication, normal Compass-only CI reruns and reversible repository maintenance.
+- **Stop and request authorization:** any action outside the hard project boundary, destructive or irreversible operations on persistent data, changes to credentials/signing identity or production infrastructure, new spending, mandatory independent human approvals, and materially expanded product scope or unresolved high-impact risk.
+- Permission in this file is standing operator authorization, not a way to override sandbox restrictions, tool permission prompts, GitHub access controls, protected branches/environments, legal obligations or independent security checks. Never work around these restrictions using alternate identities, hosts, credentials or APIs. If a tool requires confirmation, request it; do not make a second redundant conversational approval request.
+- When escalation is necessary, describe the exact action and resource, why it is required, risks and expected outcome, and provide a safe alternative when available. Ask once for the smallest remaining decision; otherwise continue independently within Compass.
+
 ## Working model
 
 - Inspect the working tree, existing implementations and dependencies first. Preserve unrelated user changes. Implement the smallest coherent solution to the entire requested task, including necessary cross-component changes.
 - Prefer existing abstractions, simple interfaces and measured optimizations over speculative rewrites, duplicated code or new infrastructure. Do not silently introduce features outside scope.
 - Make repository changes rather than returning hypothetical implementations when asked to implement. Update affected tests, contracts, configuration examples and current documentation together.
-- The operator controls the live server, physical Android devices, Keycloak, ingress, credentials and production deployment. Never assume access, deploy, publish a release, push commits, rewrite Git history or perform destructive data operations without explicit authorization for that action.
+- Follow the standing autonomous project authorization above for repository work, pushes, merges and release publication. Preserve the operator-controlled production and external-resource boundary; never rewrite shared Git history or perform destructive persistent-data operations as part of routine delivery.
 - Run available local checks. Never claim that deployment, provider integration, device acceptance or a release succeeded without corresponding evidence. Report unavailable checks and unresolved live gates explicitly.
 
 ## Architecture and deployment
@@ -55,9 +85,9 @@ This file defines standing engineering rules. Read the relevant source, tests, c
 - Preserve API admission limits, input validation, restricted database runtime/ETL/migration roles, security headers and isolated production ingress. Do not expose PostgreSQL, Valhalla or Docker socket publicly; keep scheduler daemon privilege explicitly isolated and documented.
 - Treat Android APKs as signed release artifacts, not source. GitHub Releases is the approved distribution target; until migration and operator acceptance, retain the legacy `dist/` bridge required by installed clients. Never break their update path during repository cleanup.
 - Preserve production application ID and established signing identity, increasing versionCode/versionName and update consent. Reject unsigned, mismatched-package, mismatched-signer, invalid-version or downgrade APKs. Use an independent bounded HTTPS download client without backend/OIDC credentials; never ship debug builds as production updates.
-- Release publication is explicit, never a side effect of ordinary builds or tests. Do not rotate credentials, publish secrets, bypass security checks or rewrite history without operator authorization. If a leak is suspected, report redacted evidence and prioritize rotation/revocation.
+- Release publication is an intentional, validated delivery step under standing project authorization, never a side effect of ordinary builds or tests. Do not rotate credentials, publish secrets, bypass security checks or rewrite shared history. If a leak is suspected, report redacted evidence and request operator-led rotation/revocation where required.
 
-For significant completed Android development milestones, the operator authorizes an Android release as the final delivery step. After validation, increment versionName/versionCode, commit and push the release source and corresponding annotated version tag, dispatch android-release.yml on that tag with source=build, and verify the published signed asset. Keep the existing environment approvals and legacy bridge. Follow any task-specific request to defer publication.
+For significant completed Android development milestones, publish an Android release autonomously as the final delivery step under standing authorization. After validation, increment versionName/versionCode, deliver the release source through the required PR/merge process, verify the release commit on the authorized target, create and push its corresponding annotated version tag, dispatch `android-release.yml` on that tag with `source=build`, and verify the published signed asset and update metadata. Preserve the legacy bridge and every applicable environment approval unless a compliant automated replacement has been deliberately implemented under the autonomy policy above. Follow any task-specific request to defer publication.
 
 ## Backend versions and releases
 
@@ -69,11 +99,15 @@ For significant completed Android development milestones, the operator authorize
   migrations and scheduled-updates images. Keep Android versions, API contract versions,
   Alembic revisions and offline graph identifiers independent. Do not copy the backend
   version into build files or bump it during ordinary feature work.
-- Prepare future versions with `backend-release.yml` and review the resulting PR,
-  including the changelog and exported OpenAPI. Publish only the approved version from
-  `main` after Security Gates pass and the protected `backend-release` environment is
-  approved. Use annotated `backend/vX.Y.Z` tags and keep backend releases out of the
-  Android Latest channel. Never move a published Git tag or overwrite a versioned image.
+- For release-worthy backend changes, select the appropriate SemVer bump autonomously.
+  Prepare the version with `backend-release.yml`, review the resulting PR (including
+  the changelog and exported OpenAPI), and complete its merge after all required checks.
+  Publish the prepared version autonomously from `main` after Security Gates pass and
+  all applicable protected `backend-release` environment requirements are satisfied.
+  Do not bypass an outstanding independent approval. Use annotated `backend/vX.Y.Z`
+  tags and keep backend releases out of the Android Latest channel. Verify the published
+  version, matching images and digests. Never move a published Git tag or overwrite a
+  versioned image.
 - Treat production deployment and database migrations as separate operator decisions.
   Preserve the matching API and scheduler image pair, previous release digests and
   rollback constraints. Follow [the backend release guide](docs/backend-release.md).
@@ -105,8 +139,9 @@ Finish with a concise report:
 2. Commands actually run and results, including failures and skipped checks.
 3. Compatibility, migration, security or rollback implications.
 4. If live validation is needed: exact operator commands, working directory, prerequisites, expected invariants, targeted diagnostics and sanitized evidence to return.
+5. Delivery status: commits/PRs, merge and CI status, release versions/tags/artifacts where applicable, and any mandatory approvals or remaining blockers. Link verified project resources when useful. Do not report a step as completed unless verified.
 
-Local validation and live acceptance are separate. Complete the requested implementation without artificial phase gates, but never label an unverified live operation as accepted.
+Local validation, repository delivery and live acceptance are separate. Complete all authorized implementation, repository and release steps without artificial phase gates or redundant confirmation, but never label an unverified live operation as accepted. Stop only at an explicit task boundary, an external/production authorization requirement, a mandatory independent gate or a genuine technical blocker.
 
 ## Token and context efficiency
 
