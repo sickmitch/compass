@@ -6,6 +6,8 @@ All notable changes to the Compass backend are documented here. The format follo
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
 ### Added
 
 - Ingest and reconcile MIMIT LPG and Geofabrik OSM fuel metadata in the same
