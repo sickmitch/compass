@@ -1,5 +1,6 @@
 package org.compass.cng.voice
 
+import org.compass.cng.domain.fuel.FuelType
 import java.text.Normalizer
 import java.util.Locale
 
@@ -121,9 +122,17 @@ object ItalianVoiceQuery {
     }
     fun key(text: String): String = Normalizer.normalize(text.lowercase(Locale.ITALIAN), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").replace('’', '\'').replace(Regex("\\s+"), " ").trim()
-    fun isCng(query: String): Boolean = key(query).let {
-        Regex("\\b(metano|cng)\\b").containsMatchIn(it) &&
-            (Regex("\\b(distributore|distributori|rifornimento|rifornire|stazione|stazioni|fare il pieno)\\b").containsMatchIn(it) ||
-                it in setOf("metano", "cng"))
+    fun requestedFuel(query: String): FuelType? {
+        val normalized = key(query)
+        val stationRequest = Regex(
+            "\\b(distributore|distributori|rifornimento|rifornire|stazione|stazioni|fare il pieno)\\b",
+        ).containsMatchIn(normalized)
+        val matches = mapOf(
+            FuelType.CNG to setOf("metano", "cng"),
+            FuelType.LPG to setOf("gpl", "lpg"),
+        ).filterValues { names ->
+            normalized in names || (stationRequest && normalized.split(' ').any { it in names })
+        }
+        return matches.keys.singleOrNull()
     }
 }

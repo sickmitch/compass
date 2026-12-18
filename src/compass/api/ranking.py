@@ -27,6 +27,7 @@ from compass.candidates.geometry import waypoint_route_as_base_route
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
 from compass.detours.domain import NetworkCostBasis, NetworkDetourPolicy, NetworkDetourRequest
+from compass.fuels import FuelType
 from compass.ranking.domain import RankedCandidate, RankedCandidatesRequest, RankingPolicy
 from compass.ranking.service import rank_cng_candidates
 from compass.routing.dependencies import get_routing_provider
@@ -131,7 +132,7 @@ class RankingPolicyResponse(StrictModel):
     price_freshness_hours: float = Field(gt=0)
     opening_hours_timezone: str
     opening_hours_country: str
-    price_selection: Literal["lowest_current_cng_unit_price"]
+    price_selection: Literal["lowest_current_cng_unit_price", "lowest_current_lpg_unit_price"]
     closed_candidate_policy: Literal["exclude", "include_with_zero_opening_score"]
 
 
@@ -193,6 +194,7 @@ async def ranked_candidates(
             corridor_request=CorridorCandidateRequest(
                 route=route_request,
                 effective_cng_range_km=request.effective_cng_range_km,
+                fuel_type=request.fuel_type,
             ),
             maximum_detour_seconds=request.maximum_detour_minutes * 60,
             departure_at=request.departure_at,
@@ -210,7 +212,7 @@ async def ranked_candidates(
         maximum_radius_km=settings.cng_corridor_maximum_radius_km,
         candidate_limit=settings.cng_corridor_candidate_limit,
     )
-    ranking_policy = _ranking_policy(settings)
+    ranking_policy = _ranking_policy(settings, request.fuel_type)
     try:
         base_route = None
         if request.intermediate_stops:
@@ -301,7 +303,7 @@ def _ranked_candidate_response(candidate: RankedCandidate) -> RankedCandidateRes
     )
 
 
-def _ranking_policy(settings: Settings) -> RankingPolicy:
+def _ranking_policy(settings: Settings, fuel_type: FuelType = FuelType.CNG) -> RankingPolicy:
     return RankingPolicy(
         detour_weight=settings.cng_ranking_detour_weight,
         opening_weight=settings.cng_ranking_opening_weight,
@@ -311,6 +313,8 @@ def _ranking_policy(settings: Settings) -> RankingPolicy:
         closed_score_multiplier=settings.cng_ranking_closed_score_multiplier,
         price_freshness_seconds=settings.cng_price_freshness_hours * 60 * 60,
         opening_hours_timezone=settings.opening_hours_timezone,
+        price_selection=("lowest_current_lpg_unit_price" if fuel_type == FuelType.LPG
+                         else "lowest_current_cng_unit_price"),
     )
 
 

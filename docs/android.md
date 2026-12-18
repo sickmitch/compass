@@ -198,3 +198,6 @@ puck/camera must remain smooth and route/arrival labels must update normally.
 
 Also verify [enforcement](enforcement.md#device-checks), [voice quality](voice.md),
 [offline recovery](offline-routing.md) and [authentication](../SECURITY_DEPLOYMENT.md).
+
+See [fuel and vehicle profiles](fuels-and-vehicles.md) for onboarding, vehicle settings,
+trip-local range estimates and offline fuel search.

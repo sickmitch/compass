@@ -6,10 +6,11 @@ from decimal import Decimal
 from typing import Any
 
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from compass.config import Settings, get_settings
+from compass.fuels import FUELS, FuelType, osm_fuel_mask
 from compass.models import (
     IngestionRun,
     OsmFeature,
@@ -157,6 +158,18 @@ def _normalize_prices(
             .order_by(RawMimitCngPrice.id)
         )
     )
+    fuel_evidence: dict[int, dict[str, dict[str, str | int]]] = {}
+    for raw in raw_prices:
+        station = stations.get(raw.mimit_station_id)
+        if station is not None:
+            fuel_evidence.setdefault(station.id, {})[raw.fuel_type] = {
+                "source": "mimit", "raw_record_id": raw.id,
+            }
+    for station in stations.values():
+        products = fuel_evidence.get(station.id, {})
+        if products:
+            station.fuel_mask = sum(FUELS[FuelType(fuel)].bit for fuel in products)
+            station.field_provenance = {**station.field_provenance, "fuel_types": products}
     snapshot_ids = {raw.snapshot_id for raw in raw_prices}
     snapshot_times = {
         snapshot.id: snapshot.fetched_at
@@ -165,9 +178,13 @@ def _normalize_prices(
         )
     }
     station_ids = [station.id for station in stations.values()]
-    existing_prices = list(
-        session.scalars(select(StationPrice).where(StationPrice.station_id.in_(station_ids)))
-    )
+    observed_times = [raw.price_observed_at for raw in raw_prices]
+    existing_prices = session.scalars(
+        select(StationPrice).where(
+            StationPrice.station_id.in_(station_ids),
+            StationPrice.observed_at.between(min(observed_times), max(observed_times)),
+        )
+    ) if observed_times else ()
     price_by_key = {
         (
             price.station_id,
@@ -180,6 +197,7 @@ def _normalize_prices(
         ): price
         for price in existing_prices
     }
+    observed_keys = set()
     created = 0
     skipped_missing_station = 0
     for raw in raw_prices:
@@ -188,6 +206,7 @@ def _normalize_prices(
             skipped_missing_station += 1
             continue
         service_mode = "self" if raw.is_self_service else "served"
+        observed_keys.add((station.id, raw.fuel_type, service_mode))
         key = (
             station.id,
             raw.fuel_type,
@@ -222,11 +241,24 @@ def _normalize_prices(
 
     session.execute(delete(StationCurrentPrice))
     latest: dict[tuple[int, str, str], StationPrice] = {}
+    latest_ids = select(
+        StationPrice.id.label("id"),
+        func.row_number().over(
+            partition_by=(
+                StationPrice.station_id, StationPrice.fuel_type, StationPrice.service_mode,
+            ),
+            order_by=(StationPrice.observed_at.desc(), StationPrice.ingested_at.desc(),
+                      StationPrice.id.desc()),
+        ).label("position"),
+    ).where(StationPrice.station_id.in_(station_ids)).subquery()
     all_active_prices = session.scalars(
-        select(StationPrice).where(StationPrice.station_id.in_(station_ids))
+        select(StationPrice).join(latest_ids, StationPrice.id == latest_ids.c.id)
+        .where(latest_ids.c.position == 1)
     )
     for price in all_active_prices:
         key = (price.station_id, price.fuel_type, price.service_mode)
+        if key not in observed_keys:
+            continue
         current = latest.get(key)
         if current is None or (price.observed_at, price.ingested_at, price.id) > (
             current.observed_at,
@@ -300,6 +332,7 @@ def _normalize_osm_features(
         feature.operator = clean_text(raw.operator)
         feature.location = location
         feature.tags = raw.tags
+        feature.fuel_mask = osm_fuel_mask(raw.tags) or FUELS[FuelType.CNG].bit
         feature.is_active = True
         feature.source_observed_at = osm_run.source_observed_at
         feature.updated_at = normalized_at
@@ -373,6 +406,7 @@ def _candidate_inputs(
         .where(
             Station.is_active.is_(True),
             OsmFeature.is_active.is_(True),
+            Station.fuel_mask.bitwise_and(OsmFeature.fuel_mask) != 0,
             Station.location.is_not(None),
             OsmFeature.location.is_not(None),
         )
@@ -471,9 +505,6 @@ def normalize_and_reconcile(
     normalized_at = datetime.now(UTC)
     mimit_run = _latest_completed_run(session, "mimit_cng")
     osm_run = _latest_completed_run(session, "osm_cng")
-    stations_by_mimit_id, station_metrics = _normalize_stations(session, mimit_run, normalized_at)
-    price_metrics = _normalize_prices(session, mimit_run, stations_by_mimit_id, normalized_at)
-    osm_features, osm_metrics = _normalize_osm_features(session, osm_run, normalized_at)
     configuration, configuration_hash, overrides = _override_configuration(session, policy)
     existing_run = session.scalar(
         select(ReconciliationRun).where(
@@ -485,6 +516,36 @@ def normalize_and_reconcile(
         )
     )
     if existing_run is not None:
+        latest_result_id = session.scalar(
+            select(ReconciliationRun.id).where(ReconciliationRun.status == "completed")
+            .order_by(ReconciliationRun.completed_at.desc(), ReconciliationRun.id.desc()).limit(1)
+        )
+        if latest_result_id == existing_run.id:
+            session.commit()
+            return _run_result(existing_run, reused=True)
+
+    stations_by_mimit_id, station_metrics = _normalize_stations(session, mimit_run, normalized_at)
+    price_metrics = _normalize_prices(session, mimit_run, stations_by_mimit_id, normalized_at)
+    osm_features, osm_metrics = _normalize_osm_features(session, osm_run, normalized_at)
+
+    if existing_run is not None:
+        # Removing an override can reselect a previously applied set of matches.
+        session.execute(delete(StationOsmLink))
+        result = ReconciliationResult
+        matches = select(
+            result.station_id, result.selected_osm_feature_id, result.id, result.match_method,
+            func.coalesce(result.confidence, 0), result.distance_meters,
+            result.match_method == "manual_override", func.now(),
+        ).where(
+            result.reconciliation_run_id == existing_run.id, result.status == "matched",
+            result.selected_osm_feature_id.is_not(None),
+        )
+        session.execute(insert(StationOsmLink).from_select(
+            ["station_id", "osm_feature_id", "reconciliation_result_id", "match_method",
+             "confidence", "distance_meters", "is_manual", "updated_at"],
+            matches,
+        ))
+        existing_run.completed_at = normalized_at
         session.commit()
         return _run_result(existing_run, reused=True)
 

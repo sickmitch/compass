@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
@@ -26,6 +27,7 @@ import okhttp3.OkHttpClient
 import org.compass.cng.data.api.CompassApiClient
 import org.compass.cng.data.preferences.SharedPreferencesAppPreferencesRepository
 import org.compass.cng.data.repository.HttpRoutingRepository
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.preferences.AppPreferences
 import org.compass.cng.domain.preferences.AppThemePreference
@@ -59,9 +61,11 @@ class GeneralSettingsTest {
             lateinit var planner: RoutePlannerViewModel
             compose.runOnIdle {
                 val client = CompassApiClient("https://example.invalid/", OkHttpClient(), Json)
+                val preferences = SharedPreferencesAppPreferencesRepository(context)
+                preferences.save(AppPreferences())
                 planner = RoutePlannerViewModel(
                     routingRepository = HttpRoutingRepository(client),
-                    appPreferencesRepository = SharedPreferencesAppPreferencesRepository(context),
+                    appPreferencesRepository = preferences,
                     backendSystemInfoRepository = InMemoryBackendSystemInfoRepository(
                         BackendSystemInfo("compass-api", "0.2.1", "ok"),
                     ),
@@ -178,6 +182,27 @@ class GeneralSettingsTest {
         } finally {
             compose.activity.deleteSharedPreferences(storage)
         }
+    }
+
+    @Test
+    fun onboardingRequiresAChoiceBeforeContinuingWithCng() = verifyFuelOnboarding(
+        "Metano (CNG)", FuelType.CNG,
+    )
+
+    @Test
+    fun onboardingRequiresAChoiceBeforeContinuingWithLpg() = verifyFuelOnboarding(
+        "GPL", FuelType.LPG,
+    )
+
+    private fun verifyFuelOnboarding(label: String, expected: FuelType) {
+        var selected: FuelType? = null
+        compose.setContent {
+            CompassTheme { FuelOnboarding(error = null, onComplete = { selected = it }) }
+        }
+        compose.onNodeWithText("Continua").assertIsNotEnabled()
+        compose.onNodeWithText(label).performClick()
+        compose.onNodeWithText("Continua").performClick()
+        compose.runOnIdle { assertEquals(expected, selected) }
     }
 
     private fun header(label: String) = compose.onNode(hasText(label) and hasClickAction())

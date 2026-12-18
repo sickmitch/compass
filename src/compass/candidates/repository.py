@@ -4,6 +4,7 @@ from sqlalchemy import String, bindparam, text
 from sqlalchemy.orm import Session
 
 from compass.candidates.domain import CandidateQueryResult, SpatialCandidate
+from compass.fuels import FUELS, FuelType
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,15 +18,18 @@ class PostgisCandidateRepository:
         radius_meters: float,
         limit: int,
         excluded_mimit_station_ids: tuple[str, ...] = (),
+        fuel_type: FuelType = FuelType.CNG,
     ) -> CandidateQueryResult:
+        fuel_mask = FUELS[fuel_type].bit
         counts = self.session.execute(
             text(
                 "SELECT "
                 "count(*) FILTER (WHERE is_active) AS active_station_count, "
                 "count(*) FILTER (WHERE is_active AND location IS NOT NULL) "
                 "AS active_station_with_location_count "
-                "FROM stations"
-            )
+                "FROM stations WHERE (fuel_mask & :fuel_mask) <> 0"
+            ),
+            {"fuel_mask": fuel_mask},
         ).one()
 
         candidate_query = text(
@@ -43,6 +47,7 @@ class PostgisCandidateRepository:
             "  FROM stations AS s CROSS JOIN route "
             "  WHERE s.is_active "
             "    AND s.location IS NOT NULL "
+            "    AND (s.fuel_mask & :fuel_mask) <> 0 "
             "    AND s.mimit_station_id NOT IN :excluded_mimit_station_ids "
             "    AND ST_DWithin(s.location, route.geometry::geography, :radius_meters)"
             "), counted AS ("
@@ -55,6 +60,7 @@ class PostgisCandidateRepository:
         )
         parameters: dict[str, object] = {
             "route_wkt": route_wkt,
+            "fuel_mask": fuel_mask,
             "radius_meters": radius_meters,
             "candidate_limit": limit,
             "excluded_mimit_station_ids": excluded_mimit_station_ids,

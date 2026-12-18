@@ -65,11 +65,14 @@ class VoiceTest {
         assertNull(FavoriteVoiceResolver.resolve("lavoro", listOf(partial)).selected)
     }
     @Test fun metanoIsAnIntentNotAnyPlaceNameContainingTheWord() {
-        assertTrue(ItalianVoiceQuery.isCng("distributore di metano vicino a me"))
-        assertTrue(ItalianVoiceQuery.isCng("rifornimento CNG"))
-        assertTrue(ItalianVoiceQuery.isCng("metano"))
-        assertFalse(ItalianVoiceQuery.isCng("Via del Metano 12"))
-        assertFalse(ItalianVoiceQuery.isCng("Bar Metano"))
+        val cng = org.compass.cng.domain.fuel.FuelType.CNG
+        val lpg = org.compass.cng.domain.fuel.FuelType.LPG
+        assertEquals(cng, ItalianVoiceQuery.requestedFuel("distributore di metano vicino a me"))
+        assertEquals(cng, ItalianVoiceQuery.requestedFuel("rifornimento CNG"))
+        assertEquals(cng, ItalianVoiceQuery.requestedFuel("metano"))
+        assertEquals(lpg, ItalianVoiceQuery.requestedFuel("distributore GPL"))
+        assertEquals(null, ItalianVoiceQuery.requestedFuel("Via del Metano 12"))
+        assertEquals(null, ItalianVoiceQuery.requestedFuel("Bar Metano"))
     }
     @Test fun endpointKeepsPreRollAndPausesInsideWordsBeforeFinishing() {
         val endpoint = SpeechEndpoint(VoiceTiming())

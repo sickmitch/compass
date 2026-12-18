@@ -25,6 +25,7 @@ data class OfflineManifest(
     val attribution: String,
     val graphFamily: String? = null,
     val tiles: List<OfflineTile> = emptyList(),
+    val fuelInventory: OfflineFuelInventoryEntry? = null,
 ) {
     fun validate() {
         require(schemaVersion in 1..2 && engineVersion == "3.9.0") { "Versione del pacchetto non compatibile" }
@@ -34,8 +35,9 @@ data class OfflineManifest(
         require(west.isFinite() && east.isFinite() && west >= -180 && east <= 180 && west < east)
         require(probe.size == 2 && probe.all { it.size == 2 && contains(Coordinate(it[0], it[1])) })
         require(attribution == "© OpenStreetMap contributors — ODbL 1.0")
+        fuelInventory?.validate()
         if (schemaVersion == 1) {
-            require(graphFamily == null && tiles.isEmpty())
+            require(graphFamily == null && tiles.isEmpty() && fuelInventory == null)
         } else {
             require(graphFamily?.matches(Regex("[0-9a-f]{64}")) == true)
             require(tiles.isNotEmpty() && tiles.map { it.path }.distinct().size == tiles.size)
@@ -100,6 +102,16 @@ class OfflineDatasetStore(private val root: File) {
             else require(manifest.tiles.all { File(folder, "tiles/${it.path}").length() == it.bytes })
             InstalledOfflineDataset(folder, manifest)
         }.getOrNull()
+    }
+
+    internal fun readFuelInventory(dataset: InstalledOfflineDataset): OfflineFuelInventory? {
+        val expected = dataset.manifest.fuelInventory ?: return null
+        val file = File(dataset.directory, "fuel-stations.json")
+        require(file.length() == expected.bytes)
+        val raw = file.readBytes()
+        require(MessageDigest.getInstance("SHA-256").digest(raw).joinToString("") { "%02x".format(it) } ==
+            expected.sha256)
+        return json.decodeFromString<OfflineFuelInventory>(raw.decodeToString()).validate(dataset.manifest)
     }
 
     fun unavailableIds(installed: List<InstalledOfflineDataset> = all()): List<String> {
@@ -184,11 +196,18 @@ class OfflineDatasetStore(private val root: File) {
                         copyVerified(zip, File(folder, "tiles/${tile.path}"), tile.bytes, tile.sha256, checkCancelled)
                     }
                 }
+                manifest.fuelInventory?.let { fuel ->
+                    val entry = zip.nextEntry
+                    require(entry?.name == "fuel-stations.json" && !entry.isDirectory)
+                    copyVerified(zip, File(folder, entry.name), fuel.bytes, fuel.sha256, checkCancelled)
+                    requireNotNull(readFuelInventory(InstalledOfflineDataset(folder, manifest)))
+                }
                 require(zip.nextEntry == null) { "File inattesi nel pacchetto" }
                 File(folder, "manifest.json").outputStream().use { it.write(header); it.fd.sync() }
                 val dataset = InstalledOfflineDataset(folder, manifest)
                 checkCancelled()
                 all().firstOrNull { it.manifest.sha256 == manifest.sha256 && it.manifest.graphFamily == manifest.graphFamily &&
+                    it.manifest.fuelInventory == manifest.fuelInventory &&
                     (manifest.schemaVersion == 1 || listOf(it.manifest.south, it.manifest.west, it.manifest.north, it.manifest.east) ==
                         listOf(manifest.south, manifest.west, manifest.north, manifest.east)) }?.let { return it }
                 // Same family must never overwrite a tile with different bytes.

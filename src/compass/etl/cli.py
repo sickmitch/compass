@@ -6,6 +6,7 @@ from pathlib import Path
 from compass.config import get_settings
 from compass.db import SessionLocal
 from compass.etl.acquisition import DownloadedPayload, download
+from compass.etl.offline_fuels import export_offline_fuels
 from compass.etl.osm_cache import payload as osm_payload
 from compass.etl.osm_cache import snapshot
 from compass.etl.service import ingest_mimit, ingest_osm
@@ -93,7 +94,13 @@ def _associate_enforcement(args: argparse.Namespace) -> dict[str, object]:
 
 def _normalize(_args: argparse.Namespace) -> dict[str, object]:
     with SessionLocal() as session:
-        return normalize_and_reconcile(session)
+        result = normalize_and_reconcile(session)
+        settings = get_settings()
+        if settings.offline_fuels_export:
+            result["offline_fuel_stations"] = export_offline_fuels(
+                session, Path(settings.osm_cache_path),
+            )
+        return result
 
 
 def _cng(args: argparse.Namespace) -> dict[str, object]:

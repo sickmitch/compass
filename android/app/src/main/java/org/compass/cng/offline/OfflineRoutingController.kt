@@ -25,6 +25,7 @@ class OfflineRoutingController(
     private val mutex = Mutex()
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + io)
+    private val fuelInventories = mutableMapOf<String, OfflineFuelInventory?>()
     private var installed: List<InstalledOfflineDataset> = emptyList()
     private val mutableStatus = MutableStateFlow(OfflineRoutingStatus())
     val status = mutableStatus.asStateFlow()
@@ -132,6 +133,19 @@ class OfflineRoutingController(
         }
     }
 
+    internal suspend fun inventory(
+        fuel: org.compass.cng.domain.fuel.FuelType,
+        points: List<Coordinate>,
+    ): List<OfflineFuelInventory> = withContext(io) {
+        mutex.withLock {
+            installed.filter { fuel in fuelInventories[it.directory.name]?.fuels.orEmpty() }
+                .groupBy { it.manifest.graphFamily }.values
+                .firstOrNull { group -> points.all { point -> group.any { it.manifest.contains(point) } } }
+                ?.mapNotNull { fuelInventories[it.directory.name] }
+                .orEmpty()
+        }
+    }
+
     override suspend fun route(
         points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?,
     ): List<RoutePreview> {
@@ -196,11 +210,19 @@ class OfflineRoutingController(
     private fun publish(message: String? = null, busy: Boolean = false) {
         val subscriptions = store.subscriptions()
         val unavailable = runCatching { store.unavailableIds(installed) }.getOrDefault(emptyList())
+        fuelInventories.keys.retainAll(installed.map { it.directory.name }.toSet())
+        installed.forEach { dataset ->
+            if (dataset.directory.name !in fuelInventories) {
+                fuelInventories[dataset.directory.name] =
+                    runCatching { store.readFuelInventory(dataset) }.getOrNull()
+            }
+        }
         mutableStatus.value = OfflineRoutingStatus(
             packages = installed.map { OfflineRoutingPackage(
                 it.directory.name, subscriptions.firstOrNull { sub -> sub.datasetId == it.directory.name }
                     ?.let { sub -> offlineAreaLabels[sub.area] } ?: offlineDisplayName(it.manifest.label), it.manifest.sourceDate, it.manifest.bytes,
                 graphSet = it.manifest.graphFamily?.take(8),
+                fuels = fuelInventories[it.directory.name]?.fuels.orEmpty(),
             ) } + unavailable.map { OfflineRoutingPackage(it, "Pacchetto non leggibile", "", 0, usable = false) },
             busy = busy,
             message = message,
@@ -211,6 +233,7 @@ class OfflineRoutingController(
 data class OfflineRoutingPackage(
     val id: String, val label: String, val sourceDate: String, val bytes: Long, val usable: Boolean = true,
     val graphSet: String? = null,
+    val fuels: Set<org.compass.cng.domain.fuel.FuelType> = emptySet(),
 )
 
 data class OfflineRoutingStatus(
@@ -219,4 +242,5 @@ data class OfflineRoutingStatus(
     val message: String? = null,
 ) {
     val ready: Boolean get() = packages.any { it.usable }
+    val fuels get() = packages.flatMap { it.fuels }.toSet()
 }

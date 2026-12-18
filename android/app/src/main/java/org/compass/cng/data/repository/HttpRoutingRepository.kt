@@ -13,6 +13,7 @@ import org.compass.cng.data.api.ApiRouteLeg
 import org.compass.cng.data.api.ApiRouteSpeedLimit
 import org.compass.cng.data.api.ApiNavigationTiming
 import org.compass.cng.data.api.CompassApiClient
+import org.compass.cng.data.api.toApiCngPrice
 import org.compass.cng.data.search.NoOpPlaceSearchCache
 import org.compass.cng.data.search.PlaceSearchCache
 import org.compass.cng.domain.RoutePreviewException
@@ -73,6 +74,17 @@ class HttpRoutingRepository(
     private val placeSearchCache: PlaceSearchCache = NoOpPlaceSearchCache,
     private val eventLogger: (String) -> Unit = {},
 ) : RoutingRepository {
+    override suspend fun nearbyFuelStations(position: Coordinate, query: String):
+        List<org.compass.cng.domain.model.NearbyFuelStation> = mapFailures {
+        apiClient.nearbyFuelStations(position, query).map { station ->
+            org.compass.cng.domain.model.NearbyFuelStation(
+                station.id, station.name, station.municipality,
+                Coordinate(station.location.latitude, station.location.longitude),
+                station.distanceMeters, station.price?.toApiCngPrice()?.toCngPrice(),
+            )
+        }
+    }
+
     override suspend fun searchAlongRoute(
         request: AlongRouteSearchRequest,
     ): AlongRouteSearchResults = mapFailures {

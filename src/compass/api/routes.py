@@ -20,6 +20,7 @@ from compass.detours.domain import (
     NetworkDetourRequest,
 )
 from compass.detours.service import evaluate_cng_detours
+from compass.fuels import FuelType
 from compass.navigation.domain import NavigationTiming, build_navigation_timing
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
@@ -111,6 +112,7 @@ def route_origin_direction(request: BaseRouteRequest) -> RouteOriginDirection | 
 
 
 class CorridorCandidatesRequest(BaseRouteRequest):
+    fuel_type: FuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
     effective_cng_range_km: float = Field(
         gt=0,
@@ -655,6 +657,7 @@ async def corridor_candidates(
             allow_highways=request.allow_highways,
         ),
         effective_cng_range_km=request.effective_cng_range_km,
+        fuel_type=request.fuel_type,
     )
     policy = CorridorPolicy(
         range_fraction=settings.cng_corridor_range_fraction,
@@ -728,6 +731,7 @@ async def detour_candidates(
         corridor_request=CorridorCandidateRequest(
             route=route_request,
             effective_cng_range_km=request.effective_cng_range_km,
+            fuel_type=request.fuel_type,
         ),
         maximum_detour_seconds=request.maximum_detour_minutes * 60,
         departure_at=request.departure_at,

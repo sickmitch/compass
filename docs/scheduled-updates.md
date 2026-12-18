@@ -38,7 +38,8 @@ new price observations. A failed MIMIT import stops the job. A failed OSM enrich
 logged but normalization still uses the retained OSM snapshot.
 
 The three CNG stages run sequentially inside **one temporary container per hourly cycle**,
-using `compass-etl cng`. Each existing importer retains its own DB session and transaction
+using `compass-etl cng` for both CNG and LPG. After reconciliation, ETL atomically exports the
+public station inventory to the shared cache for the regional ZIP builder. Each importer retains its own DB session and transaction
 boundary. The final JSON contains stage results and `osm_refresh_failed`; MIMIT or
 normalization failure makes the job fail, while OSM failure is logged and normalization
 still runs. Standalone `mimit`, `osm` and `normalize` commands remain available.

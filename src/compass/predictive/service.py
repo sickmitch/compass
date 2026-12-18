@@ -139,6 +139,7 @@ async def evaluate_predictive_cng_candidates(
         enrichments = load_candidate_enrichments(
             session,
             (candidate.station.station_id for candidate in network.candidates),
+            fuel_type=network_request.corridor_request.fuel_type,
         )
     first_eligible = tuple(
         candidate

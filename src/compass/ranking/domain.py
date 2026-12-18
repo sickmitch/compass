@@ -75,7 +75,7 @@ class RankingPolicy:
     price_freshness_seconds: float = 7 * 24 * 60 * 60
     opening_hours_timezone: str = "Europe/Rome"
     opening_hours_country: str = "IT"
-    price_selection: Literal["lowest_current_cng_unit_price"] = (
+    price_selection: Literal["lowest_current_cng_unit_price", "lowest_current_lpg_unit_price"] = (
         "lowest_current_cng_unit_price"
     )
 

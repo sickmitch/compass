@@ -636,7 +636,11 @@ class NavigationForegroundService : Service(), LocationListener {
             .setContentTitle(getString(R.string.navigation_notification_title))
             .setContentText(
                 if (refuelling != null) {
-                    "Rifornimento CNG · ${formatNotificationDuration(refuelling.remainingDwellSeconds)}"
+                    getString(
+                        R.string.fuel_navigation_refuelling,
+                        session.state.value.route?.fuelType?.abbreviation.orEmpty(),
+                        formatNotificationDuration(refuelling.remainingDwellSeconds),
+                    )
                 } else if (intermediateStop != null) {
                     "Tappa intermedia raggiunta"
                 } else if (session.state.value.reroutingStatus == ReroutingStatus.IN_PROGRESS) {

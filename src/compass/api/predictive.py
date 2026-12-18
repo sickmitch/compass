@@ -268,6 +268,7 @@ async def predictive_candidates(
                 corridor_request=CorridorCandidateRequest(
                     route=route_request,
                     effective_cng_range_km=request.effective_cng_range_km,
+                    fuel_type=request.fuel_type,
                     excluded_mimit_station_ids=tuple(request.excluded_mimit_station_ids),
                 ),
                 maximum_detour_seconds=request.maximum_detour_minutes * 60,

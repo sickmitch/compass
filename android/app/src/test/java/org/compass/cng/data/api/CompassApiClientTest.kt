@@ -42,6 +42,30 @@ class CompassApiClientTest {
     }
 
     @Test
+    fun nearbyFuelSelectionIsScopedToTheRequestAndRejectsCrossProductResponses() = runTest {
+        val api = CompassApiClient(server.url("/").toString(), OkHttpClient(), Json { ignoreUnknownKeys = true })
+        val lpg = org.compass.cng.domain.fuel.FuelType.LPG
+        val point = Coordinate(45.4, 11.0)
+        val lpgStation = """
+            [{"mimit_station_id":"1001","fuel_type":"lpg","name":"Dual","municipality":"Verona",
+              "location":{"latitude":45.4,"longitude":11.0,"source":"mimit"},"distance_meters":500,
+              "price":{"fuel_type":"lpg","unit_price":0.7,"unit":"l","currency":"EUR",
+                       "service_mode":"self","observed_at":"2026-12-16T08:00:00Z",
+                       "ingested_at":"2026-12-16T09:00:00Z","source_name":"mimit",
+                       "age_seconds":3600,"freshness_state":"fresh"}}]
+        """.trimIndent()
+        server.enqueue(successResponse(lpgStation))
+        kotlinx.coroutines.withContext(org.compass.cng.domain.fuel.RoutingFuel(lpg)) {
+            assertEquals("l", api.nearbyFuelStations(point, "Verona").single().price?.unit)
+        }
+        assertEquals("lpg", server.takeRequest().requestUrl?.queryParameter("fuel_type"))
+        server.enqueue(successResponse(lpgStation))
+        val wrongFuel = runCatching { api.nearbyFuelStations(point, "") }.exceptionOrNull()
+        assertTrue(wrongFuel is ApiClientException.InvalidResponse)
+        assertEquals("cng", server.takeRequest().requestUrl?.queryParameter("fuel_type"))
+    }
+
+    @Test
     fun cancelledRouteClosesRequestWhileWaitingForHeadersOrBody() = kotlinx.coroutines.runBlocking {
         for (response in listOf(
             MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE),

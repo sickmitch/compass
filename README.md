@@ -68,3 +68,6 @@ the frozen 0.28.67 migration APK and its legacy update pointer. Docker Compose i
 
 Code is GPL-3.0-only; see [LICENSE](LICENSE). Dataset, map and external-provider terms
 remain separate and are documented in the data-source guide. Keep credentials out of Git.
+
+[Fuels and vehicle profiles](docs/fuels-and-vehicles.md) explains CNG/GPL planning,
+regional offline station data, and migration from earlier releases.

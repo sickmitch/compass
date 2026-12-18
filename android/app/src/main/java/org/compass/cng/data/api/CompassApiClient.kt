@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -23,6 +24,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.compass.cng.auth.SessionExpired
 import org.compass.cng.auth.RequestAccount
+import org.compass.cng.domain.fuel.routingFuel
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.DEFAULT_CNG_REFUEL_DWELL_SECONDS
@@ -148,6 +150,21 @@ class CompassApiClient(
             version = health.version,
             status = health.status,
         )
+    }
+
+    internal suspend fun nearbyFuelStations(position: Coordinate, query: String): List<NearbyFuelStationDto> {
+        val product = routingFuel()
+        val url = resolve("api/v1/fuel/stations").newBuilder()
+            .addQueryParameter("latitude", position.latitude.toString())
+            .addQueryParameter("longitude", position.longitude.toString())
+            .addQueryParameter("fuel_type", product.apiValue)
+            .addQueryParameter("query", query)
+            .build()
+        return get<List<NearbyFuelStationDto>>(url).also { stations ->
+            if (stations.any { it.fuel != product.apiValue || (it.price != null && it.price.unit != product.priceUnit) }) {
+                throw ApiClientException.InvalidResponse(IllegalArgumentException("Unexpected fuel product"))
+            }
+        }
     }
 
     suspend fun searchPlaces(query: String, limit: Int = 8): ApiPlaceSearchResults {
@@ -350,6 +367,7 @@ class CompassApiClient(
         allowHighways: Boolean = true,
     ): ApiRankedCandidates {
         val payload = RankedCandidatesRequestDto(
+            fuelType = routingFuel().apiValue,
             origin = origin.toDto(),
             destination = destination.toDto(),
             costing = "auto",
@@ -376,6 +394,7 @@ class CompassApiClient(
         allowHighways: Boolean = true,
     ): ApiRouteWithCngStop {
         val payload = RouteWithCngStopRequestDto(
+            fuelType = routingFuel().apiValue,
             origin = origin.toDto(),
             destination = destination.toDto(),
             costing = "auto",
@@ -408,6 +427,7 @@ class CompassApiClient(
         allowHighways: Boolean = true,
     ): ApiPredictiveCandidates {
         val payload = PredictiveCandidatesRequestDto(
+            fuelType = routingFuel().apiValue,
             origin = origin.toDto(),
             destination = destination.toDto(),
             costing = "auto",
@@ -444,6 +464,7 @@ class CompassApiClient(
         allowHighways: Boolean = true,
     ): ApiRouteWithCngItinerary {
         val payload = RouteWithCngItineraryRequestDto(
+            fuelType = routingFuel().apiValue,
             origin = origin.toDto(),
             destination = destination.toDto(),
             costing = "auto",
@@ -962,6 +983,8 @@ private data class RouteWithIntermediateStopsRequestDto(
 
 @Serializable
 private data class RankedCandidatesRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("fuel_type") val fuelType: String = "cng",
     val origin: CoordinateDto,
     val destination: CoordinateDto,
     val costing: String,
@@ -978,6 +1001,8 @@ private data class RankedCandidatesRequestDto(
 
 @Serializable
 private data class PredictiveCandidatesRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("fuel_type") val fuelType: String = "cng",
     val origin: CoordinateDto,
     val destination: CoordinateDto,
     val costing: String,
@@ -1002,6 +1027,8 @@ private data class PredictiveCandidatesRequestDto(
 
 @Serializable
 private data class RouteWithCngStopRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("fuel_type") val fuelType: String = "cng",
     val origin: CoordinateDto,
     val destination: CoordinateDto,
     val costing: String,
@@ -1016,6 +1043,8 @@ private data class RouteWithCngStopRequestDto(
 
 @Serializable
 private data class RouteWithCngItineraryRequestDto(
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("fuel_type") val fuelType: String = "cng",
     val origin: CoordinateDto,
     val destination: CoordinateDto,
     val costing: String,
@@ -1207,7 +1236,21 @@ private data class OpeningEvaluationDto(
 )
 
 @Serializable
-private data class CngPriceDto(
+internal data class NearbyFuelStationDto(
+    @SerialName("mimit_station_id") val id: String,
+    @SerialName("fuel_type") val fuel: String,
+    val name: String?,
+    val municipality: String?,
+    val location: NearbyFuelCoordinateDto,
+    @SerialName("distance_meters") val distanceMeters: Double,
+    val price: CngPriceDto?,
+)
+
+@Serializable
+internal data class NearbyFuelCoordinateDto(val latitude: Double, val longitude: Double)
+
+@Serializable
+internal data class CngPriceDto(
     @SerialName("unit_price") val unitPrice: Double,
     val currency: String,
     val unit: String,
@@ -1944,7 +1987,7 @@ private fun OpeningEvaluationDto.toApiOpeningEvaluation(): ApiOpeningEvaluation 
         warnings = warnings,
     )
 
-private fun CngPriceDto.toApiCngPrice(): ApiCngPrice = ApiCngPrice(
+internal fun CngPriceDto.toApiCngPrice(): ApiCngPrice = ApiCngPrice(
     unitPrice = unitPrice,
     currency = currency,
     unit = unit,

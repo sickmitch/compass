@@ -9,6 +9,22 @@ are rejected. Errors use `{"code":"...","message":"..."}` except dependency-stat
 independent of the Android build, database migration revision and offline datasets.
 See [backend release compatibility](backend-release.md#compatibility).
 
+## Alternative fuel stations
+
+All fuel-station operations keep the existing v1 paths and accept optional
+`fuel_type` (`cng` or `lpg`, default `cng`). GET station detail uses a query
+parameter. POST operations use the body for corridor, detour and ranked
+candidates, predictive stops, and selected-stop or itinerary routing. Legacy
+`*_cng_*` keys and leg kinds stay on the wire and refer to the requested fuel.
+Distances and autonomy remain unchanged. Current CNG prices use `kg` and LPG
+prices use `l`; ranking never compares them across fuels.
+
+`GET /api/v1/fuel/stations` accepts latitude, longitude, a radius of 100 to
+100,000 metres, an optional station text filter, `fuel_type` and a bounded
+result limit. It returns nearby active MIMIT stations with a current price
+snapshot if available. The response includes the product and unit. This
+endpoint uses the existing API authentication and request budgets.
+
 ## Ordinary stops along a selected route
 
 `POST /api/v1/places/search-along-route` is reserved for the explicit

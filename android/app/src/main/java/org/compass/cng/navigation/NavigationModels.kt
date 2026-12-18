@@ -1,5 +1,6 @@
 package org.compass.cng.navigation
 
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.GasolineFallback
 import org.compass.cng.domain.model.Maneuver
@@ -126,6 +127,7 @@ data class NavigationRoute(
     val speedLimitSource: String? = null,
     val allowsHighways: Boolean = true,
     val travelMode: RouteTravelMode = RouteTravelMode.DRIVING,
+    val fuelType: FuelType = FuelType.CNG,
 ) {
     init {
         require(speedLimitSource == null || speedLimitSource == "valhalla_graph")

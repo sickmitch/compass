@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 from compass.etl.types import MimitPriceRecord, MimitStationRecord, ParsedDataset
+from compass.fuels import FuelType, mimit_fuel_type
 
 ROME = ZoneInfo("Europe/Rome")
 DATE_PATTERNS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
@@ -113,13 +114,6 @@ def parse_stations(payload: bytes) -> ParsedDataset[MimitStationRecord]:
     return ParsedDataset(records=records, dataset_date=dataset_date, rows_seen=len(rows))
 
 
-def _is_cng(fuel_name: str) -> bool:
-    normalized = _key(fuel_name)
-    if "lng" in normalized or "gnl" in normalized or "liquefatto" in normalized:
-        return False
-    return normalized == "cng" or "metano" in normalized or "gasnaturalecompresso" in normalized
-
-
 def _parse_observed_at(value: str, row_number: int) -> datetime:
     candidate = value.strip()
     for pattern in ("%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M"):
@@ -131,6 +125,12 @@ def _parse_observed_at(value: str, row_number: int) -> datetime:
 
 
 def parse_cng_prices(payload: bytes) -> ParsedDataset[MimitPriceRecord]:
+    return parse_fuel_prices(payload, fuel_types=(FuelType.CNG,))
+
+
+def parse_fuel_prices(
+    payload: bytes, *, fuel_types: tuple[FuelType, ...] = tuple(FuelType)
+) -> ParsedDataset[MimitPriceRecord]:
     rows, dataset_date, first_data_row = _table(
         payload, {"idimpianto", "desccarburante", "prezzo", "isself", "dtcomu"}
     )
@@ -138,7 +138,8 @@ def parse_cng_prices(payload: bytes) -> ParsedDataset[MimitPriceRecord]:
     for offset, row in enumerate(rows):
         row_number = first_data_row + offset
         fuel_name = (row.get("desccarburante") or "").strip()
-        if not _is_cng(fuel_name):
+        fuel_type = mimit_fuel_type(fuel_name)
+        if fuel_type is None or fuel_type not in fuel_types:
             continue
         station_id = (row.get("idimpianto") or "").strip()
         if not station_id:
@@ -147,7 +148,7 @@ def parse_cng_prices(payload: bytes) -> ParsedDataset[MimitPriceRecord]:
             unit_price = Decimal((row.get("prezzo") or "").strip().replace(",", "."))
         except InvalidOperation as error:
             raise MimitParseError(f"price row {row_number} has invalid price") from error
-        if unit_price <= 0:
+        if not unit_price.is_finite() or unit_price <= 0:
             raise MimitParseError(f"price row {row_number} has non-positive price")
         self_value = (row.get("isself") or "").strip()
         if self_value not in {"0", "1"}:
@@ -158,6 +159,7 @@ def parse_cng_prices(payload: bytes) -> ParsedDataset[MimitPriceRecord]:
                 dataset_date=dataset_date,
                 station_id=station_id,
                 source_fuel_name=fuel_name,
+                fuel_type=fuel_type,
                 unit_price=unit_price,
                 is_self_service=self_value == "1",
                 observed_at=_parse_observed_at(row.get("dtcomu") or "", row_number),

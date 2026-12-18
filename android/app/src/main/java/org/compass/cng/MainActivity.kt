@@ -47,6 +47,7 @@ import org.compass.cng.navigation.FollowLocationPolicy
 import org.compass.cng.navigation.FollowLocationStabilizer
 import org.compass.cng.navigation.NavigationLocation
 import org.compass.cng.ui.route.PlannerStage
+import org.compass.cng.ui.settings.FuelOnboarding
 import org.compass.cng.ui.route.RoutePlannerScreen
 import org.compass.cng.ui.route.RoutePlannerViewModel
 import org.compass.cng.ui.theme.CompassTheme
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
             backendSystemInfoRepository = application.container.backendSystemInfoRepository,
             eventLogger = application.container.plannerEventLogger,
             backendAvailability = application.container.backendAvailability,
+            offlineRoutingStatus = application.container.offlineRouting.status,
         )
     }
 
@@ -186,8 +188,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            LaunchedEffect(plannerState.stage) {
+            LaunchedEffect(plannerState.stage, plannerState.manualFuelPreference) {
                 if (
+                    plannerState.manualFuelPreference != null &&
                     plannerState.stage == PlannerStage.FOLLOW &&
                     !routePlannerViewModel.shouldResumeRestoredNavigation
                 ) {
@@ -200,6 +203,10 @@ class MainActivity : ComponentActivity() {
                 SideEffect {
                     systemBars.isAppearanceLightStatusBars = !darkTheme
                     systemBars.isAppearanceLightNavigationBars = !darkTheme
+                }
+                if (plannerState.manualFuelPreference == null) {
+                    FuelOnboarding(plannerState.message, routePlannerViewModel::updateManualFuel)
+                    return@CompassTheme
                 }
                 ClientUpdateDialog(
                     viewModel = clientUpdateViewModel,

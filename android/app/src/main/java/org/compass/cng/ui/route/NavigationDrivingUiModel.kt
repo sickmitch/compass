@@ -65,6 +65,7 @@ internal data class NavigationCngUiModel(
     val refuelingRemainingDuration: String?,
     val refuelingPlannedDurationElapsed: Boolean,
     val reason: String,
+    val fuelLabel: String = "CNG",
 )
 
 internal data class NavigationStatusUiModel(
@@ -99,7 +100,7 @@ internal fun NavigationState.toDrivingUiModel(
     val refuellingVisit = activeFuelStopVisit
     return NavigationDrivingUiModel(
         maneuverVisual = if (refuellingVisit != null) {
-            maneuverVisual(4, "Rifornimento CNG")
+            maneuverVisual(4, "Rifornimento ${activeRoute.fuelType.abbreviation}")
         } else {
             maneuverVisual(maneuver?.type, maneuver?.instruction)
         },
@@ -109,7 +110,7 @@ internal fun NavigationState.toDrivingUiModel(
             null
         },
         distanceToManeuver = if (refuellingVisit != null) {
-            "Sosta CNG"
+            "Sosta ${activeRoute.fuelType.abbreviation}"
         } else {
             distanceToNextManeuverMeters?.let(::formatManeuverDistance) ?: "—"
         },
@@ -165,7 +166,7 @@ internal fun NavigationState.toDrivingUiModel(
                         if (visit.plannedDurationElapsed) {
                             "Tempo di rifornimento previsto concluso: conferma per riprendere."
                         } else {
-                            "Rifornimento CNG in corso · " +
+                            "Rifornimento ${activeRoute.fuelType.abbreviation} in corso · " +
                                 "${formatRemainingDuration(visit.remainingDwellSeconds)} rimanenti."
                         },
                         NavigationStatusLevel.POSITIVE,
@@ -205,7 +206,7 @@ internal fun NavigationState.toDrivingUiModel(
             ) {
                 add(
                     NavigationStatusUiModel(
-                        "Dati CNG in cache: prezzi e orari non sono presentati come aggiornati.",
+                        "Dati ${activeRoute.fuelType.abbreviation} in cache: prezzi e orari non sono presentati come aggiornati.",
                         NavigationStatusLevel.WARNING,
                     ),
                 )
@@ -235,7 +236,7 @@ internal fun NavigationState.toDrivingUiModel(
                 ReroutingStatus.IN_PROGRESS -> add(
                     NavigationStatusUiModel(
                         if (routeUpdateReason == RouteUpdateReason.FUEL_STOP_UNAVAILABLE) {
-                            "Cerco una tappa CNG alternativa sicura…"
+                            "Cerco una tappa ${activeRoute.fuelType.abbreviation} alternativa sicura…"
                         } else {
                             "Aggiornamento del percorso in corso…"
                         },
@@ -246,7 +247,7 @@ internal fun NavigationState.toDrivingUiModel(
                     NavigationStatusUiModel(
                         when (routeUpdateFailure) {
                             RouteUpdateFailure.NO_SAFE_FUEL_ALTERNATIVE ->
-                                "Nessuna alternativa CNG sicura: mantengo la tappa corrente."
+                                "Nessuna alternativa ${activeRoute.fuelType.abbreviation} sicura: mantengo la tappa corrente."
                             RouteUpdateFailure.FUEL_RANGE_PLAN_REQUIRED ->
                                 "Per sostituire questa tappa serve un piano autonomia predittivo."
                             RouteUpdateFailure.NETWORK_OR_SERVER,
@@ -302,6 +303,7 @@ private fun NavigationFuelStopProgress.toCngUiModel(
     }
     return NavigationCngUiModel(
         stationId = stop.mimitStationId,
+        fuelLabel = route.fuelType.abbreviation,
         name = stop.displayName(),
         locationLabel = listOfNotNull(stop.municipality, stop.province)
             .filter(String::isNotBlank)
@@ -336,9 +338,9 @@ private fun NavigationFuelStopProgress.toCngUiModel(
             ?.let(::formatRemainingDuration),
         refuelingPlannedDurationElapsed = activeVisit?.plannedDurationElapsed == true,
         reason = if (route.fuelPlan != null) {
-            "Tappa prevista per rispettare autonomia e riserva CNG"
+            "Tappa prevista per rispettare autonomia e riserva ${route.fuelType.abbreviation}"
         } else {
-            "Tappa CNG scelta per questo viaggio"
+            "Tappa ${route.fuelType.abbreviation} scelta per questo viaggio"
         },
     )
 }
