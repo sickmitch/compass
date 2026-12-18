@@ -1,23 +1,23 @@
 {
   "schema_version": 1,
-  "created_at": "2026-12-13T10:57:28.648272+01:00",
-  "graph_family": "cec3616dc74924de0a108b48a0aa1615599f8ad69a6be15fa4bd8f396bde39a4",
+  "created_at": "2026-12-18T19:48:28.128209+01:00",
+  "graph_family": "a6c1f125bc36b0cb803fcaa44cda3d9fe719c9d4eafbb5186055c7898e74bba0",
   "files": {
-    "nord-ovest_13122026.zip": {
-      "bytes": 527177468,
-      "sha256": "b2b7cdcb36f7148a811dcbb183be7097c4c1e5a5ccd4702f6ef48b803364be2b"
+    "nord-ovest_18122026.zip": {
+      "bytes": 527564279,
+      "sha256": "52029bc42f5ace642c690bd9b39c07ff6a69da57577b1fa5a65202ba704ae3aa"
     },
-    "nord-est_13122026.zip": {
-      "bytes": 469604550,
-      "sha256": "e4c2dad0ac1e8e56804c76113ad26307762c1cff2029000e6ad6f941caccd37e"
+    "nord-est_18122026.zip": {
+      "bytes": 469969362,
+      "sha256": "a58f54115f41f4975bc3c7aeaad05e19a30458abdadd8e5acab5a6a731ee2317"
     },
-    "centro_13122026.zip": {
-      "bytes": 489615271,
-      "sha256": "4442f2c522dc16de6149b35fbfa10fe2f0a4f1ae81f11d36a827f00c787ea5c2"
+    "centro_18122026.zip": {
+      "bytes": 489990565,
+      "sha256": "c3225a1a5a6e587968ad94bf12f9e944e5c4a387e7bb4439d35e097ca4640ce2"
     },
-    "sud-isole_13122026.zip": {
-      "bytes": 499270119,
-      "sha256": "56a106431393b5af20a08b7e637a249990f8bfa958f4e7d2d719f0aa83d7fd39"
+    "sud-isole_18122026.zip": {
+      "bytes": 499638696,
+      "sha256": "ea870dd679bf579e92d732bb5e4922afd5b38429cd5936ceabf5ef8efd3f92a8"
     }
   }
 }
