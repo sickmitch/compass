@@ -19,6 +19,7 @@ import org.compass.cng.data.search.PlaceSearchCache
 import org.compass.cng.domain.RoutePreviewException
 import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RouteOriginDirection
+import org.compass.cng.domain.NEAREST_FUEL_STATION_RADIUS_METERS
 import org.compass.cng.domain.RoutingRepository
 import org.compass.cng.domain.geometry.Polyline6Decoder
 import org.compass.cng.domain.model.CngPrice
@@ -74,14 +75,31 @@ class HttpRoutingRepository(
     private val placeSearchCache: PlaceSearchCache = NoOpPlaceSearchCache,
     private val eventLogger: (String) -> Unit = {},
 ) : RoutingRepository {
-    override suspend fun nearbyFuelStations(position: Coordinate, query: String):
+    override suspend fun nearestFuelStations(position: Coordinate, allowHighways: Boolean, count: Int):
         List<org.compass.cng.domain.model.NearbyFuelStation> = mapFailures {
-        apiClient.nearbyFuelStations(position, query).map { station ->
+        val nearest = try {
+            apiClient.nearestFuelStations(position, count, NEAREST_FUEL_STATION_RADIUS_METERS, allowHighways)
+        } catch (error: ApiClientException.Http) {
+            if (error.statusCode != 404) throw error
+            null
+        }
+        nearest?.stations?.map { station ->
             org.compass.cng.domain.model.NearbyFuelStation(
                 station.id, station.name, station.municipality,
                 Coordinate(station.location.latitude, station.location.longitude),
                 station.distanceMeters, station.price?.toApiCngPrice()?.toCngPrice(),
+                station.roadDistanceMeters, station.roadDurationSeconds,
             )
+        } ?: run {
+            // Backends before /fuel/stations/nearest: straight-line order, no road costs.
+            eventLogger("nearest_fuel_stations fallback=straight_line")
+            apiClient.nearbyFuelStations(position, "", NEAREST_FUEL_STATION_RADIUS_METERS, count).map { station ->
+                org.compass.cng.domain.model.NearbyFuelStation(
+                    station.id, station.name, station.municipality,
+                    Coordinate(station.location.latitude, station.location.longitude),
+                    station.distanceMeters, station.price?.toApiCngPrice()?.toCngPrice(),
+                )
+            }
         }
     }
 

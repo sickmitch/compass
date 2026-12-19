@@ -3,6 +3,10 @@ package org.compass.cng.domain.model
 import java.time.OffsetDateTime
 import kotlin.math.abs
 
+/**
+ * A station near the user. [distanceMeters] is straight-line. Road values are null
+ * until a routing engine costs the trip. [price] is null when no live price is known.
+ */
 data class NearbyFuelStation(
     val id: String,
     val name: String?,
@@ -10,6 +14,8 @@ data class NearbyFuelStation(
     val location: Coordinate,
     val distanceMeters: Double,
     val price: CngPrice?,
+    val roadDistanceMeters: Double? = null,
+    val durationSeconds: Double? = null,
 )
 
 enum class OpeningState {

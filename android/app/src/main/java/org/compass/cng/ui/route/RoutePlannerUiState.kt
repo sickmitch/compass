@@ -106,6 +106,12 @@ data class NearbyFuelSearch(
     val stations: List<NearbyFuelStation> = emptyList(),
     val loading: Boolean = true,
     val message: String? = null,
+    /** True while missing driving times are still being calculated. */
+    val etaLoading: Boolean = false,
+    /** Results came from the offline package: prices are not available. */
+    val offline: Boolean = false,
+    /** Instant the driving times refer to, for the arrival clock. */
+    val computedAtEpochMillis: Long? = null,
 )
 
 data class ActiveFuelChange(val fuelType: FuelType, val fullRangeKm: Double?, val reserveKm: Double)

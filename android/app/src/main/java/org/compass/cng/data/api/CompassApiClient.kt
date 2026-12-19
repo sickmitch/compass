@@ -152,17 +152,58 @@ class CompassApiClient(
         )
     }
 
-    internal suspend fun nearbyFuelStations(position: Coordinate, query: String): List<NearbyFuelStationDto> {
+    internal suspend fun nearbyFuelStations(
+        position: Coordinate,
+        query: String,
+        radiusMeters: Int? = null,
+        limit: Int? = null,
+    ): List<NearbyFuelStationDto> {
         val product = routingFuel()
         val url = resolve("api/v1/fuel/stations").newBuilder()
             .addQueryParameter("latitude", position.latitude.toString())
             .addQueryParameter("longitude", position.longitude.toString())
             .addQueryParameter("fuel_type", product.apiValue)
             .addQueryParameter("query", query)
+            .apply {
+                radiusMeters?.let { addQueryParameter("radius_meters", it.toString()) }
+                limit?.let { addQueryParameter("limit", it.toString()) }
+            }
             .build()
         return get<List<NearbyFuelStationDto>>(url).also { stations ->
             if (stations.any { it.fuel != product.apiValue || (it.price != null && it.price.unit != product.priceUnit) }) {
                 throw ApiClientException.InvalidResponse(IllegalArgumentException("Unexpected fuel product"))
+            }
+        }
+    }
+
+    /** Nearest stations by driving distance; backends before /nearest answer 404. */
+    internal suspend fun nearestFuelStations(
+        position: Coordinate,
+        limit: Int,
+        radiusMeters: Int,
+        allowHighways: Boolean,
+    ): NearestFuelStationsDto {
+        val product = routingFuel()
+        val url = resolve("api/v1/fuel/stations/nearest").newBuilder()
+            .addQueryParameter("latitude", position.latitude.toString())
+            .addQueryParameter("longitude", position.longitude.toString())
+            .addQueryParameter("fuel_type", product.apiValue)
+            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("radius_meters", radiusMeters.toString())
+            .addQueryParameter("allow_highways", allowHighways.toString())
+            .build()
+        return get<NearestFuelStationsDto>(url).also { response ->
+            val invalid = response.roadCosts !in setOf("available", "unavailable") ||
+                response.stations.size > limit ||
+                response.stations.any { station ->
+                    station.fuel != product.apiValue ||
+                        (station.price != null && station.price.unit != product.priceUnit) ||
+                        station.price?.fuelType?.let { it != product.apiValue } == true ||
+                        station.roadDistanceMeters?.let { it < 0 || !it.isFinite() } == true ||
+                        station.roadDurationSeconds?.let { it < 0 || !it.isFinite() } == true
+                }
+            if (invalid) {
+                throw ApiClientException.InvalidResponse(IllegalArgumentException("Unexpected nearest stations"))
             }
         }
     }
@@ -1247,7 +1288,30 @@ internal data class NearbyFuelStationDto(
 )
 
 @Serializable
-internal data class NearbyFuelCoordinateDto(val latitude: Double, val longitude: Double)
+internal data class NearbyFuelCoordinateDto(
+    val latitude: Double,
+    val longitude: Double,
+    val source: String? = null,
+)
+
+@Serializable
+internal data class NearestFuelStationsDto(
+    @SerialName("road_costs") val roadCosts: String,
+    val stations: List<NearestFuelStationDto>,
+)
+
+@Serializable
+internal data class NearestFuelStationDto(
+    @SerialName("mimit_station_id") val id: String,
+    @SerialName("fuel_type") val fuel: String,
+    val name: String?,
+    val municipality: String?,
+    val location: NearbyFuelCoordinateDto,
+    @SerialName("distance_meters") val distanceMeters: Double,
+    val price: CngPriceDto?,
+    @SerialName("road_distance_meters") val roadDistanceMeters: Double?,
+    @SerialName("road_duration_seconds") val roadDurationSeconds: Double?,
+)
 
 @Serializable
 internal data class CngPriceDto(
@@ -1260,6 +1324,8 @@ internal data class CngPriceDto(
     @SerialName("source_name") val sourceName: String,
     @SerialName("age_seconds") val ageSeconds: Double?,
     @SerialName("freshness_state") val freshnessState: String,
+    // Station endpoints add the product; ranking responses omit it.
+    @SerialName("fuel_type") val fuelType: String? = null,
 )
 
 @Serializable

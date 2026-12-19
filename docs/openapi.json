@@ -3041,6 +3041,121 @@
         "title": "NearbyFuelStation",
         "type": "object"
       },
+      "NearestFuelStation": {
+        "additionalProperties": false,
+        "properties": {
+          "distance_meters": {
+            "title": "Distance Meters",
+            "type": "number"
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "location": {
+            "$ref": "#/components/schemas/StationLocationResponse"
+          },
+          "mimit_station_id": {
+            "title": "Mimit Station Id",
+            "type": "string"
+          },
+          "municipality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipality"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StationCurrentCngPriceResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "road_distance_meters": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Driving distance from the position; null when routing could not cost it.",
+            "title": "Road Distance Meters"
+          },
+          "road_duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nominal driving time from the position; null when unknown.",
+            "title": "Road Duration Seconds"
+          }
+        },
+        "required": [
+          "mimit_station_id",
+          "fuel_type",
+          "name",
+          "municipality",
+          "location",
+          "distance_meters",
+          "price",
+          "road_distance_meters",
+          "road_duration_seconds"
+        ],
+        "title": "NearestFuelStation",
+        "type": "object"
+      },
+      "NearestFuelStationsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "road_costs": {
+            "description": "available: stations are ordered by driving distance, with unreachable ones last. unavailable: routing failed, costs are null and the order is straight-line distance.",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Road Costs",
+            "type": "string"
+          },
+          "stations": {
+            "items": {
+              "$ref": "#/components/schemas/NearestFuelStation"
+            },
+            "title": "Stations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "road_costs",
+          "stations"
+        ],
+        "title": "NearestFuelStationsResponse",
+        "type": "object"
+      },
       "NetworkCostBasisResponse": {
         "additionalProperties": false,
         "properties": {
@@ -8295,6 +8410,133 @@
           }
         ],
         "summary": "Nearby Fuel Stations",
+        "tags": [
+          "stations"
+        ]
+      }
+    },
+    "/api/v1/fuel/stations/nearest": {
+      "get": {
+        "description": "Nearest stations by driving distance, with nominal driving time.\n\nPostGIS prunes a bounded straight-line candidate pool. One batched Valhalla\nmatrix request then costs the pool. A routing failure keeps the stations\nwith null costs, so prices stay available.",
+        "operationId": "nearest_fuel_stations_api_v1_fuel_stations_nearest_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "latitude",
+            "required": true,
+            "schema": {
+              "maximum": 90,
+              "minimum": -90,
+              "title": "Latitude",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "longitude",
+            "required": true,
+            "schema": {
+              "maximum": 180,
+              "minimum": -180,
+              "title": "Longitude",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fuel_type",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FuelType",
+              "default": "cng"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 5,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_meters",
+            "required": false,
+            "schema": {
+              "default": 50000,
+              "maximum": 100000,
+              "minimum": 100,
+              "title": "Radius Meters",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "allow_highways",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Allow Highways",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearestFuelStationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid Compass API credentials."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Nearest Fuel Stations",
         "tags": [
           "stations"
         ]

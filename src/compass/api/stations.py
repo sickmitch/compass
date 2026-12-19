@@ -41,6 +41,8 @@ from compass.ranking.service import evaluate_price
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
     Coordinate,
+    MatrixCost,
+    MatrixRequest,
     RoutingError,
     RoutingProvider,
 )
@@ -219,6 +221,87 @@ class NearbyFuelStation(StrictModel):
     price: StationCurrentCngPriceResponse | None
 
 
+class NearestFuelStation(NearbyFuelStation):
+    road_distance_meters: float | None = Field(
+        description="Driving distance from the position; null when routing could not cost it.",
+    )
+    road_duration_seconds: float | None = Field(
+        description="Nominal driving time from the position; null when unknown.",
+    )
+
+
+class NearestFuelStationsResponse(StrictModel):
+    road_costs: Literal["available", "unavailable"] = Field(
+        description=(
+            "available: stations are ordered by driving distance, with unreachable ones last. "
+            "unavailable: routing failed, costs are null and the order is straight-line distance."
+        ),
+    )
+    stations: list[NearestFuelStation]
+
+
+_NEARBY_STATIONS_SQL = text("""
+    WITH center AS (
+        SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography AS point
+    ), matches AS (
+        SELECT s.id, s.mimit_station_id, s.name, s.municipality, s.location_source,
+               ST_X(s.location::geometry) AS longitude,
+               ST_Y(s.location::geometry) AS latitude,
+               ST_Distance(s.location, center.point) AS distance_meters
+        FROM stations s CROSS JOIN center
+        WHERE s.is_active AND (s.fuel_mask & :mask) <> 0
+          AND ST_DWithin(s.location, center.point, :radius)
+          AND (:query = '' OR strpos(
+                lower(concat_ws(' ', s.name, s.brand, s.address, s.municipality)), :query
+              ) > 0)
+        ORDER BY distance_meters, s.id LIMIT :limit
+    )
+    SELECT matches.*, price.id AS price_id, price.unit_price, price.currency,
+           price.unit, price.service_mode, price.observed_at, price.ingested_at,
+           price.source_name
+    FROM matches
+    LEFT JOIN LATERAL (
+        SELECT p.* FROM station_current_prices cp
+        JOIN station_prices p ON p.id = cp.station_price_id
+        WHERE cp.station_id = matches.id AND cp.fuel_type = :fuel_type
+        ORDER BY p.unit_price, p.observed_at DESC, p.service_mode LIMIT 1
+    ) price ON true
+    ORDER BY matches.distance_meters, matches.id
+""")
+
+
+async def _nearby_station_rows(
+    session: Session, *, latitude: float, longitude: float, fuel_type: FuelType,
+    radius_meters: int, limit: int, query: str = "",
+) -> list:
+    """Spatially prune active stations with the PostGIS index, nearest first."""
+    parameters = {
+        "lat": latitude, "lon": longitude, "mask": FUELS[fuel_type].bit,
+        "fuel_type": fuel_type, "radius": radius_meters, "limit": limit,
+        "query": query.strip().lower(),
+    }
+    return await run_in_threadpool(
+        lambda: session.execute(_NEARBY_STATIONS_SQL, parameters).all()
+    )
+
+
+def _nearby_station_fields(row, *, fuel_type: FuelType, settings: Settings, now: datetime) -> dict:
+    price = None
+    if row.price_id is not None:
+        price = _current_price_response(
+            row, fuel_type=fuel_type, reference_at=now,
+            freshness_seconds=settings.cng_price_freshness_hours * 3600,
+        )
+    return {
+        "mimit_station_id": row.mimit_station_id, "fuel_type": fuel_type, "name": row.name,
+        "municipality": row.municipality, "distance_meters": row.distance_meters,
+        "location": StationLocationResponse(
+            latitude=row.latitude, longitude=row.longitude, source=row.location_source,
+        ),
+        "price": price,
+    }
+
+
 @router.get(
     "/fuel/stations",
     response_model=list[NearbyFuelStation],
@@ -234,63 +317,89 @@ async def nearby_fuel_stations(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     query: Annotated[str, Query(max_length=100)] = "",
 ) -> list[NearbyFuelStation] | JSONResponse:
-    statement = text("""
-        WITH center AS (
-            SELECT ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography AS point
-        ), matches AS (
-            SELECT s.id, s.mimit_station_id, s.name, s.municipality, s.location_source,
-                   ST_X(s.location::geometry) AS longitude,
-                   ST_Y(s.location::geometry) AS latitude,
-                   ST_Distance(s.location, center.point) AS distance_meters
-            FROM stations s CROSS JOIN center
-            WHERE s.is_active AND (s.fuel_mask & :mask) <> 0
-              AND ST_DWithin(s.location, center.point, :radius)
-              AND (:query = '' OR strpos(
-                    lower(concat_ws(' ', s.name, s.brand, s.address, s.municipality)), :query
-                  ) > 0)
-            ORDER BY distance_meters, s.id LIMIT :limit
-        )
-        SELECT matches.*, price.id AS price_id, price.unit_price, price.currency,
-               price.unit, price.service_mode, price.observed_at, price.ingested_at,
-               price.source_name
-        FROM matches
-        LEFT JOIN LATERAL (
-            SELECT p.* FROM station_current_prices cp
-            JOIN station_prices p ON p.id = cp.station_price_id
-            WHERE cp.station_id = matches.id AND cp.fuel_type = :fuel_type
-            ORDER BY p.unit_price, p.observed_at DESC, p.service_mode LIMIT 1
-        ) price ON true
-        ORDER BY matches.distance_meters, matches.id
-    """)
     try:
-        parameters = {
-            "lat": latitude, "lon": longitude, "mask": FUELS[fuel_type].bit,
-            "fuel_type": fuel_type, "radius": radius_meters, "limit": limit,
-            "query": query.strip().lower(),
-        }
-        rows = await run_in_threadpool(
-            lambda: session.execute(statement, parameters).all()
+        rows = await _nearby_station_rows(
+            session, latitude=latitude, longitude=longitude, fuel_type=fuel_type,
+            radius_meters=radius_meters, limit=limit, query=query,
         )
     except SQLAlchemyError:
         return database_unavailable_response()
     now = datetime.now(UTC)
-    results = []
-    for row in rows:
-        price = None
-        if row.price_id is not None:
-            price = _current_price_response(
-                row, fuel_type=fuel_type, reference_at=now,
-                freshness_seconds=settings.cng_price_freshness_hours * 3600,
-            )
-        results.append(NearbyFuelStation(
-            mimit_station_id=row.mimit_station_id, fuel_type=fuel_type, name=row.name,
-            municipality=row.municipality, distance_meters=row.distance_meters,
-            location=StationLocationResponse(
-                latitude=row.latitude, longitude=row.longitude, source=row.location_source,
-            ),
-            price=price,
+    return [
+        NearbyFuelStation(**_nearby_station_fields(
+            row, fuel_type=fuel_type, settings=settings, now=now,
         ))
-    return results
+        for row in rows
+    ]
+
+
+NEAREST_FUEL_STATION_CANDIDATES = 30
+
+
+@router.get(
+    "/fuel/stations/nearest",
+    response_model=NearestFuelStationsResponse,
+    responses={503: {"model": ErrorResponse}},
+)
+async def nearest_fuel_stations(
+    session: Annotated[Session, Depends(get_session)],
+    provider: Annotated[RoutingProvider, Depends(get_routing_provider)],
+    settings: Annotated[Settings, Depends(get_api_settings)],
+    latitude: Annotated[float, Query(ge=-90, le=90)],
+    longitude: Annotated[float, Query(ge=-180, le=180)],
+    fuel_type: FuelType = FuelType.CNG,
+    limit: Annotated[int, Query(ge=1, le=10)] = 5,
+    radius_meters: Annotated[int, Query(ge=100, le=100_000)] = 50_000,
+    allow_highways: bool = True,
+) -> NearestFuelStationsResponse | JSONResponse:
+    """Nearest stations by driving distance, with nominal driving time.
+
+    PostGIS prunes a bounded straight-line candidate pool. One batched Valhalla
+    matrix request then costs the pool. A routing failure keeps the stations
+    with null costs, so prices stay available.
+    """
+    pool = min(max(limit * 3, limit), NEAREST_FUEL_STATION_CANDIDATES)
+    try:
+        rows = await _nearby_station_rows(
+            session, latitude=latitude, longitude=longitude, fuel_type=fuel_type,
+            radius_meters=radius_meters, limit=pool,
+        )
+    except SQLAlchemyError:
+        return database_unavailable_response()
+    now = datetime.now(UTC)
+    costs: list[MatrixCost | None] = [None] * len(rows)
+    road_costs: Literal["available", "unavailable"] = "available"
+    origin = Coordinate(latitude, longitude)
+    batch = settings.valhalla_matrix_batch_size
+    try:
+        for offset in range(0, len(rows), batch):
+            targets = tuple(
+                Coordinate(row.latitude, row.longitude) for row in rows[offset:offset + batch]
+            )
+            result = await provider.matrix(MatrixRequest(
+                sources=(origin,), targets=targets, departure_at=now,
+                allow_highways=allow_highways,
+            ))
+            costs[offset:offset + len(targets)] = result.costs[0]
+    except RoutingError:
+        costs = [None] * len(rows)
+        road_costs = "unavailable"
+    stations = [
+        NearestFuelStation(
+            **_nearby_station_fields(row, fuel_type=fuel_type, settings=settings, now=now),
+            road_distance_meters=cost.distance_meters if cost else None,
+            road_duration_seconds=cost.duration_seconds if cost else None,
+        )
+        for row, cost in zip(rows, costs, strict=True)
+    ]
+    stations.sort(key=lambda station: (
+        station.road_distance_meters is None,
+        station.road_distance_meters
+        if station.road_distance_meters is not None else station.distance_meters,
+        station.distance_meters,
+        station.mimit_station_id,
+    ))
+    return NearestFuelStationsResponse(road_costs=road_costs, stations=stations[:limit])
 
 
 @router.get(

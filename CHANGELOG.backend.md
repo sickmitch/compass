@@ -7,6 +7,15 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `GET /api/v1/fuel/stations/nearest` returns up to 10 nearest active stations for a
+  fuel, ordered by driving distance, with nominal driving time and the current price.
+  PostGIS prunes a bounded candidate pool and one batched Valhalla matrix costs it.
+  When routing fails, `road_costs` is `unavailable`, costs are null and prices remain.
+  `/api/v1/fuel/stations` is unchanged for distributed Android clients. No migration;
+  database revision `0007` is unaffected.
+
 ## [0.4.0.1] - 2026-12-19
 
 ### Fixed

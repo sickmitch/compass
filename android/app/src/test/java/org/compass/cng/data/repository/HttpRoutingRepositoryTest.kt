@@ -49,6 +49,26 @@ class HttpRoutingRepositoryTest {
     }
 
     @Test
+    fun nearestStationsFallBackToStraightLineListOnBackendsWithoutTheEndpoint() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404).setBody("""{"detail":"Not Found"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""
+            [{"mimit_station_id":"7","fuel_type":"cng","name":"Old","municipality":null,
+              "location":{"latitude":45.41,"longitude":11.0,"source":"mimit"},"distance_meters":900,
+              "price":null}]
+        """.trimIndent()))
+
+        val station = repository.nearestFuelStations(Coordinate(45.4, 11.0), true, 5).single()
+
+        assertEquals("7", station.id)
+        assertEquals(null, station.durationSeconds)
+        assertEquals("/api/v1/fuel/stations/nearest", server.takeRequest().requestUrl?.encodedPath)
+        val legacy = server.takeRequest().requestUrl!!
+        assertEquals("/api/v1/fuel/stations", legacy.encodedPath)
+        assertEquals("5", legacy.queryParameter("limit"))
+        assertEquals("50000", legacy.queryParameter("radius_meters"))
+    }
+
+    @Test
     fun fallsBackToExactCachedSearchWhenLiveProviderIsUnavailable() = runTest {
         val cached = PlaceSearchResults(
             query = "Duomo di Milano",

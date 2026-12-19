@@ -19,6 +19,8 @@ from compass.etl.service import ingest_mimit, ingest_osm
 from compass.fuels import FUELS, FuelType
 from compass.models import Station
 from compass.reconciliation.service import normalize_and_reconcile
+from compass.routing.dependencies import get_routing_provider
+from compass.routing.domain import MatrixCost, MatrixResult
 from compass.stations.repository import load_station_detail
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -131,6 +133,27 @@ def test_multifuel_migration_etl_inventory_and_api(monkeypatch, tmp_path):
             assert result.json() == []
             result = client.get("/api/v1/fuel/stations", params=firenze)
             assert [row["mimit_station_id"] for row in result.json()] == ["1003"]
+
+            class StraightLineMatrix:
+                async def matrix(self, request):
+                    return MatrixResult(costs=(tuple(
+                        MatrixCost(1_500.0, 120.0) for _ in request.targets
+                    ),), provider="valhalla", algorithm="test")
+
+            async def matrix_provider():
+                return StraightLineMatrix()
+
+            patch.setitem(app.dependency_overrides, get_routing_provider, matrix_provider)
+            nearest = client.get("/api/v1/fuel/stations/nearest", params={
+                "latitude": 45.464, "longitude": 9.19, "radius_meters": 100_000,
+                "fuel_type": "lpg",
+            })
+            assert nearest.status_code == 200
+            assert nearest.json()["road_costs"] == "available"
+            stations = nearest.json()["stations"]
+            assert [row["mimit_station_id"] for row in stations] == ["1001"]
+            assert stations[0]["price"]["unit"] == "l"
+            assert stations[0]["road_duration_seconds"] == 120.0
         command.downgrade(alembic, "0006")
         with engine.connect() as connection:
             assert connection.scalar(text(

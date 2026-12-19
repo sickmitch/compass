@@ -24,14 +24,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -306,39 +303,11 @@ fun RoutePlannerScreen(
     }
     if (state.stage == PlannerStage.FOLLOW) {
         state.nearbyFuelSearch?.let { search ->
-            var query by rememberSaveable(currentFuel) { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = viewModel::closeNearbyFuelSearch,
-                title = { Text(stringResource(R.string.fuel_search_nearby, currentFuel.abbreviation)) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = query, onValueChange = { query = it.take(100) },
-                            label = { Text("Nome o comune") }, singleLine = true,
-                        )
-                        CompassTextButton(onClick = { viewModel.searchNearbyFuel(query) }) { Text("Cerca") }
-                        if (search.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        search.message?.let { InlineError(it) }
-                        if (!search.loading && search.message == null && search.stations.isEmpty()) {
-                            Text(stringResource(R.string.fuel_search_empty, currentFuel.abbreviation))
-                        }
-                        LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                            itemsIndexed(search.stations, key = { _, station -> station.id }) { _, station ->
-                                CompassTextButton(onClick = { viewModel.useNearbyFuelStation(station) }) {
-                                    Column(Modifier.fillMaxWidth()) {
-                                        Text(station.name ?: station.municipality ?: currentFuel.abbreviation)
-                                        val details = listOfNotNull(station.municipality, formatDistance(station.distanceMeters),
-                                            station.price?.let { formatPrice(it) + " · " + formatDateTime(it.observedAt) })
-                                        Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    CompassTextButton(onClick = viewModel::closeNearbyFuelSearch) { Text("Chiudi") }
-                },
+            NearbyFuelStationsDialog(
+                search = search,
+                fuel = currentFuel,
+                onSelect = viewModel::useNearbyFuelStation,
+                onDismiss = viewModel::closeNearbyFuelSearch,
             )
         }
         Surface(modifier = modifier.fillMaxSize()) {
@@ -349,7 +318,7 @@ fun RoutePlannerScreen(
                 onSaveParking = viewModel::requestSaveParking,
                 onOpenOptions = openSettings,
                 fuelSearchLabel = stringResource(R.string.fuel_search_nearby, currentFuel.abbreviation),
-                onSearchFuel = { viewModel.searchNearbyFuel() },
+                onSearchFuel = viewModel::searchNearbyFuel,
             )
         }
         return@CompositionLocalProvider

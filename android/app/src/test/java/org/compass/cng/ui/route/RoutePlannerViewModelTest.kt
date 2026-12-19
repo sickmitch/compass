@@ -484,6 +484,104 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun followFuelButtonListsNearestStationsWithPriceAndEtaWithoutAQuery() = runTest {
+        val clock = Clock.fixed(Instant.parse("2026-12-19T10:00:00Z"), ZoneOffset.UTC)
+        val base = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        var requested: Pair<Boolean, Int>? = null
+        val stations = (1..5).map { index ->
+            org.compass.cng.domain.model.NearbyFuelStation(
+                "$index", "Station $index", "Verona", Coordinate(45.4 + index / 100.0, 11.0),
+                distanceMeters = index * 1_000.0, price = null,
+                roadDistanceMeters = index * 1_500.0, durationSeconds = index * 120.0,
+            )
+        }
+        val repository = object : RoutingRepository by base {
+            override suspend fun nearestFuelStations(position: Coordinate, allowHighways: Boolean, count: Int):
+                List<org.compass.cng.domain.model.NearbyFuelStation> {
+                requested = allowHighways to count
+                return stations
+            }
+        }
+        val vm = RoutePlannerViewModel(repository, clock = clock, serverConnectionRepository = configuredServerRepository(), startInFollowMode = true)
+        runCurrent()
+        vm.updateFollowLocation(NavigationLocation(Coordinate(45.4, 11.0), 5.0, null, null, clock.millis()))
+        vm.searchNearbyFuel()
+        runCurrent()
+
+        val search = requireNotNull(vm.uiState.value.nearbyFuelSearch)
+        assertEquals(true to 5, requested)
+        assertEquals(stations, search.stations)
+        assertFalse(search.loading)
+        assertFalse(search.etaLoading)
+        assertFalse(search.offline)
+        assertEquals(0, base.previewCalls)
+        assertEquals("4 min · arrivo " + formatTime(OffsetDateTime.parse("2026-12-19T10:04:00Z")),
+            nearbyFuelEta(search.stations[1], search.computedAtEpochMillis))
+        vm.useNearbyFuelStation(search.stations.first())
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, vm.uiState.value.stage)
+    }
+
+    @Test
+    fun offlineNearestStationsGetEtaFromLocalRoutesAndNoPrice() = runTest {
+        val availability = org.compass.cng.offline.BackendAvailability().apply { networkChanged(false) }
+        val base = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val near = Coordinate(45.41, 11.0)
+        val far = Coordinate(45.42, 11.0)
+        val routed = mutableListOf<Coordinate>()
+        val repository = object : RoutingRepository by base {
+            override suspend fun nearestFuelStations(position: Coordinate, allowHighways: Boolean, count: Int) = listOf(
+                org.compass.cng.domain.model.NearbyFuelStation("a", "A", null, near, 1_000.0, null),
+                org.compass.cng.domain.model.NearbyFuelStation("b", "B", null, far, 2_000.0, null),
+            )
+
+            override suspend fun previewRoute(origin: Coordinate, destination: Coordinate,
+                originDirection: org.compass.cng.domain.RouteOriginDirection?, allowHighways: Boolean,
+                travelMode: org.compass.cng.domain.model.RouteTravelMode): RoutePreview {
+                routed += destination
+                // The straight-line nearest station is the longer drive.
+                return if (destination == near) sampleRoute(distanceMeters = 9_000.0, durationSeconds = 600.0)
+                else sampleRoute(distanceMeters = 3_000.0, durationSeconds = 240.0)
+            }
+        }
+        val vm = RoutePlannerViewModel(repository, backendAvailability = availability, serverConnectionRepository = configuredServerRepository(), startInFollowMode = true)
+        runCurrent()
+        vm.updateFollowLocation(NavigationLocation(Coordinate(45.4, 11.0), 5.0, null, null, System.currentTimeMillis()))
+        vm.searchNearbyFuel()
+        runCurrent()
+
+        val search = requireNotNull(vm.uiState.value.nearbyFuelSearch)
+        assertTrue(search.offline)
+        assertFalse(search.etaLoading)
+        assertEquals(listOf(near, far), routed)
+        assertEquals(listOf("b", "a"), search.stations.map { it.id })
+        assertEquals(listOf(240.0, 600.0), search.stations.map { it.durationSeconds })
+        assertTrue(search.stations.all { it.price == null })
+    }
+
+    @Test
+    fun nearestStationFailureIsShownAndClosingCancelsTheSearch() = runTest {
+        val base = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val repository = object : RoutingRepository by base {
+            override suspend fun nearestFuelStations(position: Coordinate, allowHighways: Boolean, count: Int):
+                List<org.compass.cng.domain.model.NearbyFuelStation> =
+                throw RoutePreviewException(RoutePreviewFailure.NETWORK)
+        }
+        val vm = RoutePlannerViewModel(repository, serverConnectionRepository = configuredServerRepository(), startInFollowMode = true)
+        runCurrent()
+        vm.searchNearbyFuel()
+        assertNull("No position, no search", vm.uiState.value.nearbyFuelSearch)
+        vm.updateFollowLocation(NavigationLocation(Coordinate(45.4, 11.0), 5.0, null, null, System.currentTimeMillis()))
+        vm.searchNearbyFuel()
+        runCurrent()
+        val search = requireNotNull(vm.uiState.value.nearbyFuelSearch)
+        assertFalse(search.loading)
+        assertTrue(search.stations.isEmpty())
+        assertTrue(search.message != null)
+        vm.closeNearbyFuelSearch()
+        assertNull(vm.uiState.value.nearbyFuelSearch)
+    }
+
+    @Test
     fun directNavigationRequestsStartAndCanBeConsumedWithoutChangingRoute() = runTest {
         val vm = RoutePlannerViewModel(FakeRoutingRepository(baseResult = Result.success(sampleRoute())))
         runCurrent()
