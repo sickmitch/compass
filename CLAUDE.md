@@ -1,4 +1,4 @@
-# AGENTS.md
+# CLAUDE.md
 
 ## Scope and authority
 
@@ -87,7 +87,7 @@ Your default operating mode is full end-to-end ownership of Compass. The operato
 - Preserve production application ID and established signing identity, increasing versionCode/versionName and update consent. Reject unsigned, mismatched-package, mismatched-signer, invalid-version or downgrade APKs. Use an independent bounded HTTPS download client without backend/OIDC credentials; never ship debug builds as production updates.
 - Release publication is an intentional, validated delivery step under standing project authorization, never a side effect of ordinary builds or tests. Do not rotate credentials, publish secrets, bypass security checks or rewrite shared history. If a leak is suspected, report redacted evidence and request operator-led rotation/revocation where required.
 
-For significant completed Android development milestones, publish an Android release autonomously as the final delivery step under standing authorization. After validation, increment versionName/versionCode, deliver the release source through the required PR/merge process, verify the release commit on the authorized target, create and push its corresponding annotated version tag, dispatch `android-release.yml` on that tag with `source=build`, and verify the published signed asset and update metadata. Preserve the legacy bridge and every applicable environment approval unless a compliant automated replacement has been deliberately implemented under the autonomy policy above. Follow any task-specific request to defer publication.
+For significant completed Android development milestones, publish an Android release autonomously as the final delivery step under standing authorization. After validation, increment versionName/versionCode (versionName follows ADR 0035 during the transition), deliver the release source through the required PR/merge process, verify the release commit on the authorized target, create and push its corresponding annotated version tag, dispatch `android-release.yml` on that tag with `source=build`, and verify the published signed asset and update metadata. Preserve the legacy bridge and every applicable environment approval unless a compliant automated replacement has been deliberately implemented under the autonomy policy above. Follow any task-specific request to defer publication.
 
 ## Backend versions and releases
 
@@ -99,6 +99,12 @@ For significant completed Android development milestones, publish an Android rel
   migrations and scheduled-updates images. Keep Android versions, API contract versions,
   Alembic revisions and offline graph identifiers independent. Do not copy the backend
   version into build files or bump it during ordinary feature work.
+- During the current transition phase, releases use a fourth index, `X.Y.Z.N`, under
+  [ADR 0035](docs/adr/0035-transition-release-index.md). Prepare backend releases with
+  `scheme: transition` (the default). Use `scheme: semver` only when the operator ends
+  the transition. Android transition releases follow the 0.30.1 bridge (`0.30.1.N`).
+  Never publish a four-part Android tag that installed clients before 0.30.1 would need
+  for in-app updates.
 - For release-worthy backend changes, select the appropriate SemVer bump autonomously.
   Prepare the version with `backend-release.yml`, review the resulting PR (including
   the changelog and exported OpenAPI), and complete its merge after all required checks.
