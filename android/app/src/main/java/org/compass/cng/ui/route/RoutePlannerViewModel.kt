@@ -1,10 +1,5 @@
 package org.compass.cng.ui.route
 
-import org.compass.cng.domain.fuel.FuelType
-import org.compass.cng.domain.fuel.RoutingFuel
-
-import org.compass.cng.BuildConfig
-
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,269 +13,55 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.compass.cng.BuildConfig
 import org.compass.cng.domain.RoutePreviewException
 import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RoutingRepository
 import org.compass.cng.domain.favorite.FavoritePlace
-import org.compass.cng.domain.favorite.PARKING_PLACE_ID
 import org.compass.cng.domain.favorite.FavoritePlaceRepository
 import org.compass.cng.domain.favorite.InMemoryFavoritePlaceRepository
 import org.compass.cng.domain.favorite.MAX_FAVORITE_PLACE_NAME_LENGTH
-import org.compass.cng.domain.model.NearbyFuelStation
-import org.compass.cng.domain.model.Coordinate
-import org.compass.cng.domain.geometry.Polyline6Encoder
-import org.compass.cng.domain.model.AlongRouteContext
-import org.compass.cng.domain.model.AlongRouteLeg
+import org.compass.cng.domain.favorite.PARKING_PLACE_ID
+import org.compass.cng.domain.fuel.FuelType
+import org.compass.cng.domain.fuel.RoutingFuel
 import org.compass.cng.domain.model.AlongRouteSearchRequest
-import org.compass.cng.domain.model.AlongRouteSearchResults
-import org.compass.cng.domain.model.DestinationSearchIntent
+import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.DestinationSearchContext
+import org.compass.cng.domain.model.DestinationSearchIntent
 import org.compass.cng.domain.model.DestinationSuggestRequest
 import org.compass.cng.domain.model.DestinationSuggestion
-import org.compass.cng.domain.model.ResolvedDestination
+import org.compass.cng.domain.model.NearbyFuelStation
 import org.compass.cng.domain.model.PlaceSearchResult
 import org.compass.cng.domain.model.PlaceSearchSource
-import org.compass.cng.domain.model.PredictiveCngSuggestion
 import org.compass.cng.domain.model.PredictiveSuggestionState
 import org.compass.cng.domain.model.RankedCngStation
-import org.compass.cng.domain.model.RankedCngStations
+import org.compass.cng.domain.model.ResolvedDestination
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
-import org.compass.cng.domain.model.RouteWithCngStop
-import org.compass.cng.domain.model.RouteWithCngItinerary
-import org.compass.cng.domain.model.RouteWithIntermediateStop
-import org.compass.cng.domain.model.RouteWithIntermediateStops
-import org.compass.cng.domain.model.SelectedCngStop
 import org.compass.cng.domain.model.withNavigationDetailsFrom
-import org.compass.cng.domain.server.InMemoryServerConnectionRepository
-import org.compass.cng.domain.server.ServerConnection
-import org.compass.cng.domain.server.ServerConnectionRepository
 import org.compass.cng.domain.preferences.AppPreferencesRepository
 import org.compass.cng.domain.preferences.AppThemePreference
 import org.compass.cng.domain.preferences.InMemoryAppPreferencesRepository
-import org.compass.cng.domain.system.BackendSystemInfo
+import org.compass.cng.domain.server.InMemoryServerConnectionRepository
+import org.compass.cng.domain.server.ServerConnectionRepository
 import org.compass.cng.domain.system.BackendSystemInfoRepository
 import org.compass.cng.domain.system.InMemoryBackendSystemInfoRepository
-import org.compass.cng.navigation.NavigationPhase
-import org.compass.cng.navigation.NavigationSession
-import org.compass.cng.navigation.NavigationLocation
-import org.compass.cng.navigation.NavigationState
-import org.compass.cng.navigation.NavigationFuelStopLifecycle
-import org.compass.cng.navigation.NavigationIntermediateStopLifecycle
-import org.compass.cng.navigation.NavigationOrderedStop
-import org.compass.cng.navigation.FollowLocationPolicy
-import org.compass.cng.navigation.toNavigationRoute
 import org.compass.cng.domain.vehicle.InMemoryVehicleProfileRepository
 import org.compass.cng.domain.vehicle.VehicleProfile
 import org.compass.cng.domain.vehicle.VehicleProfileRepository
-import org.compass.cng.domain.vehicle.VehicleProfiles
-
-enum class PlannerStage {
-    FOLLOW,
-    CONFIGURE_ROUTE,
-    FAVORITE_PLACES,
-    DESTINATION_SEARCH,
-    MAP_POINT_PICKER,
-    INTERMEDIATE_STOP_PREVIEW,
-    INTERMEDIATE_STOPS,
-    PREVIEW,
-    CONFIGURE_CNG,
-    CONFIGURE_PREDICTIVE,
-    VEHICLE_PROFILES,
-    SERVER_CONNECTION,
-    OPTIONS,
-    CNG_CANDIDATES,
-    PREDICTIVE_ITINERARY,
-    PREDICTIVE_STATUS,
-    NAVIGATION_PREVIEW,
-}
-
-internal const val PLACE_SEARCH_OFFLINE_MESSAGE =
-    "Ricerca non disponibile offline. Usa i preferiti, la posizione attuale o la selezione sulla mappa."
-
-enum class RouteEndpoint {
-    ORIGIN,
-    INTERMEDIATE_STOP,
-    DESTINATION,
-}
-
-enum class RouteLocationMethod {
-    CURRENT_LOCATION,
-    FAVORITES,
-    SEARCH,
-    COORDINATES,
-}
-
-enum class CurrentLocationAcquisitionStatus {
-    IDLE,
-    ACQUIRING,
-    SUCCESS,
-    FAILURE,
-}
-
-enum class PlannerOperation {
-    BASE_ROUTE,
-    HIGHWAY_RECALCULATION,
-    PLACE_SEARCH,
-    PLACE_RESOLUTION,
-    INTERMEDIATE_STOP_ROUTE,
-    CNG_CANDIDATES,
-    PREDICTIVE_CANDIDATES,
-    SELECTED_ROUTE,
-}
-
-enum class CngWorkflowMode {
-    MANUAL,
-    PREDICTIVE,
-}
-
-enum class IntermediateStopsMode {
-    ROUTE,
-    CNG_PLAN,
-}
-
-data class PlannedIntermediateStop(
-    val id: String,
-    val location: Coordinate,
-    val locationMethod: RouteLocationMethod,
-    val privateDisplayName: String,
-    val cngStop: SelectedCngStop? = null,
-) {
-    val mapLabel: String get() = cngStop?.name ?: privateDisplayName
-    val isCng: Boolean get() = cngStop != null
-}
-
-data class NearbyFuelSearch(
-    val stations: List<NearbyFuelStation> = emptyList(),
-    val loading: Boolean = true,
-    val message: String? = null,
-)
-
-data class ActiveFuelChange(val fuelType: FuelType, val fullRangeKm: Double?, val reserveKm: Double)
-
-data class RoutePlannerUiState(
-    val stage: PlannerStage = PlannerStage.FOLLOW,
-    val operation: PlannerOperation? = null,
-    val activeOrigin: Coordinate = DEFAULT_MAP_CENTER,
-    val activeDestination: Coordinate = DEFAULT_ROUTE_DESTINATION,
-    val routeTravelMode: RouteTravelMode = RouteTravelMode.DRIVING,
-    val originLatitudeInput: String = "",
-    val originLongitudeInput: String = "",
-    val destinationLatitudeInput: String = "",
-    val destinationLongitudeInput: String = "",
-    val intermediateStopEnabled: Boolean = false,
-    val intermediateStopLatitudeInput: String = "",
-    val intermediateStopLongitudeInput: String = "",
-    val intermediateStopDisplayName: String = "Non selezionata",
-    val intermediateStopAttributions: List<String> = emptyList(),
-    val intermediateStopLocationMethod: RouteLocationMethod? = null,
-    val intermediateStopCurrentLocationStatus: CurrentLocationAcquisitionStatus =
-        CurrentLocationAcquisitionStatus.IDLE,
-    val intermediateStopMaximumAddedMinutesInput: String = "",
-    val originDisplayName: String = "Non selezionata",
-    val destinationDisplayName: String = "Non selezionata",
-    val originAttributions: List<String> = emptyList(),
-    val destinationAttributions: List<String> = emptyList(),
-    val originLocationMethod: RouteLocationMethod? = null,
-    val destinationLocationMethod: RouteLocationMethod? = null,
-    val originCurrentLocationStatus: CurrentLocationAcquisitionStatus =
-        CurrentLocationAcquisitionStatus.IDLE,
-    val destinationCurrentLocationStatus: CurrentLocationAcquisitionStatus =
-        CurrentLocationAcquisitionStatus.IDLE,
-    val favoritePlaces: List<FavoritePlace> = emptyList(),
-    val pendingParking: Coordinate? = null,
-    val parkingNotice: String? = null,
-    val destinationReachedNotice: Boolean = false,
-    val directNavigationRequested: Boolean = false,
-    val favoritePlaceTarget: RouteEndpoint = RouteEndpoint.DESTINATION,
-    val favoritePlaceNameInput: String = "",
-    val editingFavoritePlaceId: String? = null,
-    val favoriteDraftCoordinate: Coordinate? = null,
-    val routeInputsDirty: Boolean = true,
-    val placeSearchTarget: RouteEndpoint = RouteEndpoint.DESTINATION,
-    val placeSearchIntent: DestinationSearchIntent = DestinationSearchIntent.DESTINATION_SEARCH,
-    val currentLocationTarget: RouteEndpoint? = null,
-    val followLocation: NavigationLocation? = null,
-    val placeSearchQuery: String = "",
-    val placeSearchResults: List<PlaceSearchResult> = emptyList(),
-    val destinationSuggestions: List<DestinationSuggestion> = emptyList(),
-    val destinationSearchSessionId: String? = null,
-    val destinationSearchRevision: Int = 0,
-    val alongRouteSearchResults: AlongRouteSearchResults? = null,
-    val pendingResolvedDestination: ResolvedDestination? = null,
-    val pendingDestinationSuggestion: DestinationSuggestion? = null,
-    val pendingIntermediateStopRoute: RouteWithIntermediateStop? = null,
-    val pendingIntermediateStopsRoute: RouteWithIntermediateStops? = null,
-    val pendingIntermediateStopCoordinate: Coordinate? = null,
-    val pendingIntermediateInsertionIndex: Int? = null,
-    val placeSearchSource: PlaceSearchSource = PlaceSearchSource.LIVE,
-    val placeSearchCachedAtEpochMillis: Long? = null,
-    val baseRoute: RoutePreview? = null,
-    val intermediateStopRoute: RouteWithIntermediateStop? = null,
-    val plannedIntermediateStops: List<PlannedIntermediateStop> = emptyList(),
-    val intermediateStopsRoute: RouteWithIntermediateStops? = null,
-    val predictiveInputStops: List<PlannedIntermediateStop>? = null,
-    val predictiveInputRoute: RouteWithIntermediateStops? = null,
-    val intermediateStopsMode: IntermediateStopsMode = IntermediateStopsMode.ROUTE,
-    val editingIntermediateStopId: String? = null,
-    val mapPickerTarget: RouteEndpoint? = null,
-    val mapPickerCoordinate: Coordinate? = null,
-    val summaryEditing: Boolean = false,
-    val effectiveRangeKmInput: String = DEFAULT_EFFECTIVE_RANGE_KM,
-    val estimatedRemainingRangeKmInput: String = "",
-    val reserveRangeKmInput: String = DEFAULT_RESERVE_RANGE_KM,
-    val estimatedRemainingGasolineRangeKmInput: String = "",
-    val effectiveGasolineRangeKmInput: String = "",
-    val gasolineReserveRangeKmInput: String = "",
-    val maximumDetourMinutesInput: String = DEFAULT_MAXIMUM_DETOUR_MINUTES,
-    val workflowMode: CngWorkflowMode? = null,
-    val rankedStations: RankedCngStations? = null,
-    val predictiveSuggestion: PredictiveCngSuggestion? = null,
-    val pendingStation: RankedCngStation? = null,
-    val selectedRoute: RouteWithCngStop? = null,
-    val selectedItineraryRoute: RouteWithCngItinerary? = null,
-    val gasolineFallbackPromptVisible: Boolean = false,
-    val message: String? = null,
-    val vehicleProfiles: VehicleProfiles = VehicleProfiles(),
-    val manualFuelPreference: FuelType? = FuelType.CNG,
-    val vehicleProfileFuel: FuelType? = null,
-    val pendingActiveFuelChange: ActiveFuelChange? = null,
-    val nearbyFuelSearch: NearbyFuelSearch? = null,
-    val editingVehicleProfileId: String? = null,
-    val vehicleProfileNameInput: String = "",
-    val vehicleProfileCngRangeInput: String = "",
-    val vehicleProfileCngReserveInput: String = "",
-    val vehicleProfileGasolineRangeInput: String = "",
-    val vehicleProfileGasolineReserveInput: String = "",
-    val serverBaseUrlInput: String = "",
-    val serverUsernameInput: String = "",
-    val serverPasswordInput: String = "",
-    val serverAllowInsecureHttp: Boolean = false,
-    val appTheme: AppThemePreference = AppThemePreference.SYSTEM,
-    val voiceGuidanceDefault: Boolean = true,
-    val highwaysEnabled: Boolean = true,
-    val highwayConfirmationPromptVisible: Boolean = false,
-    val highwayUseConfirmed: Boolean = false,
-    val backendSystemInfo: BackendSystemInfo? = null,
-    val backendSystemInfoLoading: Boolean = false,
-    val backendSystemInfoError: String? = null,
-    val favoritePlaceMessage: String? = null,
-    val serverConnectionMessage: String? = null,
-) {
-    val effectiveFuelType: FuelType
-        get() = vehicleProfiles.selectedProfile?.fuelType ?: manualFuelPreference ?: FuelType.CNG
-
-    val isBusy: Boolean get() = operation != null
-
-    companion object {
-        val DEFAULT_MAP_CENTER = Coordinate(latitude = 42.5, longitude = 12.5)
-        val DEFAULT_ROUTE_DESTINATION = Coordinate(latitude = 44.5057, longitude = 11.3424)
-        const val DEFAULT_EFFECTIVE_RANGE_KM = "300"
-        const val DEFAULT_RESERVE_RANGE_KM = "30"
-        const val DEFAULT_MAXIMUM_DETOUR_MINUTES = "10"
-        const val MAX_PLANNED_INTERMEDIATE_STOPS = 8
-    }
-}
+import org.compass.cng.navigation.FollowLocationPolicy
+import org.compass.cng.navigation.NavigationFuelPlan
+import org.compass.cng.navigation.NavigationLocation
+import org.compass.cng.navigation.NavigationPhase
+import org.compass.cng.navigation.NavigationRoute
+import org.compass.cng.navigation.NavigationSession
+import org.compass.cng.navigation.toNavigationRoute
+import org.compass.cng.offline.BackendAvailability
+import org.compass.cng.offline.OFFLINE_TIMEOUT_MESSAGE
+import org.compass.cng.offline.OfflineRouteTimeout
+import org.compass.cng.offline.OfflineRoutingStatus
+import org.compass.cng.voice.FavoriteVoiceResolver
+import org.compass.cng.voice.ItalianVoiceQuery
 
 class RoutePlannerViewModel(
     private val routingRepository: RoutingRepository,
@@ -300,10 +81,10 @@ class RoutePlannerViewModel(
         InMemoryBackendSystemInfoRepository(),
     private val startInFollowMode: Boolean = false,
     private val eventLogger: (String) -> Unit = {},
-    private val backendAvailability: org.compass.cng.offline.BackendAvailability =
-        org.compass.cng.offline.BackendAvailability(),
-    private val offlineRoutingStatus: kotlinx.coroutines.flow.StateFlow<org.compass.cng.offline.OfflineRoutingStatus> =
-        kotlinx.coroutines.flow.MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus()),
+    private val backendAvailability: BackendAvailability =
+        BackendAvailability(),
+    private val offlineRoutingStatus: StateFlow<OfflineRoutingStatus> =
+        MutableStateFlow(OfflineRoutingStatus()),
 ) : ViewModel() {
     val cngAvailable = backendAvailability.available
     val offlinePackageStatus = offlineRoutingStatus
@@ -314,7 +95,7 @@ class RoutePlannerViewModel(
         if (
             startInFollowMode &&
             restored.route != null &&
-            restored.phase == org.compass.cng.navigation.NavigationPhase.ROUTE_PREVIEW &&
+            restored.phase == NavigationPhase.ROUTE_PREVIEW &&
             !navigationSession.restoredNavigationWasActive
         ) {
             navigationSession.clear()
@@ -326,7 +107,7 @@ class RoutePlannerViewModel(
     val shouldResumeRestoredNavigation: Boolean =
         navigationSession.restoredNavigationWasActive &&
             restoredNavigation.route != null &&
-            restoredNavigation.phase != org.compass.cng.navigation.NavigationPhase.ROUTE_PREVIEW
+            restoredNavigation.phase != NavigationPhase.ROUTE_PREVIEW
     private val initialVehicleProfiles = vehicleProfileRepository.load()
     private val initialServerConnection = serverConnectionRepository.load()
     private val initialFavoritePlaces = favoritePlaceRepository.load()
@@ -400,12 +181,16 @@ class RoutePlannerViewModel(
 
     private var requestJob: Job? = null
     private var destinationSearchJob: Job? = null
-    private var systemInfoJob: Job? = null
     private var pendingIntermediateResolution: ResolvedDestination? = null
     private var pendingIntermediateDraft: PlannedIntermediateStop? = null
     private var cngSelectionReturnsToStops: Boolean = false
-    private var serverReturnStage: PlannerStage = PlannerStage.FOLLOW
     private var optionsReturnStage: PlannerStage = PlannerStage.FOLLOW
+    private val serverConnection = ServerConnectionController(
+        state = mutableUiState,
+        repository = serverConnectionRepository,
+        backendSystemInfoRepository = backendSystemInfoRepository,
+        scope = viewModelScope,
+    )
 
     private fun requirePlaceSearchServer(): Boolean {
         if (placeSearchAvailable.value) return true
@@ -588,7 +373,7 @@ class RoutePlannerViewModel(
         if (state.isBusy || state.stage == PlannerStage.OPTIONS) return
         optionsReturnStage = state.stage
         val settings = if (state.stage == PlannerStage.SERVER_CONNECTION) state
-        else state.withServerConnection(serverConnectionRepository.load())
+        else serverConnection.withSavedConnection(state)
         val withFavoriteDraft = if (state.stage == PlannerStage.FAVORITE_PLACES) settings
         else settings.copy(
             favoritePlaceTarget = RouteEndpoint.DESTINATION,
@@ -829,31 +614,7 @@ class RoutePlannerViewModel(
             ?: state.baseRoute
     }
 
-    fun refreshBackendSystemInfo() {
-        systemInfoJob?.cancel()
-        val state = mutableUiState.value
-        systemInfoJob = viewModelScope.launch {
-            mutableUiState.value = state.copy(
-                backendSystemInfoLoading = true,
-                backendSystemInfoError = null,
-            )
-            runCatching { backendSystemInfoRepository.load() }
-                .onSuccess { info ->
-                    mutableUiState.value = mutableUiState.value.copy(
-                        backendSystemInfo = info,
-                        backendSystemInfoLoading = false,
-                        backendSystemInfoError = null,
-                    )
-                }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    mutableUiState.value = mutableUiState.value.copy(
-                        backendSystemInfoLoading = false,
-                        backendSystemInfoError = "Informazioni backend non disponibili.",
-                    )
-                }
-        }
-    }
+    fun refreshBackendSystemInfo() = serverConnection.refreshBackendSystemInfo()
 
     fun updateFavoritePlaceName(value: String) {
         if (
@@ -1210,8 +971,8 @@ class RoutePlannerViewModel(
         val previous = mutableUiState.value
         if (previous.stage != PlannerStage.DESTINATION_SEARCH ||
             (previous.isBusy && previous.operation != PlannerOperation.PLACE_SEARCH)) return
-        val query = org.compass.cng.voice.ItalianVoiceQuery.normalize(spoken)
-        val favorites = org.compass.cng.voice.FavoriteVoiceResolver.resolve(spoken, favoritePlaceRepository.load())
+        val query = ItalianVoiceQuery.normalize(spoken)
+        val favorites = FavoriteVoiceResolver.resolve(spoken, favoritePlaceRepository.load())
         if (query.isBlank() && favorites.candidates.isEmpty() && !favorites.explicitFavoriteRequest) return
         destinationSearchJob?.cancel()
         mutableUiState.value = previous.copy(operation = null,
@@ -1231,7 +992,7 @@ class RoutePlannerViewModel(
             )
             return
         }
-        val requestedFuel = org.compass.cng.voice.ItalianVoiceQuery.requestedFuel(query)
+        val requestedFuel = ItalianVoiceQuery.requestedFuel(query)
         if (requestedFuel != null) {
             destinationSearchJob?.cancel()
             mutableUiState.value = state.copy(operation = null, destinationSuggestions = emptyList(),
@@ -2560,81 +2321,19 @@ class RoutePlannerViewModel(
 
     fun openServerConnection() {
         requestJob?.cancel()
-        if (mutableUiState.value.stage != PlannerStage.SERVER_CONNECTION) {
-            serverReturnStage = mutableUiState.value.stage
-        }
-        val connection = serverConnectionRepository.load()
-        mutableUiState.value = mutableUiState.value
-            .withServerConnection(connection)
-            .copy(
-                stage = PlannerStage.SERVER_CONNECTION,
-                operation = null,
-                message = null,
-                serverConnectionMessage = null,
-            )
+        serverConnection.open()
     }
 
-    fun updateServerBaseUrl(value: String) {
-        if (value.length <= 500) {
-            mutableUiState.value = mutableUiState.value.copy(
-                serverBaseUrlInput = value,
-                serverAllowInsecureHttp = if (value == mutableUiState.value.serverBaseUrlInput) {
-                    mutableUiState.value.serverAllowInsecureHttp
-                } else {
-                    false
-                },
-            ).withServerFeedback(null)
-        }
-    }
+    fun updateServerBaseUrl(value: String) = serverConnection.updateBaseUrl(value)
 
-    fun updateServerUsername(value: String) {
-        if (value.length <= 200 && '\n' !in value && '\r' !in value) {
-            mutableUiState.value = mutableUiState.value.copy(
-                serverUsernameInput = value,
-            ).withServerFeedback(null)
-        }
-    }
+    fun updateServerUsername(value: String) = serverConnection.updateUsername(value)
 
-    fun updateServerPassword(value: String) {
-        if (value.length <= 500 && '\n' !in value && '\r' !in value) {
-            mutableUiState.value = mutableUiState.value.copy(
-                serverPasswordInput = value,
-            ).withServerFeedback(null)
-        }
-    }
+    fun updateServerPassword(value: String) = serverConnection.updatePassword(value)
 
-    fun updateServerAllowInsecureHttp(value: Boolean) {
-        mutableUiState.value = mutableUiState.value.copy(
-            serverAllowInsecureHttp = value,
-        ).withServerFeedback(null)
-    }
+    fun updateServerAllowInsecureHttp(value: Boolean) =
+        serverConnection.updateAllowInsecureHttp(value)
 
-    fun saveServerConnection() {
-        val state = mutableUiState.value
-        try {
-            val connection = ServerConnection.create(
-                baseUrl = state.serverBaseUrlInput,
-                username = state.serverUsernameInput,
-                password = state.serverPasswordInput,
-                allowInsecureHttp = state.serverAllowInsecureHttp,
-                requireCredentials = !BuildConfig.COMPASS_OIDC_ENABLED,
-            )
-            val saved = serverConnectionRepository.save(connection)
-            mutableUiState.value = state.withServerConnection(saved).copy(
-                stage = if (state.stage == PlannerStage.OPTIONS) state.stage else serverReturnStage,
-                message = null,
-                serverConnectionMessage = null,
-            )
-        } catch (error: IllegalArgumentException) {
-            mutableUiState.value = state.withServerFeedback(error.message ?: "Configurazione server non valida.")
-        } catch (_: Exception) {
-            mutableUiState.value = state.withServerFeedback("Impossibile salvare la configurazione server.")
-        }
-    }
-
-    private fun RoutePlannerUiState.withServerFeedback(feedback: String?): RoutePlannerUiState =
-        if (stage == PlannerStage.OPTIONS) copy(serverConnectionMessage = feedback)
-        else copy(message = feedback, serverConnectionMessage = null)
+    fun saveServerConnection() = serverConnection.save()
 
     fun editVehicleProfile(profile: VehicleProfile?) {
         mutableUiState.value = mutableUiState.value.copy(
@@ -2769,7 +2468,7 @@ class RoutePlannerViewModel(
                 commit()
                 require(mutableUiState.value.effectiveFuelType == change.fuelType)
                 navigationSession.replaceRoute(
-                    result.copy(fuelType = change.fuelType, fuelPlan = org.compass.cng.navigation.NavigationFuelPlan(
+                    result.copy(fuelType = change.fuelType, fuelPlan = NavigationFuelPlan(
                         full, remaining, change.reserveKm, detour,
                     )),
                     clock.millis(), latest.rawLocation,
@@ -3666,13 +3365,13 @@ class RoutePlannerViewModel(
                 message = null,
             )
             PlannerStage.SERVER_CONNECTION -> mutableUiState.value.copy(
-                stage = serverReturnStage,
+                stage = serverConnection.returnStage,
                 message = null,
             )
             PlannerStage.OPTIONS -> {
                 val settings = mutableUiState.value
                 val restored = if (optionsReturnStage == PlannerStage.SERVER_CONNECTION) settings
-                else settings.withServerConnection(serverConnectionRepository.load())
+                else serverConnection.withSavedConnection(settings)
                 restored.copy(stage = optionsReturnStage, message = null)
             }
             PlannerStage.CNG_CANDIDATES -> mutableUiState.value.copy(
@@ -3820,7 +3519,7 @@ class RoutePlannerViewModel(
         )
     }
 
-    private fun previewNavigation(route: org.compass.cng.navigation.NavigationRoute) {
+    private fun previewNavigation(route: NavigationRoute) {
         navigationSession.preview(route.copy(fuelType = mutableUiState.value.effectiveFuelType))
     }
 
@@ -4125,8 +3824,8 @@ class RoutePlannerViewModel(
                 } else {
                     mutableUiState.value = mutableUiState.value.copy(
                         operation = null,
-                        message = if (error.cause is org.compass.cng.offline.OfflineRouteTimeout)
-                            org.compass.cng.offline.OFFLINE_TIMEOUT_MESSAGE else error.failure.baseRouteMessage(),
+                        message = if (error.cause is OfflineRouteTimeout)
+                            OFFLINE_TIMEOUT_MESSAGE else error.failure.baseRouteMessage(),
                     )
                 }
             } catch (_: Exception) {
@@ -4138,17 +3837,8 @@ class RoutePlannerViewModel(
         }
     }
 
-    private fun openServerConnectionForFailure(message: String, returnStage: PlannerStage) {
-        serverReturnStage = returnStage
-        mutableUiState.value = mutableUiState.value
-            .withServerConnection(serverConnectionRepository.load())
-            .copy(
-                stage = PlannerStage.SERVER_CONNECTION,
-                operation = null,
-                message = message,
-                serverConnectionMessage = null,
-            )
-    }
+    private fun openServerConnectionForFailure(message: String, returnStage: PlannerStage) =
+        serverConnection.openForFailure(message, returnStage)
 
     class Factory(
         private val routingRepository: RoutingRepository,
@@ -4162,10 +3852,10 @@ class RoutePlannerViewModel(
         private val backendSystemInfoRepository: BackendSystemInfoRepository =
             InMemoryBackendSystemInfoRepository(),
         private val eventLogger: (String) -> Unit = {},
-        private val backendAvailability: org.compass.cng.offline.BackendAvailability =
-            org.compass.cng.offline.BackendAvailability(),
-        private val offlineRoutingStatus: kotlinx.coroutines.flow.StateFlow<org.compass.cng.offline.OfflineRoutingStatus> =
-            kotlinx.coroutines.flow.MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus()),
+        private val backendAvailability: BackendAvailability =
+            BackendAvailability(),
+        private val offlineRoutingStatus: StateFlow<OfflineRoutingStatus> =
+            MutableStateFlow(OfflineRoutingStatus()),
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -4194,361 +3884,3 @@ class RoutePlannerViewModel(
     }
 }
 
-private fun String?.isGpsMessage(): Boolean = this?.let {
-    it.startsWith("Segnale GPS") || it.startsWith("Impossibile ottenere la posizione")
-} == true
-
-
-private fun RoutePreviewFailure.placeSearchMessage(): String = when (this) {
-    RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED -> "Aggiorna le aree offline per consultare i distributori lungo il percorso."
-    RoutePreviewFailure.NETWORK -> "Ricerca non disponibile: controlla la connessione."
-    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
-    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
-    RoutePreviewFailure.SERVER -> "Il servizio di ricerca non è disponibile."
-    RoutePreviewFailure.ROUTE_REQUIRED -> "Calcola prima un percorso."
-    RoutePreviewFailure.STALE_SEARCH_CONTEXT ->
-        "Il percorso è cambiato. Riapri Aggiungi tappa."
-    RoutePreviewFailure.RATE_LIMITED -> "Troppe ricerche. Attendi e riprova."
-    else -> "La risposta del servizio di ricerca non è valida."
-}
-
-private fun RoutePreviewFailure.requiresServerConfiguration(): Boolean =
-    this == RoutePreviewFailure.NETWORK || this == RoutePreviewFailure.AUTHENTICATION
-
-private data class ParsedCoordinate(
-    val coordinate: Coordinate?,
-    val message: String?,
-)
-
-private fun parseCoordinate(
-    latitudeInput: String,
-    longitudeInput: String,
-    label: String,
-): ParsedCoordinate {
-    val latitude = latitudeInput.parseDecimal()
-    val longitude = longitudeInput.parseDecimal()
-    return when {
-        latitude == null || latitude < -90 || latitude > 90 -> ParsedCoordinate(
-            null,
-            "Inserisci una latitudine valida per la $label, tra -90 e 90.",
-        )
-        longitude == null || longitude < -180 || longitude > 180 -> ParsedCoordinate(
-            null,
-            "Inserisci una longitudine valida per la $label, tra -180 e 180.",
-        )
-        else -> ParsedCoordinate(Coordinate(latitude, longitude), null)
-    }
-}
-
-private fun String.isDecimalInput(): Boolean = matches(Regex("^[0-9]{0,4}([.,][0-9]{0,2})?$"))
-
-private fun NavigationState.futurePlannerStops(): List<PlannedIntermediateStop> {
-    val fuelProgress = if (fuelStopProgress.isNotEmpty()) {
-        fuelStopProgress
-    } else {
-        listOfNotNull(nextFuelStop)
-    }
-    val intermediateProgress = if (intermediateStopProgress.isNotEmpty()) {
-        intermediateStopProgress
-    } else {
-        listOfNotNull(nextIntermediateStop)
-    }
-    return buildList {
-        fuelProgress
-            .filter {
-                it.lifecycle in setOf(
-                    NavigationFuelStopLifecycle.PLANNED,
-                    NavigationFuelStopLifecycle.APPROACHING,
-                )
-            }
-            .forEach { progress ->
-                val stop = progress.stop
-                add(
-                    stop.sequence to PlannedIntermediateStop(
-                        id = "navigation-cng-${stop.sequence}-${stop.mimitStationId}",
-                        location = stop.location,
-                        locationMethod = RouteLocationMethod.SEARCH,
-                        privateDisplayName = stop.name
-                            ?: "Distributore ${route?.fuelType?.abbreviation.orEmpty()} ${stop.mimitStationId}",
-                        cngStop = SelectedCngStop(
-                            mimitStationId = stop.mimitStationId,
-                            name = stop.name,
-                            municipality = stop.municipality,
-                            province = stop.province,
-                            location = stop.location,
-                            expectedArrivalAt = stop.expectedArrivalAt,
-                            dwellTimeSeconds = stop.dwellTimeSeconds,
-                            opening = stop.opening,
-                            phone = stop.phone,
-                            brand = stop.brand,
-                            operator = stop.operator,
-                            price = stop.price,
-                        ),
-                    ),
-                )
-            }
-        intermediateProgress
-            .filter {
-                it.lifecycle in setOf(
-                    NavigationIntermediateStopLifecycle.PLANNED,
-                    NavigationIntermediateStopLifecycle.APPROACHING,
-                )
-            }
-            .forEach { progress ->
-                val stop = progress.stop
-                add(
-                    stop.sequence to PlannedIntermediateStop(
-                        id = "navigation-stop-${stop.sequence}",
-                        location = stop.location,
-                        locationMethod = RouteLocationMethod.COORDINATES,
-                        privateDisplayName = stop.mapLabel,
-                    ),
-                )
-            }
-    }.sortedBy { it.first }.map { it.second }
-}
-
-private fun String.isCoordinateInput(): Boolean = matches(Regex("^-?[0-9]{0,3}([.,][0-9]{0,6})?$"))
-
-private fun String.parseDecimal(): Double? = replace(',', '.').toDoubleOrNull()
-
-private fun Double.toCoordinateInput(): String = "%.6f".format(java.util.Locale.US, this)
-
-private fun Double.toOneDecimalInput(): String = "%.1f".format(java.util.Locale.ITALIAN, this)
-
-private fun intermediateStopAddedTimeMessage(
-    extraDurationSeconds: Double,
-    maximumAddedMinutes: Double,
-): String = "La tappa aggiunge " +
-    "${(extraDurationSeconds / 60.0).toOneDecimalInput()} min di guida, " +
-    "oltre il limite di ${maximumAddedMinutes.toOneDecimalInput()} min."
-
-private fun RoutePlannerUiState.originCoordinateOrNull(): Coordinate? = parseCoordinate(
-    originLatitudeInput,
-    originLongitudeInput,
-    "partenza",
-).coordinate
-
-private fun RoutePlannerUiState.destinationCoordinateOrNull(): Coordinate? = parseCoordinate(
-    destinationLatitudeInput,
-    destinationLongitudeInput,
-    "destinazione",
-).coordinate
-
-private fun RoutePlannerUiState.favoriteCandidate(endpoint: RouteEndpoint): Coordinate? =
-    when (endpoint) {
-        RouteEndpoint.ORIGIN -> originCoordinateOrNull().takeIf { originLocationMethod != null }
-        RouteEndpoint.DESTINATION -> destinationCoordinateOrNull().takeIf {
-            destinationLocationMethod != null
-        }
-        RouteEndpoint.INTERMEDIATE_STOP -> editingIntermediateStopId?.let { id ->
-            plannedIntermediateStops.firstOrNull { it.id == id }?.location
-        }
-    }
-
-private fun RoutePlannerUiState.alongRouteContext(): AlongRouteContext? {
-    val direct = baseRoute ?: return null
-    val multiLeg = intermediateStopsRoute?.takeIf {
-        plannedIntermediateStops.isNotEmpty() &&
-            it.legs.size == plannedIntermediateStops.size + 1
-    }
-    val activeLegs = multiLeg?.legs ?: listOf(direct)
-    if (activeLegs.any { it.geometry.size < 2 }) return null
-    val routeId = multiLeg?.navigation?.routeId ?: direct.navigation.routeId
-    val encodedLegs = activeLegs.map { AlongRouteLeg(Polyline6Encoder.encode(it.geometry)) }
-    val routeRevision = alongRouteRevision(routeId, encodedLegs)
-    val maximumAddedMinutes = intermediateStopMaximumAddedMinutesInput.parseDecimal()
-        ?.takeIf { it.isFinite() && it >= 0.0 }
-        ?: return null
-    return AlongRouteContext(
-        routeId = routeId,
-        routeRevision = routeRevision,
-        origin = activeLegs.first().origin,
-        finalDestination = activeLegs.last().destination,
-        remainingWaypoints = multiLeg?.stops ?: emptyList(),
-        legs = encodedLegs,
-        allowHighways = activeLegs.all { it.allowsHighways },
-        travelMode = direct.travelMode,
-        baselineDurationSeconds = direct.durationSeconds,
-        currentDurationSeconds = multiLeg?.durationSeconds ?: direct.durationSeconds,
-        maximumTotalAddedDurationSeconds = maximumAddedMinutes * 60.0,
-    )
-}
-
-internal fun alongRouteRevision(routeId: String, legs: List<AlongRouteLeg>): Int =
-    legs.fold(routeId.hashCode()) { revision, leg ->
-        31 * revision + leg.encodedPolyline6.hashCode()
-    } and Int.MAX_VALUE
-
-private const val DEFAULT_INTERMEDIATE_STOP_TIME_DIVISOR = 3.0
-
-private fun Double.toInput(): String = if (this % 1.0 == 0.0) {
-    toInt().toString()
-} else {
-    toString()
-}
-
-private fun RoutePlannerUiState.withVehicleProfiles(
-    profiles: VehicleProfiles,
-): RoutePlannerUiState {
-    val selected = profiles.selectedProfile
-    return copy(
-        vehicleProfiles = profiles,
-        effectiveRangeKmInput = selected?.effectiveCngRangeKm?.toInput()
-            ?: effectiveRangeKmInput,
-        reserveRangeKmInput = selected?.cngReserveKm?.toInput() ?: reserveRangeKmInput,
-        effectiveGasolineRangeKmInput = selected?.effectiveGasolineRangeKm?.toInput().orEmpty(),
-        gasolineReserveRangeKmInput = selected?.gasolineReserveKm?.toInput().orEmpty(),
-    )
-}
-
-private fun RoutePlannerUiState.withServerConnection(
-    connection: ServerConnection,
-): RoutePlannerUiState = copy(
-    serverBaseUrlInput = connection.baseUrl,
-    serverUsernameInput = connection.username,
-    serverPasswordInput = connection.password,
-    serverAllowInsecureHttp = connection.allowInsecureHttp,
-)
-
-private fun RoutePlannerUiState.withMapSafeSearchLabels(): RoutePlannerUiState = copy(
-    originDisplayName = if (originLocationMethod == RouteLocationMethod.SEARCH) {
-        "Partenza selezionata"
-    } else {
-        originDisplayName
-    },
-    destinationDisplayName = if (destinationLocationMethod == RouteLocationMethod.SEARCH) {
-        "Destinazione selezionata"
-    } else {
-        destinationDisplayName
-    },
-    intermediateStopDisplayName = if (
-        intermediateStopLocationMethod == RouteLocationMethod.SEARCH
-    ) {
-        "Tappa intermedia"
-    } else {
-        intermediateStopDisplayName
-    },
-    intermediateStopAttributions = if (
-        intermediateStopLocationMethod == RouteLocationMethod.SEARCH
-    ) {
-        emptyList()
-    } else {
-        intermediateStopAttributions
-    },
-)
-
-private fun RoutePreviewFailure.baseRouteMessage(): String = when (this) {
-    RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED -> "Aggiorna le aree offline per consultare i distributori lungo il percorso."
-    RoutePreviewFailure.NETWORK -> "Impossibile contattare il server Compass."
-    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
-    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
-    RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile tra le coordinate impostate."
-    RoutePreviewFailure.SERVER -> "Il servizio di routing non è disponibile."
-    RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito un percorso non valido."
-    RoutePreviewFailure.STATION_NOT_FOUND,
-    RoutePreviewFailure.STATION_UNAVAILABLE,
-    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE,
-    RoutePreviewFailure.ROUTE_REQUIRED,
-    RoutePreviewFailure.STALE_SEARCH_CONTEXT,
-    RoutePreviewFailure.RATE_LIMITED,
-    -> "La risposta del server non è valida."
-}
-
-private fun RoutePreviewFailure.candidateMessage(): String = when (this) {
-    RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED -> "Aggiorna le aree offline per consultare i distributori lungo il percorso."
-    RoutePreviewFailure.NETWORK -> "Impossibile cercare le stazioni: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
-    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
-    RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile per la ricerca delle stazioni."
-    RoutePreviewFailure.SERVER -> "La ricerca delle stazioni non è disponibile."
-    RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito stazioni non valide."
-    RoutePreviewFailure.STATION_NOT_FOUND,
-    RoutePreviewFailure.STATION_UNAVAILABLE,
-    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE,
-    RoutePreviewFailure.ROUTE_REQUIRED,
-    RoutePreviewFailure.STALE_SEARCH_CONTEXT,
-    RoutePreviewFailure.RATE_LIMITED,
-    -> "La ricerca delle stazioni non è più valida."
-}
-
-private fun RoutePreviewFailure.selectedRouteMessage(): String = when (this) {
-    RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED -> "Aggiorna le aree offline per consultare i distributori lungo il percorso."
-    RoutePreviewFailure.NETWORK -> "Impossibile ricalcolare il percorso: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
-    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
-    RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile attraverso questa stazione."
-    RoutePreviewFailure.STATION_NOT_FOUND -> "La stazione selezionata non esiste più."
-    RoutePreviewFailure.STATION_UNAVAILABLE -> "La stazione selezionata non è raggiungibile."
-    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE -> {
-        "Il percorso non conserva la riserva richiesta."
-    }
-    RoutePreviewFailure.SERVER -> "Il ricalcolo del percorso non è disponibile."
-    RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito un percorso non valido."
-    RoutePreviewFailure.ROUTE_REQUIRED,
-    RoutePreviewFailure.STALE_SEARCH_CONTEXT,
-    RoutePreviewFailure.RATE_LIMITED,
-    -> "La richiesta di ricalcolo non è più valida."
-}
-
-private fun RoutePreviewFailure.predictiveMessage(): String = when (this) {
-    RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED -> "Aggiorna le aree offline per consultare i distributori lungo il percorso."
-    RoutePreviewFailure.NETWORK -> "Impossibile valutare l'autonomia: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
-    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
-    RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile per valutare l'autonomia."
-    RoutePreviewFailure.SERVER -> "La valutazione predittiva non è disponibile."
-    RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito una previsione non valida."
-    RoutePreviewFailure.STATION_NOT_FOUND,
-    RoutePreviewFailure.STATION_UNAVAILABLE,
-    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE,
-    RoutePreviewFailure.ROUTE_REQUIRED,
-    RoutePreviewFailure.STALE_SEARCH_CONTEXT,
-    RoutePreviewFailure.RATE_LIMITED,
-    -> "La valutazione delle stazioni non è più valida."
-}
-
-private fun RoutePreviewFailure.selectedItineraryRouteMessage(): String = when (this) {
-    RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED -> "Aggiorna le aree offline per consultare i distributori lungo il percorso."
-    RoutePreviewFailure.NETWORK -> "Impossibile calcolare l'itinerario: server non raggiungibile."
-    RoutePreviewFailure.AUTHENTICATION -> "Accesso al server richiesto. Apri Server."
-    RoutePreviewFailure.FORBIDDEN -> "Il server ha negato l’accesso. Verifica le autorizzazioni dell’account Compass."
-    RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile attraverso tutte le stazioni."
-    RoutePreviewFailure.STATION_NOT_FOUND -> "Una stazione del piano non esiste più."
-    RoutePreviewFailure.STATION_UNAVAILABLE -> "Una stazione del piano non è raggiungibile."
-    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE -> {
-        "Il percorso reale non conserva la riserva su tutte le tratte. Ricalcola il piano."
-    }
-    RoutePreviewFailure.SERVER -> "Il calcolo dell'itinerario carburante non è disponibile."
-    RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito un itinerario non valido."
-    RoutePreviewFailure.ROUTE_REQUIRED,
-    RoutePreviewFailure.STALE_SEARCH_CONTEXT,
-    RoutePreviewFailure.RATE_LIMITED,
-    -> "La richiesta dell'itinerario non è più valida."
-}
-
-private fun Coordinate.toStopCoordinateLabel(): String =
-    "%.6f, %.6f".format(java.util.Locale.ROOT, latitude, longitude)
-
-private fun List<PlannedIntermediateStop>.toNavigationStops(): List<NavigationOrderedStop> =
-    map { stop ->
-        NavigationOrderedStop(
-            label = stop.privateDisplayName,
-            cngStop = stop.cngStop,
-        )
-    }
-
-private fun RouteWithIntermediateStops.preservesCngReserve(
-    stops: List<PlannedIntermediateStop>,
-    initialRangeKm: Double,
-    fullRangeKm: Double,
-    reserveKm: Double,
-): Boolean {
-    var availableRangeKm = initialRangeKm
-    legs.forEachIndexed { index, leg ->
-        availableRangeKm -= leg.distanceMeters / 1_000.0
-        if (availableRangeKm < reserveKm) return false
-        if (stops.getOrNull(index)?.isCng == true) availableRangeKm = fullRangeKm
-    }
-    return true
-}
