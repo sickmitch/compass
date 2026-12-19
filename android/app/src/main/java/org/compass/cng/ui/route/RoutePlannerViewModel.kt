@@ -263,30 +263,67 @@ class RoutePlannerViewModel(
         },
     )
 
-    fun searchNearbyFuel(query: String = "") {
+    /** Show the nearest stations of the active fuel with driving time, and price when online. */
+    fun searchNearbyFuel() {
         val state = mutableUiState.value
         val origin = state.followLocation?.coordinate ?: return
         if (state.stage != PlannerStage.FOLLOW) return
         requestJob?.cancel()
         mutableUiState.value = state.copy(nearbyFuelSearch = NearbyFuelSearch())
         requestJob = viewModelScope.launch(RoutingFuel(state.effectiveFuelType)) {
-            try {
-                val stations = routingRepository.nearbyFuelStations(origin, query.take(100))
-                mutableUiState.value = mutableUiState.value.copy(
-                    nearbyFuelSearch = NearbyFuelSearch(stations, loading = false),
-                )
+            val stations = try {
+                routingRepository.nearestFuelStations(origin, state.highwaysEnabled)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: RoutePreviewException) {
-                mutableUiState.value = mutableUiState.value.copy(
-                    nearbyFuelSearch = NearbyFuelSearch(loading = false, message = error.failure.candidateMessage()),
-                )
+                updateNearbyFuelSearch { NearbyFuelSearch(loading = false, message = error.failure.candidateMessage()) }
+                return@launch
             } catch (_: Exception) {
-                mutableUiState.value = mutableUiState.value.copy(
-                    nearbyFuelSearch = NearbyFuelSearch(loading = false, message = "Ricerca distributori non disponibile."),
+                updateNearbyFuelSearch { NearbyFuelSearch(loading = false, message = "Ricerca distributori non disponibile.") }
+                return@launch
+            }
+            val missingEta = stations.filter { it.durationSeconds == null }
+            updateNearbyFuelSearch {
+                NearbyFuelSearch(
+                    stations = stations, loading = false, etaLoading = missingEta.isNotEmpty(),
+                    offline = !backendAvailability.available.value,
+                    computedAtEpochMillis = clock.millis(),
                 )
             }
+            // Offline, or a backend without driving costs: route each station in turn.
+            for (station in missingEta) {
+                val route = try {
+                    routingRepository.previewRoute(origin, station.location, null, state.highwaysEnabled,
+                        RouteTravelMode.DRIVING)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                } ?: continue
+                updateNearbyFuelSearch { search ->
+                    search.copy(stations = search.stations.map {
+                        if (it.id == station.id) it.copy(
+                            roadDistanceMeters = route.distanceMeters,
+                            durationSeconds = route.durationSeconds,
+                        ) else it
+                    })
+                }
+            }
+            // Keep the list in ascending driving distance once every time is known.
+            updateNearbyFuelSearch { search ->
+                search.copy(etaLoading = false, stations = search.stations.sortedWith(
+                    compareBy<NearbyFuelStation> { it.roadDistanceMeters == null }
+                        .thenBy { it.roadDistanceMeters ?: it.distanceMeters }
+                        .thenBy { it.distanceMeters }.thenBy { it.id },
+                ))
+            }
         }
+    }
+
+    private fun updateNearbyFuelSearch(update: (NearbyFuelSearch) -> NearbyFuelSearch) {
+        val current = mutableUiState.value
+        val search = current.nearbyFuelSearch ?: return
+        mutableUiState.value = current.copy(nearbyFuelSearch = update(search))
     }
 
     fun closeNearbyFuelSearch() {

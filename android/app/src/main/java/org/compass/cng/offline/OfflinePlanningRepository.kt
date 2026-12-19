@@ -61,25 +61,21 @@ class OfflinePlanningRepository(
                 duration, legs, OFFLINE_PROVIDER, timing)
         }
 
-    override suspend fun nearbyFuelStations(position: Coordinate, query: String): List<NearbyFuelStation> =
-        route(RouteTravelMode.DRIVING, online = { remote.nearbyFuelStations(position, query) }) {
+    override suspend fun nearestFuelStations(position: Coordinate, allowHighways: Boolean, count: Int): List<NearbyFuelStation> =
+        route(RouteTravelMode.DRIVING, online = { remote.nearestFuelStations(position, allowHighways, count) }) {
             val inventory = requireInventory(listOf(position))
             val product = routingFuel()
             withContext(Dispatchers.Default) {
                 inventory.sortedByDescending { OffsetDateTime.parse(it.generatedAt) }.asSequence()
-                    .flatMap { snapshot -> snapshot.stations.asSequence().map { it to snapshot.generatedAt } }
-                    .filter { product in it.first.fuels }.distinctBy { it.first.id }
-                    .filter { (station, _) ->
-                        listOfNotNull(station.name, station.municipality).joinToString(" ")
-                            .contains(query.trim(), ignoreCase = true)
-                    }
-                    .map { (station, snapshot) ->
+                    .flatMap { snapshot -> snapshot.stations.asSequence() }
+                    .filter { product in it.fuels }.distinctBy { it.id }
+                    // Package prices are snapshots, never live: offline results carry none.
+                    .map { station ->
                         NearbyFuelStation(station.id, station.name, station.municipality, station.coordinate,
-                            distanceMeters(position, station.coordinate),
-                            station.price(product, OffsetDateTime.parse(snapshot)))
-                    }.filter { it.distanceMeters <= 20_000 }
+                            distanceMeters(position, station.coordinate), price = null)
+                    }.filter { it.distanceMeters <= NEAREST_FUEL_STATION_RADIUS_METERS }
                     .sortedWith(compareBy<NearbyFuelStation> { it.distanceMeters }.thenBy { it.id })
-                    .take(30).toList()
+                    .take(count).toList()
             }
         }
 

@@ -105,7 +105,7 @@ class OfflineNativeInitializationTest {
             assertTrue(controller.status.value.message, controller.available)
             withContext(RoutingFuel(FuelType.LPG)) {
                 try {
-                    repository.nearbyFuelStations(start)
+                    repository.nearestFuelStations(start)
                     fail("An older package without fuel inventory cannot answer an LPG query")
                 } catch (error: RoutePreviewException) {
                     assertEquals(RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED, error.failure)
@@ -129,9 +129,9 @@ class OfflineNativeInitializationTest {
                 controller.status.value.packages.count { FuelType.LPG in it.fuels })
 
             withContext(RoutingFuel(FuelType.LPG)) {
-                val nearby = repository.nearbyFuelStations(start).single()
+                val nearby = repository.nearestFuelStations(start).single()
                 assertEquals("1", nearby.id)
-                assertEquals("l", nearby.price?.unit)
+                assertEquals("Offline package prices are snapshots, never live", null, nearby.price)
                 val ranked = repository.rankedCngStations(start, end, 300.0, 15.0, OffsetDateTime.parse(at))
                 assertEquals(listOf("1"), ranked.candidates.map { it.mimitStationId })
                 val route = repository.routeWithCngStop(start, end, "1")
@@ -140,9 +140,9 @@ class OfflineNativeInitializationTest {
                 assertTrue(route.legs.last().route.geometry.any { it.longitude > 11.25 })
             }
             withContext(RoutingFuel(FuelType.CNG)) {
-                val stations = repository.nearbyFuelStations(start)
+                val stations = repository.nearestFuelStations(start)
                 assertEquals(setOf("1", "2"), stations.map { it.id }.toSet())
-                assertEquals("kg", stations.single { it.id == "1" }.price?.unit)
+                assertTrue(stations.all { it.price == null })
             }
         }
     }

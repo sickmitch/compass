@@ -66,6 +66,43 @@ class CompassApiClientTest {
     }
 
     @Test
+    fun nearestFuelStationsDecodeStrictlyAndValidateTheResponse() = runTest {
+        val api = CompassApiClient(server.url("/").toString(), OkHttpClient(), json)
+        val point = Coordinate(45.4, 11.0)
+        fun body(roadCosts: String = "available", duration: String = "240.0") = """
+            {"road_costs":"$roadCosts","stations":[{"mimit_station_id":"1001","fuel_type":"cng",
+              "name":"Metano","municipality":"Verona",
+              "location":{"latitude":45.41,"longitude":11.0,"source":"mimit"},"distance_meters":1000,
+              "price":{"fuel_type":"cng","unit_price":1.459,"unit":"kg","currency":"EUR",
+                       "service_mode":"self","observed_at":"2026-12-19T08:00:00Z",
+                       "ingested_at":"2026-12-19T09:00:00Z","source_name":"mimit",
+                       "age_seconds":3600,"freshness_state":"fresh"},
+              "road_distance_meters":2500.0,"road_duration_seconds":$duration}]}
+        """.trimIndent()
+        server.enqueue(successResponse(body()))
+        val response = api.nearestFuelStations(point, 5, 50_000, allowHighways = false)
+        assertEquals(240.0, response.stations.single().roadDurationSeconds)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/api/v1/fuel/stations/nearest", url.encodedPath)
+        assertEquals("5", url.queryParameter("limit"))
+        assertEquals("false", url.queryParameter("allow_highways"))
+        assertEquals("cng", url.queryParameter("fuel_type"))
+
+        server.enqueue(successResponse(body(duration = "null")))
+        assertEquals(null, api.nearestFuelStations(point, 5, 50_000, true).stations.single().roadDurationSeconds)
+        server.takeRequest()
+        for (invalid in listOf(body(roadCosts = "maybe"), body(duration = "-1.0"))) {
+            server.enqueue(successResponse(invalid))
+            val error = runCatching { api.nearestFuelStations(point, 5, 50_000, true) }.exceptionOrNull()
+            assertTrue(error is ApiClientException.InvalidResponse)
+            server.takeRequest()
+        }
+        server.enqueue(successResponse(body()))
+        val tooMany = runCatching { api.nearestFuelStations(point, 0, 50_000, true) }.exceptionOrNull()
+        assertTrue(tooMany is ApiClientException.InvalidResponse)
+    }
+
+    @Test
     fun cancelledRouteClosesRequestWhileWaitingForHeadersOrBody() = kotlinx.coroutines.runBlocking {
         for (response in listOf(
             MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE),

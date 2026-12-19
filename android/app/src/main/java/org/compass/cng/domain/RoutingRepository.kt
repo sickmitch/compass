@@ -29,9 +29,20 @@ data class RouteOriginDirection(
     }
 }
 
+const val NEAREST_FUEL_STATION_COUNT = 5
+const val NEAREST_FUEL_STATION_RADIUS_METERS = 50_000
+
 interface RoutingRepository {
-    suspend fun nearbyFuelStations(position: Coordinate, query: String = ""):
-        List<org.compass.cng.domain.model.NearbyFuelStation> =
+    /**
+     * Up to [count] stations of the active fuel nearest to [position], nearest first.
+     * Online results carry live prices and, when the backend can cost them, driving
+     * distance and time. Offline results carry no price.
+     */
+    suspend fun nearestFuelStations(
+        position: Coordinate,
+        allowHighways: Boolean = true,
+        count: Int = NEAREST_FUEL_STATION_COUNT,
+    ): List<org.compass.cng.domain.model.NearbyFuelStation> =
         throw UnsupportedOperationException("nearby fuel stations are unavailable")
 
     suspend fun searchAlongRoute(request: AlongRouteSearchRequest): AlongRouteSearchResults =

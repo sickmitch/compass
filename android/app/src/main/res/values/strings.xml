@@ -11,6 +11,7 @@
     <string name="action_delete">Elimina</string>
     <string name="action_cancel">Annulla</string>
     <string name="action_save">Salva</string>
+    <string name="action_close">Chiudi</string>
 
     <!-- Server connection -->
     <string name="server_connection_https_note">Usa HTTPS. La password è protetta da Android Keystore.</string>
