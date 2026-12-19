@@ -3,7 +3,7 @@ name: Security gates
 on:
   pull_request:
   push:
-    branches: [main, security/public-exposure-hardening]
+    branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '17 5 * * 1'
@@ -54,8 +54,14 @@ jobs:
         run: |
           python -m pip freeze --exclude compass-cng > "$RUNNER_TEMP/compass-resolved.txt"
           pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/compass-resolved.txt"
+      - name: Lint
+        run: python -m ruff check src tests scripts tools
       - name: Unit and configuration tests
         run: pytest -q -m 'not integration'
+      - name: Checked-in OpenAPI contract is current
+        run: python scripts/export-openapi.py --check
+      - name: Compose configuration is valid
+        run: docker compose --env-file .env.example --profile '*' config --quiet
 
   postgis:
     runs-on: ubuntu-24.04
@@ -124,7 +130,7 @@ jobs:
           fi
           test -s "$platform"
           test -x "$ndk"
-          bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease \
+          bash ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease \
             -PCOMPASS_API_BASE_URL=https://api.example.invalid/ \
             -PCOMPASS_OIDC_ISSUER=https://id.example.invalid/realms/compass \
             -PCOMPASS_OIDC_CLIENT_ID=compass-android
