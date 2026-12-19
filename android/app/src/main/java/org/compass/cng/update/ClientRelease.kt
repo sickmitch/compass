@@ -3,18 +3,34 @@ package org.compass.cng.update
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-data class ClientVersion(val major: Int, val minor: Int, val patch: Int) : Comparable<ClientVersion> {
-    override fun compareTo(other: ClientVersion): Int =
-        compareValuesBy(this, other, ClientVersion::major, ClientVersion::minor, ClientVersion::patch)
+/**
+ * MAJOR.MINOR.PATCH with an optional transition index (ADR 0035). [transition] 0 means
+ * the plain three-part form, so X.Y.Z sorts before X.Y.Z.1, X.Y.Z.2 and X.Y.(Z+1).
+ */
+data class ClientVersion(
+    val major: Int,
+    val minor: Int,
+    val patch: Int,
+    val transition: Int = 0,
+) : Comparable<ClientVersion> {
+    override fun compareTo(other: ClientVersion): Int = compareValuesBy(
+        this, other,
+        ClientVersion::major, ClientVersion::minor, ClientVersion::patch, ClientVersion::transition,
+    )
 
-    override fun toString() = "$major.$minor.$patch"
+    override fun toString() =
+        if (transition == 0) "$major.$minor.$patch" else "$major.$minor.$patch.$transition"
 
     companion object {
+        private val COMPONENT = Regex("0|[1-9][0-9]{0,9}")
+        private val TRANSITION = Regex("[1-9][0-9]{0,9}")
+
         fun parse(value: String): ClientVersion? {
             val parts = value.split('.')
-            if (parts.size != 3 || parts.any { !it.matches(Regex("0|[1-9][0-9]{0,9}")) }) return null
+            if (parts.size !in 3..4 || parts.take(3).any { !it.matches(COMPONENT) }) return null
+            if (parts.size == 4 && !parts[3].matches(TRANSITION)) return null
             val numbers = parts.map { it.toIntOrNull() ?: return null }
-            return ClientVersion(numbers[0], numbers[1], numbers[2])
+            return ClientVersion(numbers[0], numbers[1], numbers[2], numbers.getOrElse(3) { 0 })
         }
     }
 }

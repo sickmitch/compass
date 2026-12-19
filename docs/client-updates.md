@@ -1,6 +1,6 @@
 # Android distribution and updates
 
-Compass uses [public stable GitHub Releases](https://github.com/sickmitch/compass/releases/latest). Version tags use `vX.Y.Z`. The release asset is `compass-X.Y.Z.apk`. Version components are compared numerically. Each new APK must also increase Android’s versionCode.
+Compass uses [public stable GitHub Releases](https://github.com/sickmitch/compass/releases/latest). Version tags use `vX.Y.Z`, or `vX.Y.Z.N` for transition releases ([ADR 0035](adr/0035-transition-release-index.md)). The release asset is `compass-X.Y.Z[.N].apk`. Version components are compared numerically, and `X.Y.Z` sorts before `X.Y.Z.1`. Clients up to 0.30.0 understand only three-part tags. Publish the three-part bridge 0.30.1 before any four-part Android release. Each new APK must also increase Android’s versionCode.
 
 The production app checks GitHub’s public `/repos/sickmitch/compass/releases/latest` endpoint when foregrounded. A dedicated HTTPS client sends no backend credentials. From 0.28.70, Compass rechecks while foregrounded at 15-minute intervals and revalidates the cached response with an ETag. Options → Info → Verifica aggiornamenti requests an immediate check, subject to server backoff. A missing release, an unsupported tag or an already-installed version leaves navigation available. Failed checks back off. Rate-limited checks respect GitHub’s retry and reset delays with a one-day ceiling. The debug app skips update checks. For device diagnostics run `adb logcat -s CompassUpdate:I` and foreground the production app. The log records the trigger, throttle or backoff delay, HTTP status, ETag revalidation, installed and available version, or failure category.
 
@@ -17,7 +17,7 @@ that differs from the checked-out source.
 Keep the repository and release assets public. Restrict version tags to release managers.
 Require approval and trusted tags for the protected `android-release` environment.
 From the repository root use Git, authenticated GitHub CLI, JDK 17 and Android Build Tools
-36.0.0 with ANDROID_HOME set. Set `tag` to the new annotated tag in vX.Y.Z format.
+36.0.0 with ANDROID_HOME set. Set `tag` to the new annotated tag in vX.Y.Z or vX.Y.Z.N format.
 
 Increase versionName and versionCode together in `android/app/build.gradle.kts`, run the Android unit tests, lint and release assembly, merge and tag the reviewed source. Choose one publication mode:
 
