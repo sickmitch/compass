@@ -9,7 +9,7 @@
     "tile_dir": "@DIRECTORY@",
     "max_cache_size": 67108864,
     "use_lru_mem_cache": true,
-    "lru_mem_cache_hard_control": true,
+    "lru_mem_cache_hard_control": false,
     "hierarchy": true,
     "shortcuts": true,
     "global_synchronized_cache": false
