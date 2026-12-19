@@ -518,7 +518,18 @@ class RoutePlannerViewModelTest {
         assertEquals("4 min · arrivo " + formatTime(OffsetDateTime.parse("2026-12-19T10:04:00Z")),
             nearbyFuelEta(search.stations[1], search.computedAtEpochMillis))
         vm.useNearbyFuelStation(search.stations.first())
-        assertEquals(PlannerStage.CONFIGURE_ROUTE, vm.uiState.value.stage)
+        val trip = vm.uiState.value
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, trip.stage)
+        // The list was ranked from here, so the origin is the current position, already confirmed.
+        assertEquals(RouteLocationMethod.CURRENT_LOCATION, trip.originLocationMethod)
+        assertEquals(CurrentLocationAcquisitionStatus.SUCCESS, trip.originCurrentLocationStatus)
+        assertEquals(45.4, trip.originLatitudeInput.toDouble(), 1e-9)
+        assertEquals(11.0, trip.originLongitudeInput.toDouble(), 1e-9)
+        assertEquals(RouteLocationMethod.FUEL_STATION, trip.destinationLocationMethod)
+        assertEquals("Station 1", trip.destinationDisplayName)
+        assertEquals(45.41, trip.destinationLatitudeInput.toDouble(), 1e-9)
+        assertEquals("San Giovanni Lupatoto", displayMunicipality("SAN GIOVANNI LUPATOTO"))
+        assertEquals("Sant'Ambrogio di Valpolicella", displayMunicipality("SANT'AMBROGIO DI VALPOLICELLA"))
     }
 
     @Test

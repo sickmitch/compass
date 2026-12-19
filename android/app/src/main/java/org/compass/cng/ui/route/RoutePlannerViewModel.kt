@@ -336,13 +336,28 @@ class RoutePlannerViewModel(
         if (state.nearbyFuelSearch?.stations?.contains(station) != true) return
         closeNearbyFuelSearch()
         openRouteConfiguration()
-        mutableUiState.value = mutableUiState.value.copy(
-            destinationLatitudeInput = station.location.latitude.toCoordinateInput(),
-            destinationLongitudeInput = station.location.longitude.toCoordinateInput(),
-            destinationDisplayName = station.name ?: "Distributore ${state.effectiveFuelType.abbreviation}",
-            destinationLocationMethod = RouteLocationMethod.SEARCH, destinationAttributions = emptyList(),
-            routeInputsDirty = true,
-        )
+        // The list was ranked from the follow position: that position is the trip origin.
+        val origin = state.followLocation?.coordinate
+        mutableUiState.value = mutableUiState.value.let { current ->
+            val withOrigin = if (origin == null) current else current.copy(
+                originLatitudeInput = origin.latitude.toCoordinateInput(),
+                originLongitudeInput = origin.longitude.toCoordinateInput(),
+                originDisplayName = "Posizione attuale",
+                originAttributions = emptyList(),
+                originLocationMethod = RouteLocationMethod.CURRENT_LOCATION,
+                originCurrentLocationStatus = CurrentLocationAcquisitionStatus.SUCCESS,
+            )
+            withOrigin.copy(
+                destinationLatitudeInput = station.location.latitude.toCoordinateInput(),
+                destinationLongitudeInput = station.location.longitude.toCoordinateInput(),
+                destinationDisplayName = station.name ?: "Distributore ${state.effectiveFuelType.abbreviation}",
+                destinationLocationMethod = RouteLocationMethod.FUEL_STATION,
+                destinationCurrentLocationStatus = CurrentLocationAcquisitionStatus.IDLE,
+                destinationAttributions = emptyList(),
+                currentLocationTarget = null,
+                routeInputsDirty = true,
+            )
+        }
     }
 
     fun openRouteConfiguration() {
