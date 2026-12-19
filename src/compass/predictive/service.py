@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from itertools import count
 
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from compass.candidates.domain import (
     CorridorCandidateResult,
@@ -136,7 +137,8 @@ async def evaluate_predictive_cng_candidates(
         if candidate.distance_from_previous_waypoint_meters <= first_usable_range_km * 1_000
     )
     if first_reachable:
-        enrichments = load_candidate_enrichments(
+        enrichments = await run_in_threadpool(
+            load_candidate_enrichments,
             session,
             (candidate.station.station_id for candidate in network.candidates),
             fuel_type=network_request.corridor_request.fuel_type,

@@ -8,7 +8,12 @@ from pydantic import Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from compass.api.contracts import ErrorResponse, StrictModel, error_response
+from compass.api.contracts import (
+    ErrorResponse,
+    StrictModel,
+    database_unavailable_response,
+    routing_error_response,
+)
 from compass.api.routes import (
     BaseRouteResponse,
     CoordinateRequest,
@@ -20,7 +25,8 @@ from compass.api.routes import (
     SpatialPruningMetricsResponse,
     _base_route_response,
     _detour_candidate_response,
-    route_origin_direction,
+    to_route_request,
+    with_waypoints,
 )
 from compass.candidates.domain import CorridorCandidateRequest, CorridorPolicy
 from compass.candidates.geometry import waypoint_route_as_base_route
@@ -33,12 +39,8 @@ from compass.ranking.service import rank_cng_candidates
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
     Coordinate,
-    NoRouteError,
-    RouteRequest,
+    RoutingError,
     RoutingProvider,
-    RoutingProviderError,
-    RoutingUnavailableError,
-    WaypointRouteRequest,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["ranking"])
@@ -180,15 +182,7 @@ async def ranked_candidates(
     provider: Annotated[RoutingProvider, Depends(get_routing_provider)],
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> RankedCandidatesResponse | JSONResponse:
-    route_request = RouteRequest(
-        origin=Coordinate(request.origin.latitude, request.origin.longitude),
-        destination=Coordinate(request.destination.latitude, request.destination.longitude),
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    route_request = to_route_request(request, settings)
     domain_request = RankedCandidatesRequest(
         network_request=NetworkDetourRequest(
             corridor_request=CorridorCandidateRequest(
@@ -217,19 +211,10 @@ async def ranked_candidates(
         base_route = None
         if request.intermediate_stops:
             waypoint_route = await provider.route_with_waypoints(
-                WaypointRouteRequest(
-                    origin=route_request.origin,
-                    destination=route_request.destination,
-                    waypoints=tuple(
+                with_waypoints(route_request, tuple(
                         Coordinate(stop.latitude, stop.longitude)
                         for stop in request.intermediate_stops
-                    ),
-                    costing=route_request.costing,
-                    language=route_request.language,
-                    departure_at=route_request.departure_at,
-                    origin_direction=route_request.origin_direction,
-                    allow_highways=route_request.allow_highways,
-                )
+                    ))
             )
             base_route = waypoint_route_as_base_route(
                 waypoint_route,
@@ -248,18 +233,10 @@ async def ranked_candidates(
             cost_basis=NetworkCostBasis(),
             base_route=base_route,
         )
-    except NoRouteError:
-        return error_response(422, "route_not_found", "No route was found between the locations.")
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error)
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
 
     network = result.network_result
     spatial = network.spatial_result
