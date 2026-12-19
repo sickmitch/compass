@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19
+
 ### Added
 
 - `GET /api/v1/fuel/stations/nearest` returns up to 10 nearest active stations for a
