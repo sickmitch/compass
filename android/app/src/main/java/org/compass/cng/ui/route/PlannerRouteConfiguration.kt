@@ -3,6 +3,9 @@ package org.compass.cng.ui.route
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
@@ -34,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -239,23 +244,16 @@ internal fun RouteEndpointSelector(
             Text(title, style = MaterialTheme.typography.titleLarge)
         }
         if (
+            selectedMethod != null &&
             displayName != "Non selezionata" &&
             selectedMethod != RouteLocationMethod.CURRENT_LOCATION
         ) {
-            Text(
-                displayName,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            SelectedEndpointCard(
+                title = title,
+                displayName = displayName,
+                method = selectedMethod,
+                attributions = attributions,
             )
-            if (selectedMethod == RouteLocationMethod.SEARCH && attributions.isNotEmpty()) {
-                Text(
-                    "Risultato fornito da ${attributions.joinToString()}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
         val methods = listOf(
             RouteLocationMethod.CURRENT_LOCATION,
@@ -263,6 +261,15 @@ internal fun RouteEndpointSelector(
             RouteLocationMethod.SEARCH,
             RouteLocationMethod.COORDINATES,
         )
+        val choose: (RouteLocationMethod) -> Unit = { method ->
+            when (method) {
+                RouteLocationMethod.CURRENT_LOCATION -> onUseCurrentLocation(endpoint)
+                RouteLocationMethod.SEARCH -> onSearch(endpoint)
+                RouteLocationMethod.COORDINATES -> onCoordinates(endpoint)
+                RouteLocationMethod.FAVORITES -> onFavorites(endpoint)
+                RouteLocationMethod.FUEL_STATION -> Unit // set from the follow-mode list only
+            }
+        }
         methods.chunked(2).forEach { rowMethods ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -274,12 +281,14 @@ internal fun RouteEndpointSelector(
                         RouteLocationMethod.FAVORITES -> "Posizioni preferite"
                         RouteLocationMethod.SEARCH -> "Ricerca"
                         RouteLocationMethod.COORDINATES -> "Selezione dalla mappa"
+                        RouteLocationMethod.FUEL_STATION -> "Distributore"
                     }
                     val icon = when (method) {
                         RouteLocationMethod.CURRENT_LOCATION -> Icons.Rounded.MyLocation
                         RouteLocationMethod.FAVORITES -> Icons.Rounded.BookmarkBorder
                         RouteLocationMethod.SEARCH -> Icons.Rounded.Search
                         RouteLocationMethod.COORDINATES -> Icons.Rounded.Map
+                        RouteLocationMethod.FUEL_STATION -> Icons.Rounded.LocalGasStation
                     }
                     if (method == RouteLocationMethod.CURRENT_LOCATION) {
                         CurrentLocationChoiceButton(
@@ -293,15 +302,7 @@ internal fun RouteEndpointSelector(
                     } else if (method == selectedMethod) {
                         CompassButton(
                             enabled = method != RouteLocationMethod.SEARCH || searchAvailable,
-                            onClick = {
-                                when (method) {
-                                    RouteLocationMethod.CURRENT_LOCATION ->
-                                        onUseCurrentLocation(endpoint)
-                                    RouteLocationMethod.SEARCH -> onSearch(endpoint)
-                                    RouteLocationMethod.COORDINATES -> onCoordinates(endpoint)
-                                    RouteLocationMethod.FAVORITES -> onFavorites(endpoint)
-                                }
-                            },
+                            onClick = { choose(method) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(TRIP_LOCATION_OPTION_HEIGHT),
@@ -318,15 +319,7 @@ internal fun RouteEndpointSelector(
                     } else {
                         CompassOutlinedButton(
                             enabled = method != RouteLocationMethod.SEARCH || searchAvailable,
-                            onClick = {
-                                when (method) {
-                                    RouteLocationMethod.CURRENT_LOCATION ->
-                                        onUseCurrentLocation(endpoint)
-                                    RouteLocationMethod.SEARCH -> onSearch(endpoint)
-                                    RouteLocationMethod.COORDINATES -> onCoordinates(endpoint)
-                                    RouteLocationMethod.FAVORITES -> onFavorites(endpoint)
-                                }
-                            },
+                            onClick = { choose(method) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(TRIP_LOCATION_OPTION_HEIGHT),
@@ -416,6 +409,56 @@ internal fun CurrentLocationChoiceButton(
             Icon(Icons.Rounded.MyLocation, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Posizione attuale", maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Makes an already chosen endpoint unmistakable: check mark, name and how it was chosen. */
+@Composable
+internal fun SelectedEndpointCard(
+    title: String,
+    displayName: String,
+    method: RouteLocationMethod,
+    attributions: List<String>,
+) {
+    val colors = MaterialTheme.compassSemanticColors
+    val source = when (method) {
+        RouteLocationMethod.FUEL_STATION -> "Distributore selezionato"
+        RouteLocationMethod.FAVORITES -> "Dalle posizioni preferite"
+        RouteLocationMethod.SEARCH -> attributions.takeIf { it.isNotEmpty() }
+            ?.let { "Risultato fornito da ${it.joinToString()}" } ?: "Dalla ricerca"
+        RouteLocationMethod.COORDINATES -> "Dalla mappa"
+        RouteLocationMethod.CURRENT_LOCATION -> "Posizione attuale"
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) { contentDescription = "$title impostata: $displayName" },
+        shape = MaterialTheme.shapes.extraLarge,
+        color = colors.successContainer,
+        contentColor = colors.onSuccessContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                if (method == RouteLocationMethod.FUEL_STATION) Icons.Rounded.LocalGasStation
+                else Icons.Rounded.CheckCircle,
+                contentDescription = null,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(source, style = MaterialTheme.typography.labelMedium)
+            }
+            Icon(Icons.Rounded.Check, contentDescription = null)
         }
     }
 }

@@ -61,6 +61,8 @@ enum class RouteLocationMethod {
     FAVORITES,
     SEARCH,
     COORDINATES,
+    /** Chosen from the nearest-stations list in follow mode. */
+    FUEL_STATION,
 }
 
 enum class CurrentLocationAcquisitionStatus {

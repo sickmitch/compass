@@ -17,7 +17,8 @@
     <string name="fuel_nearest_title">Distributori %1$s più vicini</string>
     <string name="fuel_nearest_offline_note">Offline: prezzi non disponibili, solo tempi di arrivo stimati.</string>
     <string name="fuel_nearest_price_unknown">Prezzo non disponibile</string>
-    <string name="fuel_nearest_price_stale">%1$s · non aggiornato (%2$s)</string>
+    <string name="fuel_nearest_price_stale_short">Non aggiornato · %1$s</string>
+    <string name="fuel_nearest_subtitle">Tocca un distributore per impostarlo come destinazione.</string>
     <string name="fuel_nearest_eta_pending">Calcolo tempo di arrivo…</string>
     <string name="fuel_nearest_eta_unknown">Tempo di arrivo non disponibile</string>
     <string name="fuel_navigation_refuelling">Rifornimento %1$s · %2$s</string>
