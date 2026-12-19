@@ -267,6 +267,11 @@ def test_spatial_service_routes_once_and_exposes_pruning_metrics(
 
         def within_corridor(self, **kwargs: object) -> CandidateQueryResult:
             captured.update(kwargs)
+            # The synchronous PostGIS query must run outside the event loop thread.
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                captured["off_event_loop"] = True
             return CandidateQueryResult(1512, 1505, 83, (candidate,))
 
     monkeypatch.setattr(
@@ -286,6 +291,7 @@ def test_spatial_service_routes_once_and_exposes_pruning_metrics(
     )
 
     assert provider.calls == [request.route]
+    assert captured["off_event_loop"] is True
     assert captured["radius_meters"] == 50_000
     assert captured["limit"] == 1
     assert captured["excluded_mimit_station_ids"] == ()

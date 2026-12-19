@@ -7,6 +7,19 @@ fourth index, `MAJOR.MINOR.PATCH.N` ([ADR 0035](docs/adr/0035-transition-release
 
 ## [Unreleased]
 
+### Fixed
+
+- Run synchronous PostGIS queries for station lookup, corridor pruning and
+  candidate enrichment in the worker thread pool. A slow database query no longer
+  blocks health checks and concurrent requests on the single API worker.
+- Log API failures that occur after a response has started.
+
+### Changed
+
+- Share route request mapping and routing/database error responses across API v1
+  endpoints. Status codes, error codes, messages and the OpenAPI contract are
+  unchanged; existing Android clients and database revision `0007` are unaffected.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added

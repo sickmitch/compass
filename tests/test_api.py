@@ -637,3 +637,45 @@ def test_detour_candidates_requires_timezone_offset() -> None:
         "code": "invalid_request",
         "message": "The request payload is invalid.",
     }
+
+
+def test_routing_error_mapping_is_stable_and_waypoints_keep_route_options() -> None:
+    from datetime import UTC, datetime
+
+    from compass.api.contracts import routing_error_response
+    from compass.api.routes import with_waypoints
+    from compass.routing.domain import (
+        Coordinate,
+        MatrixLocationError,
+        NoRouteError,
+        RouteOriginDirection,
+        RouteRequest,
+        RoutingError,
+        RoutingUnavailableError,
+    )
+
+    assert routing_error_response(NoRouteError(), "custom").status_code == 422
+    assert b"custom" in routing_error_response(NoRouteError(), "custom").body
+    assert routing_error_response(RoutingUnavailableError()).status_code == 503
+    assert routing_error_response(MatrixLocationError()).status_code == 502
+    with pytest.raises(RoutingError):
+        routing_error_response(RoutingError())
+
+    route = RouteRequest(
+        origin=Coordinate(45.0, 9.0),
+        destination=Coordinate(44.0, 11.0),
+        costing="bicycle",
+        language="en-US",
+        departure_at=datetime(2026, 1, 1, tzinfo=UTC),
+        origin_direction=RouteOriginDirection(90),
+        allow_highways=False,
+    )
+    stop = Coordinate(44.5, 10.0)
+    waypoint = with_waypoints(route, [stop])
+    assert waypoint.waypoints == (stop,)
+    assert (waypoint.origin, waypoint.destination) == (route.origin, route.destination)
+    assert (waypoint.costing, waypoint.language, waypoint.departure_at) == (
+        route.costing, route.language, route.departure_at,
+    )
+    assert waypoint.origin_direction == route.origin_direction
+    assert waypoint.allow_highways is False

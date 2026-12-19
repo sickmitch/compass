@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from compass.candidates.domain import (
     CorridorCandidateRequest,
@@ -28,7 +29,9 @@ async def find_corridor_candidates(
         base_route.encoded_polyline,
         max_points=max_route_geometry_points,
     )
-    query = PostgisCandidateRepository(session).within_corridor(
+    # The synchronous PostGIS query must not block the event loop.
+    query = await run_in_threadpool(
+        PostgisCandidateRepository(session).within_corridor,
         route_wkt=route_linestring_wkt(route_coordinates),
         radius_meters=corridor.radius_km * 1000,
         limit=policy.candidate_limit,
