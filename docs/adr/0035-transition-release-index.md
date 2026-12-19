@@ -1,6 +1,16 @@
 # ADR 0035 — Fourth version index for transition releases
 
-Status: Accepted.
+Status: Retired on 2026-12-19. Releases use `X.Y.Z` again.
+
+## Retirement
+
+The transition produced one release: backend `0.4.0.1`. The Android bridge `0.30.1`
+kept three components and no four-part Android tag was published. The operator ended
+the transition after both releases were verified. The `scheme` input, the transition
+increment and four-part Android parsing were removed. The backend tooling still parses
+the existing `backend/v0.4.0.1` tag. The next SemVer increment drops the fourth index
+(`0.4.0.1` + `fix` → `0.4.1`). The next Android release is `0.31.0`. The decision below
+is kept as history.
 
 ## Context
 

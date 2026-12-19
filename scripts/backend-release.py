@@ -12,11 +12,11 @@ VERSION_FILE = ROOT / "src/compass/backend-version.env"
 CHANGELOG = ROOT / "CHANGELOG.backend.md"
 VERSION_KEY = "COMPASS_BACKEND_VERSION="
 TAG_PREFIX = "backend/v"
-# MAJOR.MINOR.PATCH, optionally followed by a transition index (ADR 0035).
+# MAJOR.MINOR.PATCH. The optional fourth index only parses the retired transition
+# releases (backend/v0.4.0.1, ADR 0035); new versions always use three components.
 SEMVER = re.compile(
     r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:\.([1-9][0-9]*))?"
 )
-SCHEMES = ("transition", "semver")
 CONVENTIONAL = re.compile(r"([a-z]+)(?:\([^)]+\))?(!)?: .+")
 BREAKING = re.compile(r"^BREAKING(?: |-)CHANGE: .+", re.MULTILINE)
 UNRELEASED = "## [Unreleased]"
@@ -37,7 +37,7 @@ def git(*args: str) -> str:
 
 
 def version_parts(version: str) -> tuple[int, ...]:
-    """Return (major, minor, patch, transition); transition 0 means plain SemVer."""
+    """Return (major, minor, patch, transition); transition is 0 except for retired tags."""
     parsed = SEMVER.fullmatch(version)
     if not parsed:
         raise ValueError(f"Invalid backend version: {version}")
@@ -71,9 +71,7 @@ def previous_tag(*, publishing: str | None = None) -> str | None:
         tags = tags[1:]
     return tags[0] if tags else None
 
-def increment(version: str, messages: list[str], *, scheme: str = "semver") -> str:
-    if scheme not in SCHEMES:
-        raise ValueError(f"Unknown backend version scheme: {scheme}")
+def increment(version: str, messages: list[str]) -> str:
     bump = 0
     for message in messages:
         header = CONVENTIONAL.fullmatch(message.splitlines()[0]) if message.strip() else None
@@ -85,10 +83,8 @@ def increment(version: str, messages: list[str], *, scheme: str = "semver") -> s
             bump = max(bump, 2)
         elif header[1] in {"fix", "perf", "revert"}:
             bump = max(bump, 1)
-    major, minor, patch, transition = version_parts(version)
-    if bump and scheme == "transition":
-        # Keep MAJOR.MINOR.PATCH and count releases with the fourth index.
-        return f"{major}.{minor}.{patch}.{transition + 1}"
+    # A retired transition index is dropped: 0.4.0.1 + fix -> 0.4.1.
+    major, minor, patch, _ = version_parts(version)
     if bump == 3:
         return f"{major + 1}.0.0"
     if bump == 2:
@@ -98,11 +94,11 @@ def increment(version: str, messages: list[str], *, scheme: str = "semver") -> s
     raise ValueError("No backend changes requiring a SemVer increment")
 
 
-def expected_next(tag: str, *, scheme: str = "semver") -> str:
+def expected_next(tag: str) -> str:
     history = git("log", "--full-history", "--no-merges", "-z", "--format=%B",
                   f"{tag}..HEAD", "--", *BACKEND_PATHS)
     messages = history.rstrip("\0").split("\0") if history else []
-    return increment(tag.removeprefix(TAG_PREFIX), messages, scheme=scheme)
+    return increment(tag.removeprefix(TAG_PREFIX), messages)
 
 
 def changelog() -> tuple[str, str, str]:
@@ -116,14 +112,14 @@ def changelog() -> tuple[str, str, str]:
     return before, sections[0].strip(), sections[1]
 
 
-def prepare(scheme: str = "transition") -> str:
+def prepare() -> str:
     tag = previous_tag()
     if tag is None:
         raise ValueError("Publish the initialized backend release first")
     version = current_version()
     if version != tag.removeprefix(TAG_PREFIX):
         raise ValueError(f"Publish the prepared backend {version} before preparing another")
-    updated = expected_next(tag, scheme=scheme)
+    updated = expected_next(tag)
     before, notes, released = changelog()
     if not notes:
         raise ValueError("Record backend changes under Unreleased before preparing a release")
@@ -140,8 +136,8 @@ def verify(version: str) -> str:
     if current_version() != version:
         raise ValueError("Requested version differs from the checked-in backend version")
     tag = previous_tag(publishing=version)
-    if tag and version not in {expected_next(tag, scheme=scheme) for scheme in SCHEMES}:
-        raise ValueError("Requested version does not match the computed increment")
+    if tag and expected_next(tag) != version:
+        raise ValueError("Requested version does not match the computed SemVer increment")
     _, pending, released = changelog()
     heading, _, remainder = released.partition("\n")
     heading_pattern = rf"## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}"
@@ -157,14 +153,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["version", "prepare", "verify"])
     parser.add_argument("--version")
-    parser.add_argument("--scheme", choices=SCHEMES, default="transition",
-                        help="prepare: transition index (X.Y.Z.N) or a SemVer increment")
     args = parser.parse_args()
     try:
         if args.command == "version":
             print(current_version())
         elif args.command == "prepare":
-            print(prepare(args.scheme))
+            print(prepare())
         else:
             print(verify(args.version or current_version()))
     except (ValueError, subprocess.CalledProcessError) as error:
