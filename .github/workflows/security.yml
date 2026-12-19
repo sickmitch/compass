@@ -17,6 +17,101 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decide which gates a change can affect. Any doubt (no usable base, git error,
+  # schedule, dispatch, gate infrastructure change) selects every gate.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.filter.outputs.full }}
+      python: ${{ steps.filter.outputs.python }}
+      postgis: ${{ steps.filter.outputs.postgis }}
+      android: ${{ steps.filter.outputs.android }}
+      containers: ${{ steps.filter.outputs.containers }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Classify changed paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -uo pipefail
+          areas=(python postgis android containers)
+          select_all() {
+            echo "::notice::Running every gate: $1"
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            for area in "${areas[@]}"; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          }
+          case "$EVENT_NAME" in
+            pull_request) base=$PR_BASE ;;
+            push) base=$PUSH_BEFORE ;;
+            *) select_all "$EVENT_NAME event" ;;
+          esac
+          if [[ ! $base =~ ^[0-9a-f]{40}$ || $base =~ ^0+$ ]]; then
+            select_all "no usable base commit"
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || select_all "base $base is not reachable"
+          # pull_request checks out the merge result, so this diff is exactly what CI tests.
+          if ! changed=$(git diff --name-only --no-renames "$base" HEAD --); then
+            select_all "git diff failed"
+          fi
+          [[ -n $changed ]] || select_all "empty diff"
+
+          # Bash [[ == ]] globs: '*' also matches '/', so 'src/*' covers the whole tree.
+          # shellcheck disable=SC2034 # read through the nameref in matches()
+          full_paths=(.github/workflows/security.yml 'scripts/security-*')
+          # shellcheck disable=SC2034 # read through the nameref in matches()
+          python_paths=(
+            'src/*' 'tests/*' 'scripts/*' 'tools/*' 'config/*' 'deploy/*' 'migrations/*'
+            alembic.ini pyproject.toml README.md LICENSE compose.yaml compose.services.yaml
+            .env.example .dockerignore .gitignore docs/openapi.json 'dist/*'
+            # Source-inspection tests read Kotlin sources and Android assets.
+            'android/app/src/main/*'
+          )
+          # shellcheck disable=SC2034 # read through the nameref in matches()
+          postgis_paths=(
+            'src/*' 'tests/*' 'migrations/*' alembic.ini pyproject.toml README.md LICENSE
+            'deploy/postgis/*' deploy/security/database-grants.sql 'config/postgres/*'
+            'config/env/*' compose.yaml compose.services.yaml .env.example
+            scripts/restore-postgis.sh
+          )
+          # shellcheck disable=SC2034 # read through the nameref in matches()
+          android_paths=('android/*')
+          # shellcheck disable=SC2034 # read through the nameref in matches()
+          containers_paths=(
+            Dockerfile .dockerignore pyproject.toml README.md LICENSE 'src/*' alembic.ini
+            'migrations/*' 'deploy/scheduler/*' 'deploy/valhalla/*' 'deploy/postgis/*'
+            scripts/scheduled-update.py scripts/watchdog.py scripts/watchdog_docker.py
+            compose.yaml compose.services.yaml .env.example 'config/env/*'
+          )
+          matches() {
+            local -n patterns=$1
+            local file pattern
+            while IFS= read -r file; do
+              for pattern in "${patterns[@]}"; do
+                # shellcheck disable=SC2053 # the pattern is intentionally a glob
+                [[ $file == $pattern ]] && return 0
+              done
+            done <<< "$changed"
+            return 1
+          }
+          printf 'Changed paths:\n%s\n' "$changed"
+          matches full_paths && select_all "security gate infrastructure changed"
+          echo "full=false" >> "$GITHUB_OUTPUT"
+          for area in "${areas[@]}"; do
+            if matches "${area}_paths"; then value=true; else value=false; fi
+            echo "$area=$value" >> "$GITHUB_OUTPUT"
+            echo "$area=$value"
+          done
+
   secrets:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -38,6 +133,13 @@ jobs:
         run: .security-tools/gitleaks git --redact=100 --no-banner --log-opts=--all --exit-code=1
 
   python:
+    needs: changes
+    # Skipped jobs report success to required checks; a failed classifier runs the gate.
+    if: >-
+      ${{ !cancelled() && (needs.changes.result != 'success'
+      || needs.changes.outputs.full == 'true'
+      || needs.changes.outputs.python == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -64,6 +166,13 @@ jobs:
         run: docker compose --env-file .env.example --profile '*' config --quiet
 
   postgis:
+    needs: changes
+    # Skipped jobs report success to required checks; a failed classifier runs the gate.
+    if: >-
+      ${{ !cancelled() && (needs.changes.result != 'success'
+      || needs.changes.outputs.full == 'true'
+      || needs.changes.outputs.postgis == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -108,6 +217,13 @@ jobs:
         run: bash tests/fixtures/postgis/test-restore.sh
 
   android:
+    needs: changes
+    # Skipped jobs report success to required checks; a failed classifier runs the gate.
+    if: >-
+      ${{ !cancelled() && (needs.changes.result != 'success'
+      || needs.changes.outputs.full == 'true'
+      || needs.changes.outputs.android == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -136,6 +252,13 @@ jobs:
             -PCOMPASS_OIDC_CLIENT_ID=compass-android
 
   containers:
+    needs: changes
+    # Skipped jobs report success to required checks; a failed classifier runs the gate.
+    if: >-
+      ${{ !cancelled() && (needs.changes.result != 'success'
+      || needs.changes.outputs.full == 'true'
+      || needs.changes.outputs.containers == 'true'
+      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
