@@ -12,8 +12,13 @@ on:
         options: [prepare, publish]
         required: true
       version:
-        description: Exact backend version for publish (MAJOR.MINOR.PATCH)
+        description: Exact backend version for publish (MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH.N)
         type: string
+      scheme:
+        description: Prepare with the transition index (X.Y.Z.N, ADR 0035) or a SemVer increment
+        type: choice
+        options: [transition, semver]
+        default: transition
 
 permissions:
   contents: read
@@ -43,14 +48,15 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install '.[dev]'
-      - name: Prepare SemVer, changelog and OpenAPI
+      - name: Prepare version, changelog and OpenAPI
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
+          SCHEME: ${{ inputs.scheme }}
         run: |
           current=$(python scripts/backend-release.py version)
           test "$(gh release view "backend/v$current" --json isDraft --jq .isDraft)" = false
-          version=$(python scripts/backend-release.py prepare)
+          version=$(python scripts/backend-release.py prepare --scheme "$SCHEME")
           PYTHONPATH=src python scripts/export-openapi.py
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Open a reviewable release PR
