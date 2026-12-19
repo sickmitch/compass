@@ -5,4 +5,29 @@
     <string name="navigation_notification_title">Navigazione Compass attiva</string>
     <string name="navigation_notification_text">Posizione e avanzamento vengono elaborati sul dispositivo.</string>
     <string name="navigation_notification_stop">Termina</string>
+
+    <!-- Shared actions -->
+    <string name="action_edit">Modifica</string>
+    <string name="action_delete">Elimina</string>
+    <string name="action_cancel">Annulla</string>
+    <string name="action_save">Salva</string>
+
+    <!-- Server connection -->
+    <string name="server_connection_https_note">Usa HTTPS. La password è protetta da Android Keystore.</string>
+    <string name="server_connection_endpoint">Endpoint API</string>
+    <string name="server_connection_username">Nome utente</string>
+    <string name="server_connection_password">Password</string>
+    <string name="server_connection_allow_http">Consenti HTTP non cifrato</string>
+    <string name="server_connection_allow_http_warning">Le credenziali possono essere intercettate. Usalo solo come fallback.</string>
+    <string name="server_connection_save">Salva e connetti</string>
+
+    <!-- Vehicle profiles -->
+    <string name="vehicle_profile_add">Aggiungi veicolo</string>
+    <string name="vehicle_profile_delete_title">Eliminare il veicolo?</string>
+    <string name="vehicle_profile_name">Nome del veicolo</string>
+    <string name="vehicle_profile_gasoline_range">Autonomia benzina piena (km)</string>
+    <string name="vehicle_profile_gasoline_reserve">Riserva benzina (km)</string>
+    <string name="vehicle_profile_selected">Selezionato</string>
+    <string name="vehicle_profile_select">Seleziona</string>
+    <string name="vehicle_profile_summary">%1$s %2$s · benzina %3$s</string>
 </resources>
