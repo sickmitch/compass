@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -8,7 +9,12 @@ from pydantic import Field, field_validator, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from compass.api.contracts import ErrorResponse, StrictModel, error_response
+from compass.api.contracts import (
+    ErrorResponse,
+    StrictModel,
+    database_unavailable_response,
+    routing_error_response,
+)
 from compass.candidates.domain import CorridorCandidateRequest, CorridorPolicy
 from compass.candidates.service import find_corridor_candidates
 from compass.config import Settings, get_api_settings
@@ -26,12 +32,10 @@ from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
     BaseRoute,
     Coordinate,
-    NoRouteError,
     RouteOriginDirection,
     RouteRequest,
+    RoutingError,
     RoutingProvider,
-    RoutingProviderError,
-    RoutingUnavailableError,
     WaypointRouteRequest,
 )
 
@@ -108,6 +112,40 @@ def route_origin_direction(request: BaseRouteRequest) -> RouteOriginDirection | 
             if request.origin_heading_tolerance_degrees is not None
             else 45
         ),
+    )
+
+
+
+def to_coordinate(value: CoordinateRequest) -> Coordinate:
+    return Coordinate(value.latitude, value.longitude)
+
+
+def to_route_request(request: BaseRouteRequest, settings: Settings) -> RouteRequest:
+    """Map the shared public route fields to the routing domain request."""
+    return RouteRequest(
+        origin=to_coordinate(request.origin),
+        destination=to_coordinate(request.destination),
+        costing=request.costing,
+        language=request.language or settings.valhalla_route_language,
+        departure_at=request.departure_at,
+        origin_direction=route_origin_direction(request),
+        allow_highways=request.allow_highways,
+    )
+
+
+def with_waypoints(
+    route_request: RouteRequest, waypoints: Iterable[Coordinate]
+) -> WaypointRouteRequest:
+    """Keep every routing option while routing through ordered waypoints."""
+    return WaypointRouteRequest(
+        origin=route_request.origin,
+        destination=route_request.destination,
+        waypoints=tuple(waypoints),
+        costing=route_request.costing,
+        language=route_request.language,
+        departure_at=route_request.departure_at,
+        origin_direction=route_request.origin_direction,
+        allow_highways=route_request.allow_highways,
     )
 
 
@@ -397,33 +435,11 @@ async def base_route(
     provider: Annotated[RoutingProvider, Depends(get_routing_provider)],
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> BaseRouteResponse | JSONResponse:
-    domain_request = RouteRequest(
-        origin=Coordinate(
-            latitude=request.origin.latitude,
-            longitude=request.origin.longitude,
-        ),
-        destination=Coordinate(
-            latitude=request.destination.latitude,
-            longitude=request.destination.longitude,
-        ),
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    domain_request = to_route_request(request, settings)
     try:
         route = await provider.route(domain_request)
-    except NoRouteError:
-        return error_response(422, "route_not_found", "No route was found between the locations.")
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error)
 
 
     return _base_route_response(route, departure_at=request.departure_at)
@@ -449,32 +465,11 @@ async def route_with_intermediate_stop(
         request.intermediate_stop.longitude,
     )
     destination = Coordinate(request.destination.latitude, request.destination.longitude)
-    domain_request = WaypointRouteRequest(
-        origin=origin,
-        destination=destination,
-        waypoints=(stop,),
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    domain_request = with_waypoints(to_route_request(request, settings), (stop,))
     try:
         route = await provider.route_with_waypoints(domain_request)
-    except NoRouteError:
-        return error_response(
-            422,
-            "route_not_found",
-            "No route was found through the intermediate stop.",
-        )
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error, "No route was found through the intermediate stop.")
 
     departure_at = request.departure_at or datetime.now(UTC)
     navigation = build_navigation_timing(
@@ -543,32 +538,11 @@ async def route_with_intermediate_stops(
         Coordinate(stop.latitude, stop.longitude) for stop in request.intermediate_stops
     )
     destination = Coordinate(request.destination.latitude, request.destination.longitude)
-    domain_request = WaypointRouteRequest(
-        origin=origin,
-        destination=destination,
-        waypoints=stops,
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    domain_request = with_waypoints(to_route_request(request, settings), stops)
     try:
         route = await provider.route_with_waypoints(domain_request)
-    except NoRouteError:
-        return error_response(
-            422,
-            "route_not_found",
-            "No route was found through the intermediate stops.",
-        )
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error, "No route was found through the intermediate stops.")
 
     departure_at = request.departure_at or datetime.now(UTC)
     navigation = build_navigation_timing(
@@ -641,21 +615,7 @@ async def corridor_candidates(
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> CorridorCandidatesResponse | JSONResponse:
     domain_request = CorridorCandidateRequest(
-        route=RouteRequest(
-            origin=Coordinate(
-                latitude=request.origin.latitude,
-                longitude=request.origin.longitude,
-            ),
-            destination=Coordinate(
-                latitude=request.destination.latitude,
-                longitude=request.destination.longitude,
-            ),
-            costing=request.costing,
-            language=request.language or settings.valhalla_route_language,
-            departure_at=request.departure_at,
-            origin_direction=route_origin_direction(request),
-            allow_highways=request.allow_highways,
-        ),
+        route=to_route_request(request, settings),
         effective_cng_range_km=request.effective_cng_range_km,
         fuel_type=request.fuel_type,
     )
@@ -673,18 +633,10 @@ async def corridor_candidates(
             policy=policy,
             max_route_geometry_points=settings.route_geometry_max_points,
         )
-    except NoRouteError:
-        return error_response(422, "route_not_found", "No route was found between the locations.")
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error)
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
 
     return CorridorCandidatesResponse(
         base_route=_base_route_response(result.base_route),
@@ -712,21 +664,7 @@ async def detour_candidates(
     provider: Annotated[RoutingProvider, Depends(get_routing_provider)],
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> DetourCandidatesResponse | JSONResponse:
-    route_request = RouteRequest(
-        origin=Coordinate(
-            latitude=request.origin.latitude,
-            longitude=request.origin.longitude,
-        ),
-        destination=Coordinate(
-            latitude=request.destination.latitude,
-            longitude=request.destination.longitude,
-        ),
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    route_request = to_route_request(request, settings)
     domain_request = NetworkDetourRequest(
         corridor_request=CorridorCandidateRequest(
             route=route_request,
@@ -754,18 +692,10 @@ async def detour_candidates(
             max_route_geometry_points=settings.route_geometry_max_points,
             cost_basis=NetworkCostBasis(),
         )
-    except NoRouteError:
-        return error_response(422, "route_not_found", "No route was found between the locations.")
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error)
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
 
     spatial = result.spatial_result
     return DetourCandidatesResponse(

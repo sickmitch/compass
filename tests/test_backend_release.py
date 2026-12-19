@@ -20,6 +20,36 @@ def test_highest_backend_increment_is_applied_once(commits, version):
     assert release.increment("0.2.0", commits) == version
 
 
+@pytest.mark.parametrize(("version", "commits", "expected"), [
+    ("0.4.0", ["fix(api): bug"], "0.4.0.1"),
+    ("0.4.0", ["feat(api)!: incompatible requests"], "0.4.0.1"),
+    ("0.4.0.1", ["feat: new field"], "0.4.0.2"),
+    ("0.4.0.9", ["perf: faster"], "0.4.0.10"),
+])
+def test_transition_scheme_counts_releases_with_the_fourth_index(version, commits, expected):
+    assert release.increment(version, commits, scheme="transition") == expected
+
+
+@pytest.mark.parametrize(("commits", "expected"), [
+    (["fix: bug"], "0.4.1"),
+    (["feat: field"], "0.5.0"),
+    (["feat!: break"], "1.0.0"),
+])
+def test_semver_scheme_leaves_the_transition(commits, expected):
+    assert release.increment("0.4.0.3", commits, scheme="semver") == expected
+
+
+@pytest.mark.parametrize("version", ["0.4.0.0", "0.4.0.01", "0.4.0.1.2", "0.4", "v0.4.0"])
+def test_invalid_backend_versions_are_rejected(version):
+    with pytest.raises(ValueError, match="Invalid backend version"):
+        release.version_parts(version)
+
+
+def test_transition_scheme_still_requires_backend_changes():
+    with pytest.raises(ValueError, match="No backend changes"):
+        release.increment("0.4.0", ["docs: wording"], scheme="transition")
+
+
 def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "ROOT", tmp_path)
     version = tmp_path / "src/compass/backend-version.env"
@@ -63,7 +93,7 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     )))
     release.git("add", ".")
     release.git("commit", "-m", "fix(api): fix a bug")
-    assert release.prepare() == "0.2.1"
+    assert release.prepare("semver") == "0.2.1"
     with pytest.raises(ValueError, match="prepared backend"):
         release.prepare()
     release.git("add", ".")
@@ -73,3 +103,16 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
         release.verify("0.2.2")
     release.git("tag", "-am", "patch", "backend/v0.2.1")
     assert "- Fix a bug." in release.verify("0.2.1")  # recover after tag creation
+
+    (config / "other.conf").touch()
+    changelog.write_text(changelog.read_text().replace("## [Unreleased]\n", (
+        "## [Unreleased]\n\n### Fixed\n\n- Fix another bug.\n"
+    )))
+    release.git("add", ".")
+    release.git("commit", "-m", "fix(api): fix another bug")
+    assert release.prepare() == "0.2.1.1"  # transition is the default scheme
+    release.git("add", ".")
+    release.git("commit", "-m", "chore(backend): release 0.2.1.1")
+    assert "- Fix another bug." in release.verify("0.2.1.1")
+    release.git("tag", "-am", "transition", "backend/v0.2.1.1")
+    assert release.previous_tag() == "backend/v0.2.1.1"

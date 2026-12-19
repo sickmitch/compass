@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Run from the repository root at the source revision of the release.
 set -euo pipefail
-tag=${1:?expected vX.Y.Z}
+tag=${1:?expected vX.Y.Z or vX.Y.Z.N}
 apk=${2:?expected signed APK}
 version=$(sed -n 's/^ *versionName = "\([^"]*\)"/\1/p' android/app/build.gradle.kts)
 code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts)
-[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ && $tag == "v$version" && $code =~ ^[1-9][0-9]*$ ]]
+[[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ && $tag == "v$version" && $code =~ ^[1-9][0-9]*$ ]]
 [[ -s $apk && $(stat -c %s "$apk") -le 268435456 ]]
 sdk="${ANDROID_HOME:?}/build-tools/36.0.0"
 metadata=$("$sdk/aapt" dump badging "$apk")

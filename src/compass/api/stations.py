@@ -9,8 +9,15 @@ from pydantic import Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from compass.api.contracts import ErrorResponse, StrictModel, error_response
+from compass.api.contracts import (
+    ErrorResponse,
+    StrictModel,
+    database_unavailable_response,
+    error_response,
+    routing_error_response,
+)
 from compass.api.ranking import CurrentCngPriceResponse, OpeningHoursEvaluationResponse
 from compass.api.routes import (
     BaseRouteRequest,
@@ -20,7 +27,8 @@ from compass.api.routes import (
     RouteGeometry,
     RouteSpeedLimitResponse,
     _navigation_timing_response,
-    route_origin_direction,
+    to_route_request,
+    with_waypoints,
 )
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
@@ -33,11 +41,8 @@ from compass.ranking.service import evaluate_price
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
     Coordinate,
-    NoRouteError,
+    RoutingError,
     RoutingProvider,
-    RoutingProviderError,
-    RoutingUnavailableError,
-    WaypointRouteRequest,
 )
 from compass.stations.domain import StationDetail
 from compass.stations.repository import load_station_detail, load_station_route_points
@@ -258,13 +263,16 @@ async def nearby_fuel_stations(
         ORDER BY matches.distance_meters, matches.id
     """)
     try:
-        rows = session.execute(statement, {
+        parameters = {
             "lat": latitude, "lon": longitude, "mask": FUELS[fuel_type].bit,
             "fuel_type": fuel_type, "radius": radius_meters, "limit": limit,
             "query": query.strip().lower(),
-        }).all()
+        }
+        rows = await run_in_threadpool(
+            lambda: session.execute(statement, parameters).all()
+        )
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
     now = datetime.now(UTC)
     results = []
     for row in rows:
@@ -307,9 +315,11 @@ async def station_detail(
     if arrival_at is not None and (arrival_at.tzinfo is None or arrival_at.utcoffset() is None):
         return error_response(422, "invalid_request", "arrival_at must include a UTC offset.")
     try:
-        station = load_station_detail(session, mimit_station_id, fuel_type)
+        station = await run_in_threadpool(
+            load_station_detail, session, mimit_station_id, fuel_type
+        )
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
     if station is None:
         return error_response(
             404, "station_not_found", f"The {fuel_type.name} station was not found.",
@@ -337,9 +347,11 @@ async def route_with_cng_stop(
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> RouteWithCngStopResponse | JSONResponse:
     try:
-        station = load_station_detail(session, request.mimit_station_id, request.fuel_type)
+        station = await run_in_threadpool(
+            load_station_detail, session, request.mimit_station_id, request.fuel_type
+        )
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
     if station is None:
         return error_response(
             404, "station_not_found", f"The {request.fuel_type.name} station was not found.",
@@ -356,30 +368,11 @@ async def route_with_cng_stop(
     origin = Coordinate(request.origin.latitude, request.origin.longitude)
     destination = Coordinate(request.destination.latitude, request.destination.longitude)
     stop = Coordinate(station.latitude, station.longitude)
-    route_request = WaypointRouteRequest(
-        origin=origin,
-        destination=destination,
-        waypoints=(stop,),
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    route_request = with_waypoints(to_route_request(request, settings), (stop,))
     try:
         route = await provider.route_with_waypoints(route_request)
-    except NoRouteError:
-        return error_response(
-            422, "route_not_found", "No route was found through the selected station."
-        )
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
-        )
+    except RoutingError as error:
+        return routing_error_response(error, "No route was found through the selected station.")
 
 
     departure_at = request.departure_at or datetime.now(UTC)
@@ -464,9 +457,11 @@ async def route_with_cng_itinerary(
 ) -> RouteWithCngItineraryResponse | JSONResponse:
     station_ids = tuple(request.mimit_station_ids)
     try:
-        stations_by_id = load_station_route_points(session, station_ids, request.fuel_type)
+        stations_by_id = await run_in_threadpool(
+            load_station_route_points, session, station_ids, request.fuel_type
+        )
     except SQLAlchemyError:
-        return error_response(503, "database_unavailable", "The station database is unavailable.")
+        return database_unavailable_response()
     missing_ids = [station_id for station_id in station_ids if station_id not in stations_by_id]
     if missing_ids:
         return error_response(
@@ -493,31 +488,12 @@ async def route_with_cng_itinerary(
     stop_coordinates = tuple(
         Coordinate(float(station.latitude), float(station.longitude)) for station in stations
     )
-    route_request = WaypointRouteRequest(
-        origin=origin,
-        destination=destination,
-        waypoints=stop_coordinates,
-        costing=request.costing,
-        language=request.language or settings.valhalla_route_language,
-        departure_at=request.departure_at,
-        origin_direction=route_origin_direction(request),
-        allow_highways=request.allow_highways,
-    )
+    route_request = with_waypoints(to_route_request(request, settings), stop_coordinates)
     try:
         route = await provider.route_with_waypoints(route_request)
-    except NoRouteError:
-        return error_response(
-            422,
-            "route_not_found",
-            "No route was found through the complete CNG itinerary.",
-        )
-    except RoutingUnavailableError:
-        return error_response(503, "routing_unavailable", "The routing service is unavailable.")
-    except RoutingProviderError:
-        return error_response(
-            502,
-            "routing_provider_error",
-            "The routing service returned an invalid response.",
+    except RoutingError as error:
+        return routing_error_response(
+            error, "No route was found through the complete CNG itinerary."
         )
 
 

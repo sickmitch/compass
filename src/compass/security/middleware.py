@@ -284,6 +284,11 @@ class AdmissionMiddleware:
                 else:
                     logger.error("request failed error_type=%s", type(error).__name__)
                     await fail(503, "service_unavailable", "Service is unavailable.")
+            else:
+                # The response has started, so only the log can record the failure.
+                logger.error(
+                    "response failed after start error_type=%s", type(error).__name__
+                )
         finally:
             if context_token is not None:
                 provider_context.reset(context_token)
