@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 tag=${GITHUB_REF_NAME:?}
-[[ $GITHUB_REF == "refs/tags/$tag" && $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.[1-9][0-9]*)?$ ]]
+[[ $GITHUB_REF == "refs/tags/$tag" && $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 [[ $(git rev-parse "$tag^{commit}") == "$(git rev-parse HEAD)" ]]
 asset="compass-${tag#v}.apk"
 # Require public visibility. Use the workflow token for release metadata so
@@ -12,7 +12,7 @@ latest_json=$(mktemp)
 trap 'rm -f "$latest_json"' EXIT
 if failure=$(gh api "$api/releases/latest" 2>&1 >"$latest_json"); then
   latest=$(jq -er .tag_name "$latest_json")
-  if [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+  if [[ $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     [[ $tag != "$latest" && $(printf '%s\n' "$tag" "$latest" | sort -V | tail -1) == "$tag" ]]
     old_code=$(git show "$latest:android/app/build.gradle.kts" | sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p')
     new_code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts)

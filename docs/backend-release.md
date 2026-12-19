@@ -1,15 +1,13 @@
 # Backend releases and deployment
 
-The backend uses SemVer and annotated tags `backend/vMAJOR.MINOR.PATCH`. During the
-current transition, releases keep the SemVer base and add a fourth index:
-`backend/vMAJOR.MINOR.PATCH.N` ([ADR 0035](adr/0035-transition-release-index.md)).
-`backend-release.yml` prepares with `scheme: transition` by default. Choose
-`scheme: semver` to end the transition with a normal increment. The source of
+The backend uses SemVer and annotated tags `backend/vMAJOR.MINOR.PATCH`. The retired
+transition release `backend/v0.4.0.1` ([ADR 0035](adr/0035-transition-release-index.md))
+remains a valid tag, and the next increment drops its fourth index. The source of
 truth is `src/compass/backend-version.env`. Compose interpolates it, both image builds
 verify it, and Python package metadata, FastAPI and the scheduler image use it. Keep
 user-facing changes in [the backend changelog](../CHANGELOG.backend.md) under Unreleased.
-Use Conventional Commits. Outside the transition, the release tooling selects the highest
-applicable increment once per release. A breaking change bumps major, `feat` bumps minor, and `fix`, `perf`
+Use Conventional Commits. The release tooling selects the highest applicable increment
+once per release. A breaking change bumps major, `feat` bumps minor, and `fix`, `perf`
 and `revert` bump patch. Use a breaking marker only for a deliberate compatibility break.
 
 ## Compatibility

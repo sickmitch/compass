@@ -31,27 +31,10 @@ class ClientReleaseTest {
         )) assertNull(replacement, ClientRelease.parse(metadata.replace(key, replacement)))
         for (invalid in listOf(
             "1.2.3-debug", "1.2", "999999999999.0.0", "1.2.3/other",
-            "1.2.3.0", "1.2.3.01", "1.2.3.4.5", "1.2.3.",
+            "1.2.3.4", "1.2.3.4.5", "1.2.3.",
         )) {
             assertNull(ClientVersion.parse(invalid))
         }
-    }
-
-    @Test fun transitionIndexOrdersBetweenPatchReleases() {
-        val transition = requireNotNull(ClientVersion.parse("0.30.0.1"))
-        assertEquals(ClientVersion(0, 30, 0, 1), transition)
-        assertEquals("0.30.0.1", transition.toString())
-        assertEquals("0.30.0", ClientVersion.parse("0.30.0").toString())
-        assertTrue(transition > ClientVersion.parse("0.30.0")!!)
-        assertTrue(ClientVersion.parse("0.30.0.10")!! > ClientVersion.parse("0.30.0.9")!!)
-        assertTrue(ClientVersion.parse("0.30.1")!! > ClientVersion.parse("0.30.0.9")!!)
-
-        val release = requireNotNull(ClientRelease.parse(metadata.replace("1.2.3", "1.2.3.4")))
-        assertEquals(ClientVersion(1, 2, 3, 4), release.version)
-        assertEquals(
-            "https://github.com/sickmitch/compass/releases/download/v1.2.3.4/compass-1.2.3.4.apk",
-            release.downloadUrl,
-        )
     }
 
     @Test fun foregroundThrottleExpiresAndManualCheckHonoursServerBackoff() {

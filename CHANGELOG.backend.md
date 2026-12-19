@@ -2,8 +2,8 @@
 
 All notable changes to the Compass backend are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the backend uses
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Transition releases add a
-fourth index, `MAJOR.MINOR.PATCH.N` ([ADR 0035](docs/adr/0035-transition-release-index.md)).
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Release 0.4.0.1 used a retired
+fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
