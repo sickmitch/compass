@@ -7,6 +7,8 @@ fourth index, `MAJOR.MINOR.PATCH.N` ([ADR 0035](docs/adr/0035-transition-release
 
 ## [Unreleased]
 
+## [0.4.0.1] - 2026-12-19
+
 ### Fixed
 
 - Run synchronous PostGIS queries for station lookup, corridor pruning and
