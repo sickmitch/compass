@@ -57,7 +57,7 @@ SERVICE = Path(
 )
 
 
-CANDIDATE_UI = Path("android/app/src/main/java/org/compass/cng/ui/route/RoutePlannerScreen.kt")
+CANDIDATE_UI = Path("android/app/src/main/java/org/compass/cng/ui/route/PlannerCngContent.kt")
 
 
 CANDIDATE_PRESENTATION = Path(
@@ -97,4 +97,6 @@ def test_candidate_order_and_pastel_price_tiers_are_explicit() -> None:
     assert "orderedCandidates" in ui
     assert "semanticColors.successContainer" in ui
     assert "semanticColors.warningContainer" in ui
-    assert "MaterialTheme.colorScheme.errorContainer" in ui
+    # Prices outside the two cheapest tiers stay neutral.
+    assert "CandidatePriceTier.OTHER ->" in ui
+    assert "MaterialTheme.colorScheme.surfaceVariant" in ui
