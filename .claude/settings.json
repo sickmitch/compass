@@ -25,18 +25,19 @@
       "Bash(gh pr checks *)",
       "Bash(gh pr diff *)",
       "Bash(gh run list *)",
-      "Bash(gh run view *)"
-    ],
-    "ask": [
+      "Bash(gh run view *)",
       "Bash(git push *)",
       "Bash(git tag *)",
       "Bash(git merge *)",
       "Bash(git rebase *)",
       "Bash(gh pr merge *)",
+      "Bash(gh pr update-branch *)",
       "Bash(gh release *)",
       "Bash(gh workflow run *)",
       "Bash(gh run rerun *)",
-      "Bash(gh api *)",
+      "Bash(gh api *)"
+    ],
+    "ask": [
       "Bash(docker compose up *)",
       "Bash(alembic upgrade *)"
     ],
