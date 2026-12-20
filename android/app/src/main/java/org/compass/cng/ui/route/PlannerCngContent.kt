@@ -483,7 +483,7 @@ internal fun CandidateContent(
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Deviazione ≤ ${formatMinutesLimit(rankedStations.maximumDetourMinutes)}",
+                    rankedStationsLimits(rankedStations),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1058,3 +1058,7 @@ internal fun InlineError(message: String, modifier: Modifier = Modifier) {
         modifier = modifier,
     )
 }
+
+internal fun rankedStationsLimits(rankedStations: RankedCngStations): String =
+    "Deviazione ≤ ${formatMinutesLimit(rankedStations.maximumDetourMinutes)}" +
+        rankedStations.effectiveCngRangeKm?.let { " · Autonomia ${formatKilometers(it)}" }.orEmpty()
