@@ -126,7 +126,7 @@ pin cores.
 | Routing (`VALHALLA_RUNTIME_*`) | 6 | 4 GiB | 128 | 6 workers per Valhalla pipeline stage |
 | Graph build (`VALHALLA_BUILD_*`) | 12 | 14 GiB | 256 | 12 native build threads |
 | Android offline (`COMPASS_OFFLINE_*`) | 12 | 14 GiB | 256 | 12 native build threads, up to 4 independent regional ZIP writers |
-| ETL (`ETL_*`) | 2 | 1.5 GiB | 128 | 2 libosmium pool threads, plus the reader and application |
+| ETL (`ETL_*`) | 2 | 4 GiB | 128 | 2 libosmium pool threads, plus the reader and application |
 | Scheduler (`SCHEDULER_*`) | 0.5 | 256 MiB | 64 | Existing scheduler workers and schedules |
 
 PostgreSQL starts with `shared_buffers=1GB`, `effective_cache_size=3GB`,
@@ -150,7 +150,7 @@ before the workers read their tiles, so a larger worker count cannot exceed the 
 regions. The upstream graph builder also has serial phases and may use fewer threads
 when there are fewer tiles.
 
-One heavy job plus DB, API, routing, one ETL and the scheduler sums to 25.25 GiB
+One heavy job plus DB, API, routing, one ETL and the scheduler sums to 27.75 GiB
 and 26.5 logical CPUs at the configured ceilings. Builds use lower CPU shares under
 contention (`VALHALLA_BUILD_CPU_SHARES` for both jobs) and have a swap limit equal to their RAM cap. Account separately for overlaps
 such as a routing candidate or another ETL container. On a smaller host reduce build

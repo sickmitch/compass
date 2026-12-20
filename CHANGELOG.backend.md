@@ -16,6 +16,10 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
   including to graph generations prepared earlier, which stay unchanged on disk; a
   higher operator-set limit is kept. No API contract or database change; distributed
   Android clients are unaffected.
+- Raise the default ETL memory cap (`ETL_MEMORY`) from 1.5 GiB to 4 GiB. Extracting
+  the Geofabrik Italy snapshot exceeded the old cap and the job was OOM-killed, so OSM
+  enrichment and the enforcement inventory stopped refreshing. An explicit
+  `ETL_MEMORY` in `.env` still takes precedence.
 
 ## [0.5.0] - 2026-12-19
 
