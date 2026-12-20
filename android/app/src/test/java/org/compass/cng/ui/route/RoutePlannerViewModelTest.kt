@@ -645,6 +645,23 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun parkingAcceptsFollowFixWhoseGnssTimeRunsAheadOfDeviceClock() = runTest {
+        val favorites = InMemoryFavoritePlaceRepository()
+        val vm = RoutePlannerViewModel(
+            FakeRoutingRepository(baseResult = Result.success(sampleRoute())),
+            favoritePlaceRepository = favorites,
+        )
+        runCurrent()
+        val now = System.currentTimeMillis()
+        val coordinate = Coordinate(45.43, 10.99)
+        vm.updateFollowLocation(
+            NavigationLocation(coordinate, 6.0, 0.0, null, now + 1_500L, receivedAtEpochMillis = now),
+        )
+        vm.requestSaveParking()
+        assertEquals(coordinate, favorites.load().single().location)
+    }
+
+    @Test
     fun changingToBicycleRecalculatesWithSameEndpointsAndBlocksCngActions() = runTest {
         val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
         val viewModel = RoutePlannerViewModel(repository)

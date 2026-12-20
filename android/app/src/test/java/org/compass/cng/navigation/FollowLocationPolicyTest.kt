@@ -47,6 +47,29 @@ class FollowLocationPolicyTest {
         )
     }
 
+    @Test
+    fun parkingAcceptsGnssFixAheadOfDeviceClockWhenJustReceived() {
+        val ahead = location(now + 800L).copy(receivedAtEpochMillis = now)
+        assertTrue(FollowLocationPolicy.canSaveParking(ahead, now))
+        assertTrue(FollowLocationPolicy.canSaveParking(location(now + 800L), now))
+    }
+
+    @Test
+    fun parkingRejectsStaleOrImpreciseFixes() {
+        assertFalse(
+            FollowLocationPolicy.canSaveParking(
+                location(now).copy(receivedAtEpochMillis = now - 60_001L),
+                now,
+            ),
+        )
+        assertFalse(FollowLocationPolicy.canSaveParking(location(now - 60_001L), now))
+        assertFalse(FollowLocationPolicy.canSaveParking(location(now, accuracyMeters = 51.0), now))
+        assertFalse(
+            FollowLocationPolicy.canSaveParking(location(now, accuracyMeters = Double.NaN), now),
+        )
+        assertTrue(FollowLocationPolicy.canSaveParking(location(now, accuracyMeters = 50.0), now))
+    }
+
     private fun location(
         timestampEpochMillis: Long,
         accuracyMeters: Double = 8.0,

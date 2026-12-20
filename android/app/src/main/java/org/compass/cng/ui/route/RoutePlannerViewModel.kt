@@ -3491,10 +3491,11 @@ class RoutePlannerViewModel(
     }
 
     fun requestSaveParking() {
-        val location = navigationState.value.rawLocation ?: mutableUiState.value.followLocation
-        if (location == null || System.currentTimeMillis() - location.timestampEpochMillis !in 0..60_000 ||
-            !location.accuracyMeters.isFinite() || location.accuracyMeters !in 0.0..50.0
-        ) {
+        val now = System.currentTimeMillis()
+        val location = listOfNotNull(navigationState.value.rawLocation, mutableUiState.value.followLocation)
+            .filter { FollowLocationPolicy.canSaveParking(it, now) }
+            .maxByOrNull { it.receivedAtEpochMillis ?: it.timestampEpochMillis }
+        if (location == null) {
             mutableUiState.value = mutableUiState.value.copy(
                 parkingNotice = "Posizione GPS non disponibile o poco precisa. Riprova tra poco.",
             )
