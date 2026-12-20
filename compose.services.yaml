@@ -356,7 +356,7 @@ services:
       - compass-backend
     tmpfs: ["/tmp:size=256m,noexec,nosuid,nodev"]
     pids_limit: ${ETL_PIDS_LIMIT:-128}
-    mem_limit: ${ETL_MEMORY:-1536m}
+    mem_limit: ${ETL_MEMORY:-4g}
     cpus: ${ETL_CPUS:-2.0}
 
 volumes:
