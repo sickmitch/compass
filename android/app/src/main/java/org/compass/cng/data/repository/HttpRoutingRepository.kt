@@ -496,6 +496,7 @@ class HttpRoutingRepository(
             maximumDetourMinutes = response.maximumDetourMinutes,
             baseRoute = response.baseRoute.toRoutePreview(origin, destination, allowHighways),
             candidates = candidates,
+            effectiveCngRangeKm = effectiveCngRangeKm,
         )
     }
 
@@ -541,6 +542,7 @@ class HttpRoutingRepository(
             maximumDetourMinutes = response.maximumDetourMinutes,
             baseRoute = response.baseRoute.toRoutePreview(origin, destination, allowHighways),
             candidates = candidates,
+            effectiveCngRangeKm = effectiveCngRangeKm,
         )
     }
 

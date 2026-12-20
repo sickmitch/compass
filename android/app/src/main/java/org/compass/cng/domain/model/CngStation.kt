@@ -95,6 +95,8 @@ data class RankedCngStations(
     val maximumDetourMinutes: Double,
     val baseRoute: RoutePreview,
     val candidates: List<RankedCngStation>,
+    /** CNG range the search was bounded by; candidates are reachable by road within it. */
+    val effectiveCngRangeKm: Double? = null,
 )
 
 enum class PredictiveSuggestionState {
