@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-20
+
 ### Fixed
 
 - Raise Valhalla's auto matrix limit (`service_limits.auto.max_matrix_distance`) from
