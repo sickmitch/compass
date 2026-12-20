@@ -76,14 +76,18 @@ def lock(name: str):
         yield
 
 
-def configure(path: Path) -> None:
+def runtime_policy():
     # Reuse the existing nominal-routing configuration policy.
     source = Path(__file__).with_name("configure-valhalla-runtime.py")
     spec = importlib.util.spec_from_file_location("compass_runtime_config", source)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    module.enable_hard_exclusions(path)
+    return module
+
+
+def configure(path: Path) -> None:
+    runtime_policy().enable_hard_exclusions(path)
 
 
 def validate_graph(generation: str, *, full: bool = False) -> Path:
@@ -305,6 +309,8 @@ def serve(generation: str | None = None) -> None:
         runtime["mjolnir"].update(
             concurrency=threads, global_synchronized_cache=False, max_cache_size=cache_bytes,
         )
+        # Generations prepared before the limit existed keep Valhalla's 400 km default.
+        runtime_policy().raise_auto_matrix_limit(runtime)
         # Keep the generation immutable and configuration out of the service command line.
         with os.fdopen(os.memfd_create("valhalla-runtime"), "w+") as stream:
             json.dump(runtime, stream)

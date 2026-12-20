@@ -268,6 +268,29 @@ def test_serve_execs_native_service_with_resolved_immutable_config(datasets, mon
     assert (folder / "valhalla.json").read_bytes() == original
 
 
+def test_serve_raises_auto_matrix_limit_of_previously_prepared_generation(
+    datasets, monkeypatch
+):
+    # Generations prepared before the limit existed keep Valhalla's 400 km default,
+    # which rejects the detour matrix of any longer fuel plan (e.g. Milano -> Roma).
+    folder = make_graph(datasets, "map-one")
+    config_path = folder / "valhalla.json"
+    config = json.loads(config_path.read_text())
+    config["service_limits"]["auto"] = {"max_matrix_distance": 400_000.0}
+    config_path.write_text(json.dumps(config))
+    original = config_path.read_bytes()
+    datasets.activate("map-one")
+    datasets.finish("map-one")
+    calls = []
+    monkeypatch.setattr(
+        datasets.os, "execvp",
+        lambda _executable, args: calls.append(json.loads(Path(args[1]).read_text())),
+    )
+    datasets.serve()
+    assert calls[0]["service_limits"]["auto"]["max_matrix_distance"] == 2_000_000.0
+    assert config_path.read_bytes() == original
+
+
 def test_lease_survives_native_exec(datasets):
     # Exercise the real serve wrapper across exec, substituting a tiny process for Valhalla.
     folder = make_graph(datasets, "map-one")

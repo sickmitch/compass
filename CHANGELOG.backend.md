@@ -7,6 +7,16 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- Raise Valhalla's auto matrix limit (`service_limits.auto.max_matrix_distance`) from
+  the 400 km default to 2,000 km. Detour matrices always cost origin to destination, so
+  CNG and LPG plans for longer trips (for example Milano to Roma) failed with
+  `502 routing_provider_error`. The Valhalla service applies the limit at start-up,
+  including to graph generations prepared earlier, which stay unchanged on disk; a
+  higher operator-set limit is kept. No API contract or database change; distributed
+  Android clients are unaffected.
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
