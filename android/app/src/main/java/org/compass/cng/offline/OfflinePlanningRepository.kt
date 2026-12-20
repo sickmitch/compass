@@ -109,6 +109,8 @@ class OfflinePlanningRepository(
             legs.sumOf { it.durationSeconds }, legs, OFFLINE_PROVIDER,
             NavigationTiming.legacy(legs.sumOf { it.durationSeconds })).asRoutePreview()
         val radius = (effectiveCngRangeKm * 200).coerceIn(1_000.0, 40_000.0)
+        // Like the backend, a stop must be reachable by road from the previous waypoint within range.
+        val reachableMeters = effectiveCngRangeKm * 1_000
         val stations = withContext(Dispatchers.Default) {
             val samples = legs.map { leg ->
                 var length = 0.0
@@ -132,8 +134,11 @@ class OfflinePlanningRepository(
                     val eligibleLegs = samples.mapIndexed { index, sample ->
                         index to sample.minOf { distanceMeters(point, it) }
                     }
-                    val nearest = eligibleLegs.minBy { it.second }
-                    if (nearest.second > radius) null else Triple(station, snapshot, nearest)
+                    val nearest = eligibleLegs.filter { (index, _) ->
+                        // Straight-line distance is a lower bound of road distance: a safe prefilter.
+                        distanceMeters(legs[index].origin, point) <= reachableMeters
+                    }.minByOrNull { it.second }
+                    if (nearest == null || nearest.second > radius) null else Triple(station, snapshot, nearest)
                 }.sortedWith(compareBy({ it.third.second }, { it.first.id })).take(8).toList()
         }
         val candidates = mutableListOf<RankedCngStation>()
@@ -145,6 +150,7 @@ class OfflinePlanningRepository(
                 } catch (error: RoutePreviewException) {
                     if (error.failure == RoutePreviewFailure.NO_ROUTE) continue else throw error
                 }
+                if (detour.first().distanceMeters > reachableMeters) continue
                 val extra = (detour.sumOf { it.durationSeconds } - leg.durationSeconds).coerceAtLeast(0.0) / 60
                 if (extra > maximumDetourMinutes) continue
                 val at = departureAt.plusSeconds((legs.take(nearest.first).sumOf { it.durationSeconds } +
@@ -166,7 +172,8 @@ class OfflinePlanningRepository(
         RankedCngStations(departureAt, maximumDetourMinutes, base, candidates.sortedWith(
             compareBy<RankedCngStation> { it.detourMinutes }.thenBy { it.price?.unitPrice ?: Double.MAX_VALUE }
                 .thenBy { it.mimitStationId },
-        ).mapIndexed { index, item -> item.copy(ranking = item.ranking.copy(rank = index + 1)) })
+        ).mapIndexed { index, item -> item.copy(ranking = item.ranking.copy(rank = index + 1)) },
+            effectiveCngRangeKm)
     }
 
     override suspend fun routeWithCngStop(
@@ -200,7 +207,11 @@ class OfflinePlanningRepository(
     }
 
     private suspend fun requireInventory(points: List<Coordinate>): List<OfflineFuelInventory> =
-        (offline as? OfflineRoutingController)?.inventory(routingFuel(), points).orEmpty().ifEmpty {
+        when (offline) {
+            is OfflineRoutingController -> offline.inventory(routingFuel(), points)
+            is OfflineFuelInventorySource -> offline.inventory(routingFuel(), points)
+            else -> emptyList()
+        }.ifEmpty {
             throw RoutePreviewException(RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED)
         }
 

@@ -8,6 +8,11 @@ import java.util.UUID
 
 const val OFFLINE_PROVIDER = "valhalla_offline"
 
+/** Fuel-station snapshots bundled with the installed packages covering every point. */
+internal interface OfflineFuelInventorySource {
+    suspend fun inventory(fuel: org.compass.cng.domain.fuel.FuelType, points: List<Coordinate>): List<OfflineFuelInventory>
+}
+
 interface OfflineRouter {
     val available: Boolean
     suspend fun route(
