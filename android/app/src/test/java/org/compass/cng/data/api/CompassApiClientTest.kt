@@ -212,6 +212,37 @@ class CompassApiClientTest {
     }
 
     @Test
+    fun routerRejectionKeepsServerReachableButProxyAndUnavailableErrorsDoNot() = runTest {
+        // A router refusal (e.g. Valhalla's matrix distance limit) is not an unreachable
+        // server; a proxy 502 without a Compass body and a 503 still are.
+        val reports = mutableListOf<Boolean>()
+        val baseUrl = server.url("/").toString()
+        val client = CompassApiClient(
+            connectionProvider = { ServerConnection.create(baseUrl = baseUrl, allowInsecureHttp = true) },
+            httpClient = OkHttpClient(),
+            json = json,
+            routingAvailability = { reports += it },
+        )
+        fun error(status: Int, body: String) = MockResponse().setResponseCode(status)
+            .setHeader("Content-Type", "application/json").setBody(body)
+        server.enqueue(error(502, """{"code":"routing_provider_error","message":"Invalid."}"""))
+        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>Bad Gateway</html>"))
+        server.enqueue(error(503, """{"code":"routing_unavailable","message":"Down."}"""))
+
+        val failures = List(3) {
+            runCatching {
+                client.getRoute(Coordinate(45.4642, 9.19), Coordinate(41.9028, 12.4964))
+            }.exceptionOrNull() as ApiClientException.Http
+        }
+
+        assertEquals(listOf(true, false, false), reports)
+        assertEquals(
+            listOf("routing_provider_error", "http_502", "routing_unavailable"),
+            failures.map { it.code },
+        )
+    }
+
+    @Test
     fun postsStrictBaseRouteRequestAndMapsResponse() = runTest {
         server.enqueue(
             MockResponse()

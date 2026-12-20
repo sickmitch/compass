@@ -549,17 +549,25 @@ class CompassApiClient(
         )
         try {
             client.newCall(request).decodeCancellable { response ->
-                if (observesRouting) routingAvailability(response.code < 500)
                 val body = response.readApiBody(maxBytes)
+                val error = if (response.isSuccessful) null else {
+                    runCatching { json.decodeFromString<ErrorResponseDto>(body) }.getOrNull()
+                }
+                if (observesRouting) {
+                    // Compass answered and so did its router, which refused this request:
+                    // the server is reachable. A proxy 502 has no Compass error body.
+                    routingAvailability(
+                        response.code < 500 || error?.code in REACHABLE_ROUTING_ERROR_CODES,
+                    )
+                }
                 eventLogger(
                     "request completed: method=POST endpoint=$endpoint status=${response.code} " +
                         "duration_ms=${elapsedMillis(startedAtNanos)}",
                 )
                 if (!response.isSuccessful) {
-                    val error = runCatching { json.decodeFromString<ErrorResponseDto>(body) }
-                        .getOrNull()
                     eventLogger(
                         "request rejected: method=POST endpoint=$endpoint status=${response.code} " +
+                            "code=${error?.code ?: "none"} " +
                             "duration_ms=${elapsedMillis(startedAtNanos)}",
                     )
                     throw ApiClientException.Http(
@@ -614,6 +622,7 @@ class CompassApiClient(
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         const val NANOS_PER_MILLISECOND = 1_000_000L
         const val PREDICTIVE_TIMEOUT_SECONDS = 240L
+        val REACHABLE_ROUTING_ERROR_CODES = setOf("routing_provider_error")
     }
 
     private suspend inline fun <reified ResponseDto> get(
