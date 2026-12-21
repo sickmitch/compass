@@ -214,6 +214,7 @@ class NavigationSession(
             routeProgressFraction = routeProgressFraction,
             journeyProgressOffset = journeyProgressOffset,
             journeyProgressFraction = journeyProgressFraction,
+            journeyCompletedDrivingSeconds = journeyCompletedDrivingSeconds,
             distanceRemainingMeters = distanceRemainingMeters,
             drivingDurationRemainingSeconds = drivingDurationRemainingSeconds,
             totalDurationRemainingSeconds = totalDurationRemainingSeconds,

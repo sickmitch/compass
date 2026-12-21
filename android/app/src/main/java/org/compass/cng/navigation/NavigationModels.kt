@@ -190,6 +190,8 @@ data class NavigationState(
     // Keep journey progress stable when the residual route is replaced.
     val journeyProgressOffset: Double = 0.0,
     val journeyProgressFraction: Double = routeProgressFraction,
+    // Planned driving seconds completed on routes replaced during this navigation.
+    val journeyCompletedDrivingSeconds: Double = 0.0,
     val nextFuelStop: NavigationFuelStopProgress? = null,
     val fuelStopProgress: List<NavigationFuelStopProgress> = emptyList(),
     val activeFuelStopVisit: NavigationFuelStopVisit? = null,

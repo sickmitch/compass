@@ -220,6 +220,7 @@ private data class StoredNavigationProgress(
     val lastCompletedIntermediateStopSequence: Int? = null,
     val journeyProgressOffset: Double = 0.0,
     val journeyProgressFraction: Double = routeProgressFraction,
+    val journeyCompletedDrivingSeconds: Double = 0.0,
 ) {
     fun toDomain(route: NavigationRoute) = NavigationProgressSnapshot(
         savedAtEpochMillis = savedAtEpochMillis,
@@ -227,6 +228,7 @@ private data class StoredNavigationProgress(
         routeProgressFraction = routeProgressFraction,
         journeyProgressOffset = journeyProgressOffset,
         journeyProgressFraction = journeyProgressFraction,
+        journeyCompletedDrivingSeconds = journeyCompletedDrivingSeconds,
         distanceRemainingMeters = distanceRemainingMeters,
         drivingDurationRemainingSeconds = drivingDurationRemainingSeconds,
         totalDurationRemainingSeconds = totalDurationRemainingSeconds,
@@ -272,6 +274,7 @@ private data class StoredNavigationProgress(
             value.lastCompletedIntermediateStopSequence,
             value.journeyProgressOffset,
             value.journeyProgressFraction,
+            value.journeyCompletedDrivingSeconds,
         )
     }
 }
