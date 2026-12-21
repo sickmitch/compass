@@ -47,6 +47,25 @@ Prefer adding new behavior in a focused new class or file over growing these fur
 
 ## Android validation
 
+### Local toolchain
+
+The operator's machine provides a preinstalled toolchain in `~/toolchains`, authorized for Compass builds and tests:
+
+- `jdk17/`: OpenJDK 17 (matches the project's Java 17 target).
+- `android-sdk/`: platform `android-37.0`, build-tools 36.0.0/37.0.0, NDK `29.0.14206865`, platform-tools, `cmdline-tools/latest`, emulator and the `android-35` `google_apis` x86_64 system image. Licenses are already accepted.
+- `gradle-wrapper.sha256`, `gradle-bin.sha256`: reference checksums for the Gradle wrapper JAR and distribution.
+
+When `java`/`ANDROID_HOME` are not already set, use it by setting the variables for the command, without touching shell profiles or global configuration:
+
+```sh
+export JAVA_HOME="$HOME/toolchains/jdk17" ANDROID_HOME="$HOME/toolchains/android-sdk"
+export ANDROID_SDK_ROOT="$ANDROID_HOME" PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+```
+
+`android/local.properties` (git-ignored) may point `sdk.dir` at the same SDK. Use the toolchain read-only: do not delete or upgrade it, run `sdkmanager` installs, or create/modify AVDs in `~/.android` without operator authorization. If the build needs a package that is missing, report it. The archives (`*.zip`, `*.tar.gz`) and `android-licenses.log` are setup leftovers, not inputs.
+
+### Commands
+
 From `android/`:
 
 ```sh

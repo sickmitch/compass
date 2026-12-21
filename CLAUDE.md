@@ -76,7 +76,7 @@ Your default operating mode is full end-to-end ownership of Compass. The operato
 
 ## Validation and definition of done
 
-Run the applicable checks with the repository's supported environment and current CI configuration: the commands are in *Backend validation* (`src/CLAUDE.md`) and *Android validation* (`android/CLAUDE.md`). Run isolated PostGIS integration, migration/grants tests, secret/security scans and additional affected checks when available. Preserve meaningful regression coverage instead of deleting or weakening failing tests to obtain a green result.
+Run the applicable checks with the repository's supported environment and current CI configuration: the commands are in *Backend validation* (`src/CLAUDE.md`) and *Android validation* (`android/CLAUDE.md`). For Android builds, the preinstalled JDK 17 and Android SDK in `~/toolchains` are authorized project tooling (see *Local toolchain* in `android/CLAUDE.md`); using them is not a system-wide install. Run isolated PostGIS integration, migration/grants tests, secret/security scans and additional affected checks when available. Preserve meaningful regression coverage instead of deleting or weakening failing tests to obtain a green result.
 
 Finish with a concise report:
 
