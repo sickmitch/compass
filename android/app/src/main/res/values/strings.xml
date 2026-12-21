@@ -28,7 +28,7 @@
     <string name="vehicle_profile_name">Nome del veicolo</string>
     <string name="vehicle_profile_gasoline_range">Autonomia benzina piena (km)</string>
     <string name="vehicle_profile_gasoline_reserve">Riserva benzina (km)</string>
-    <string name="vehicle_profile_selected">Selezionato</string>
+    <string name="vehicle_profile_deselect">Deseleziona</string>
     <string name="vehicle_profile_select">Seleziona</string>
     <string name="vehicle_profile_summary">%1$s %2$s · benzina %3$s</string>
 </resources>
