@@ -11,9 +11,23 @@ internal data class RouteUpdateNoticeUiModel(
     val previousDuration: String,
     val updatedDuration: String,
     val durationDifference: String,
-    val addsTime: Boolean,
+    val tone: RouteUpdateNoticeTone,
     val accessibilityDescription: String,
-)
+) {
+    val addsTime: Boolean get() = tone == RouteUpdateNoticeTone.ADDED
+
+    /** Compact panel text: only the signed difference, or a neutral label when unchanged. */
+    val headline: String
+        get() = if (tone == RouteUpdateNoticeTone.UNCHANGED) "Percorso ricalcolato" else durationDifference
+}
+
+internal enum class RouteUpdateNoticeTone { SAVED, ADDED, UNCHANGED }
+
+internal fun routeUpdateNoticeTone(durationDeltaSeconds: Double): RouteUpdateNoticeTone = when {
+    !durationDeltaSeconds.isFinite() || abs(durationDeltaSeconds) < 30.0 -> RouteUpdateNoticeTone.UNCHANGED
+    durationDeltaSeconds > 0.0 -> RouteUpdateNoticeTone.ADDED
+    else -> RouteUpdateNoticeTone.SAVED
+}
 
 internal fun NavigationRouteUpdateNotice.toUiModel(): RouteUpdateNoticeUiModel {
     val difference = formatRouteDurationDifference(durationDeltaSeconds)
@@ -24,9 +38,9 @@ internal fun NavigationRouteUpdateNotice.toUiModel(): RouteUpdateNoticeUiModel {
         previousDuration = previous,
         updatedDuration = updated,
         durationDifference = difference,
-        addsTime = durationDeltaSeconds >= 30.0,
+        tone = routeUpdateNoticeTone(durationDeltaSeconds),
         accessibilityDescription =
-            "Percorso alternativo calcolato. Durata precedente $previous, " +
+            "Percorso ricalcolato. Durata precedente $previous, " +
                 "nuova durata $updated, differenza $difference.",
     )
 }
