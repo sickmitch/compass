@@ -136,10 +136,6 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        CompassTextButton(
-            onClick = viewModel::clearVehicleProfileSelection,
-            enabled = profiles.selectedProfileId != null,
-        ) { Text(stringResource(R.string.fuel_no_vehicle)) }
         profiles.profiles.forEach { profile ->
             Text(profile.name, style = MaterialTheme.typography.titleSmall)
             Text(
@@ -154,9 +150,10 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 val selected = profiles.selectedProfileId == profile.id
                 CompassTextButton(
-                    onClick = { viewModel.selectVehicleProfile(profile.id) },
-                    enabled = !selected,
-                ) { Text(stringResource(if (selected) R.string.vehicle_profile_selected else R.string.vehicle_profile_select)) }
+                    onClick = {
+                        if (selected) viewModel.clearVehicleProfileSelection() else viewModel.selectVehicleProfile(profile.id)
+                    },
+                ) { Text(stringResource(if (selected) R.string.vehicle_profile_deselect else R.string.vehicle_profile_select)) }
                 CompassTextButton(onClick = { viewModel.editVehicleProfile(profile); editing = true }) {
                     Text(stringResource(R.string.action_edit))
                 }
