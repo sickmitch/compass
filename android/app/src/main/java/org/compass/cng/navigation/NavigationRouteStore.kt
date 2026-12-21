@@ -32,12 +32,14 @@ data class NavigationProgressSnapshot(
     val lastCompletedIntermediateStopSequence: Int? = null,
     val journeyProgressOffset: Double = 0.0,
     val journeyProgressFraction: Double = routeProgressFraction,
+    val journeyCompletedDrivingSeconds: Double = 0.0,
 ) {
     init {
         require(savedAtEpochMillis >= 0L)
         require(routeProgressFraction in 0.0..1.0)
         require(journeyProgressOffset in 0.0..1.0)
         require(journeyProgressFraction in journeyProgressOffset..1.0)
+        require(journeyCompletedDrivingSeconds.isFinite() && journeyCompletedDrivingSeconds >= 0.0)
         require(completedFuelStopSequences.all { it > 0 })
         require(completedIntermediateStopSequences.all { it > 0 })
     }

@@ -13,33 +13,61 @@ import org.junit.Test
 
 class NavigationEngineTest {
     @Test
-    fun journeyProgressSurvivesRepeatedRecoveryButResetsForDeviation() {
+    fun journeyProgressSurvivesEveryRouteReplacementRescaledToNewDrivingTime() {
         val engine = testEngine()
         val original = route()
+        val duration = original.drivingDurationSeconds
         engine.preview(original)
         engine.start(nowEpochMillis = 1_000)
         engine.updateLocation(fix(45.0, 9.002, 2_000, 90.0), Instant.ofEpochMilli(2_000))
-        val progress = engine.state.value.journeyProgressFraction
-        assertTrue(progress > 0.1)
-        repeat(3) { index ->
-            engine.beginRouteUpdate(RouteUpdateReason.CONNECTIVITY_RECOVERY)
-            engine.replaceRoute(
-                original.copy(routeId = "refresh-$index"), 3_000L + index, null,
-            )
-            assertEquals(0.0, engine.state.value.routeProgressFraction, 0.0)
-            assertEquals(progress, engine.state.value.journeyProgressFraction, 0.0)
-            assertEquals(progress, engine.state.value.journeyProgressOffset, 0.0)
-        }
+        val driven = duration * engine.state.value.routeProgressFraction
+        assertTrue(driven > 0.0)
+
+        engine.beginRouteUpdate(RouteUpdateReason.CONNECTIVITY_RECOVERY)
+        engine.replaceRoute(original.copy(routeId = "refresh"), 3_000, null)
+        val afterRecovery = engine.state.value
+        assertEquals(0.0, afterRecovery.routeProgressFraction, 0.0)
+        assertEquals(driven, afterRecovery.journeyCompletedDrivingSeconds, 1e-9)
+        assertEquals(driven / (driven + duration), afterRecovery.journeyProgressOffset, 1e-9)
+        assertEquals(afterRecovery.journeyProgressOffset, afterRecovery.journeyProgressFraction, 0.0)
+
+        // A replacement before any new progress keeps the same completed time.
+        engine.beginRouteUpdate(RouteUpdateReason.FUEL_STOP_UNAVAILABLE)
+        engine.replaceRoute(original.copy(routeId = "refresh-again"), 3_500, null)
+        assertEquals(driven, engine.state.value.journeyCompletedDrivingSeconds, 1e-9)
+
         engine.updateLocation(fix(45.0, 9.001, 6_000, 90.0), Instant.ofEpochMilli(6_000))
-        val advanced = engine.state.value.journeyProgressFraction
-        assertTrue(advanced > progress)
+        val offset = engine.state.value.journeyProgressOffset
+        val advanced = engine.state.value
         assertEquals(
-            progress + (1 - progress) * engine.state.value.routeProgressFraction,
-            advanced, 0.00001,
+            offset + (1 - offset) * advanced.routeProgressFraction,
+            advanced.journeyProgressFraction, 1e-5,
         )
+        val drivenBeforeDeviation = driven + duration * advanced.routeProgressFraction
+
+        // Off-route driving does not count as completed journey.
+        engine.updateLocation(fix(45.0007, 9.0024, 7_000))
+        assertTrue(engine.state.value.offRouteStatus != OffRouteStatus.ON_ROUTE)
         engine.beginRouteUpdate(RouteUpdateReason.OFF_ROUTE)
-        engine.replaceRoute(original.copy(routeId = "deviation"), 7_000, null)
-        assertEquals(0.0, engine.state.value.journeyProgressFraction, 0.0)
+        val longerDeviation = original.copy(
+            routeId = "deviation",
+            drivingDurationSeconds = duration * 3,
+            totalTripDurationSeconds = duration * 3,
+        )
+        engine.replaceRoute(longerDeviation, 8_000, null)
+        val deviated = engine.state.value
+        assertEquals(drivenBeforeDeviation, deviated.journeyCompletedDrivingSeconds, 1e-9)
+        val expected = drivenBeforeDeviation / (drivenBeforeDeviation + duration * 3)
+        assertEquals(expected, deviated.journeyProgressFraction, 1e-9)
+        assertTrue(deviated.journeyProgressFraction > 0.0)
+    }
+
+    @Test
+    fun journeyProgressOffsetHandlesDegenerateDurations() {
+        assertEquals(0.0, journeyProgressOffset(0.0, 100.0), 0.0)
+        assertEquals(1.0, journeyProgressOffset(50.0, 0.0), 0.0)
+        assertEquals(0.25, journeyProgressOffset(50.0, 150.0), 1e-12)
+        assertEquals(0.0, journeyProgressOffset(Double.NaN, 100.0), 0.0)
     }
 
     @Test

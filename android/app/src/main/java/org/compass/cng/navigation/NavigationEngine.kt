@@ -222,6 +222,7 @@ class NavigationEngine(
             routeProgressFraction = progress.routeProgressFraction,
             journeyProgressOffset = progress.journeyProgressOffset,
             journeyProgressFraction = progress.journeyProgressFraction,
+            journeyCompletedDrivingSeconds = progress.journeyCompletedDrivingSeconds,
             nextFuelStop = fuelProgress.firstOrNull {
                 it.lifecycle != NavigationFuelStopLifecycle.COMPLETED
             },
@@ -696,10 +697,12 @@ class NavigationEngine(
         currentLocation: NavigationLocation?,
     ) {
         val previousState = mutableState.value
-        val progressOffset = if (
-            (previousState.routeUpdateReason == RouteUpdateReason.CONNECTIVITY_RECOVERY &&
-                previousState.offRouteStatus == OffRouteStatus.ON_ROUTE)
-        ) previousState.journeyProgressFraction else 0.0
+        // Keep the journey already driven: planned driving time covered on the replaced
+        // route up to its last reliable match (off-route driving does not advance it).
+        val completedDrivingSeconds = previousState.journeyCompletedDrivingSeconds +
+            (previousState.route?.drivingDurationSeconds ?: 0.0) *
+            previousState.routeProgressFraction
+        val progressOffset = journeyProgressOffset(completedDrivingSeconds, route.drivingDurationSeconds)
         val updateNotice = if (previousState.routeUpdateReason == RouteUpdateReason.OFF_ROUTE) {
             previousState.totalDurationRemainingSeconds?.let { previousDuration ->
                 NavigationRouteUpdateNotice(
@@ -721,6 +724,7 @@ class NavigationEngine(
             route = route,
             journeyProgressOffset = progressOffset,
             journeyProgressFraction = progressOffset,
+            journeyCompletedDrivingSeconds = completedDrivingSeconds,
             distanceRemainingMeters = route.totalDistanceMeters,
             drivingDurationRemainingSeconds = route.drivingDurationSeconds,
             totalDurationRemainingSeconds = route.totalTripDurationSeconds,
@@ -1206,4 +1210,14 @@ class NavigationEngine(
         val index = route.maneuvers.indexOfFirst { it.beginShapeIndex > segmentIndex }
         return if (index >= 0) index else maxOf(0, route.maneuvers.lastIndex)
     }
+}
+
+/** Share of the journey already driven, rescaled to the replacement route's driving time. */
+internal fun journeyProgressOffset(
+    completedDrivingSeconds: Double,
+    remainingRouteDrivingSeconds: Double,
+): Double {
+    val completed = completedDrivingSeconds.takeIf { it.isFinite() && it > 0.0 } ?: return 0.0
+    val remaining = remainingRouteDrivingSeconds.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    return (completed / (completed + remaining)).coerceIn(0.0, 1.0)
 }

@@ -108,6 +108,7 @@ class NavigationRouteDocumentCodecTest {
             routeProgressFraction = 0.5,
             journeyProgressOffset = 0.4,
             journeyProgressFraction = 0.7,
+            journeyCompletedDrivingSeconds = 1_234.5,
             distanceRemainingMeters = 60_000.0,
             drivingDurationRemainingSeconds = 2_700.0,
             totalDurationRemainingSeconds = 3_600.0,

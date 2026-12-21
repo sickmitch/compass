@@ -7,7 +7,9 @@ eligibility. Auto, pedestrian and bicycle modes use dedicated backend costing.
 The navigation session supports foreground guidance, Picture in Picture, saved-route
 recovery, ordinary and CNG stops, voice guidance and manual/off-route recalculation.
 ETA uses nominal route duration plus remaining dwell. The ETA badge and whole-journey
-progress ring are green. Cached geometry permits guidance on an already loaded route.
+progress ring are green. When the route is replaced (off-route, recovery or stop change) the
+ring keeps the planned driving time already covered and rescales it against the new route's
+driving time; off-route driving is not counted. Cached geometry permits guidance on an already loaded route.
 An imported regional graph enables native Valhalla rerouting for active car navigation
 when the backend is unavailable; see [offline routing](offline-routing.md) for initial car planning and compatible coverage. Routing graphs do not guarantee downloaded visual map coverage.
 
