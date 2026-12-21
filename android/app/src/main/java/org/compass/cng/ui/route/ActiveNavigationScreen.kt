@@ -26,7 +26,9 @@ import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -300,7 +302,6 @@ internal fun ActiveNavigationScreen(
     var confirmFuelStopReplacement by rememberSaveable { mutableStateOf(false) }
     var confirmStopNavigation by rememberSaveable { mutableStateOf(false) }
     var tripSummaryHeightPixels by remember { mutableIntStateOf(0) }
-    var routeUpdateNoticeHeightPixels by remember { mutableIntStateOf(0) }
     var routeUpdateNoticeVisible by remember { mutableStateOf(false) }
     val routeUpdateNotice = state.routeUpdateNotice
     val routeUpdateNoticeUi = routeUpdateNotice?.toUiModel()
@@ -325,20 +326,20 @@ internal fun ActiveNavigationScreen(
         }
     }
     val density = LocalDensity.current
-    val bottomPanelHeightPixels =
-        (if (showTripSummary) tripSummaryHeightPixels else 0) +
-            (if (routeUpdateNoticeVisible) routeUpdateNoticeHeightPixels else 0)
+    // The reroute notice is a compact pill above the right-hand controls, so
+    // only the full-width trip summary obstructs the bottom of the map.
+    val bottomPanelHeightPixels = if (showTripSummary) tripSummaryHeightPixels else 0
     val bottomObstructionPixels = if (bottomPanelHeightPixels > 0) {
         bottomPanelHeightPixels + WindowInsets.safeDrawing.getBottom(density)
     } else {
         0
     }
-    LaunchedEffect(showTripSummary, routeUpdateNoticeVisible, bottomObstructionPixels) {
+    LaunchedEffect(showTripSummary, bottomObstructionPixels) {
         if (bottomObstructionPixels > 0) {
             Log.i(
                 NAVIGATION_UI_LOG_TAG,
                 "bottom_panel_layout obstruction_px=$bottomObstructionPixels " +
-                    "trip_visible=$showTripSummary reroute_visible=$routeUpdateNoticeVisible",
+                    "trip_visible=$showTripSummary",
             )
         }
     }
@@ -491,6 +492,21 @@ internal fun ActiveNavigationScreen(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
+            routeUpdateNoticeUi?.let { notice ->
+                AnimatedVisibility(
+                    visible = routeUpdateNoticeVisible,
+                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    RouteUpdateNoticeCard(
+                        notice = notice,
+                        modifier = Modifier
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+                            .fillMaxWidth(ROUTE_UPDATE_NOTICE_WIDTH_FRACTION),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -554,26 +570,6 @@ internal fun ActiveNavigationScreen(
                         )
                     },
                 )
-            }
-            routeUpdateNoticeUi?.let { notice ->
-                AnimatedVisibility(
-                    visible = routeUpdateNoticeVisible,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onSizeChanged { routeUpdateNoticeHeightPixels = it.height },
-                    ) {
-                        RouteUpdateNoticeCard(
-                            notice = notice,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        )
-                    }
-                }
             }
             if (showTripSummary) {
                 Box(
@@ -808,53 +804,50 @@ private fun RouteRecalculationIndicator(modifier: Modifier = Modifier) {
     }
 }
 
+private const val ROUTE_UPDATE_NOTICE_WIDTH_FRACTION = 0.55f
+private val RouteUpdateNoticeSavedColor = Color(0xFFBDEBC8)
+private val RouteUpdateNoticeAddedColor = Color(0xFFFFD2A6)
+
 @Composable
 private fun RouteUpdateNoticeCard(
     notice: RouteUpdateNoticeUiModel,
     modifier: Modifier = Modifier,
 ) {
+    val (containerColor, contentColor) = when (notice.tone) {
+        RouteUpdateNoticeTone.SAVED -> RouteUpdateNoticeSavedColor to Color.Black
+        RouteUpdateNoticeTone.ADDED -> RouteUpdateNoticeAddedColor to Color.Black
+        RouteUpdateNoticeTone.UNCHANGED ->
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.97f) to
+                MaterialTheme.colorScheme.onSurface
+    }
     Card(
         modifier = modifier
             .testTag("navigation_route_update_notice")
             .clearAndSetSemantics { contentDescription = notice.accessibilityDescription },
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+            containerColor = containerColor,
+            contentColor = contentColor,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                text = "Percorso alternativo calcolato",
-                style = MaterialTheme.typography.titleMedium,
+                text = notice.headline,
+                style = if (notice.tone == RouteUpdateNoticeTone.UNCHANGED) {
+                    MaterialTheme.typography.titleMedium
+                } else {
+                    MaterialTheme.typography.headlineSmall
+                },
                 fontWeight = FontWeight.Bold,
+                color = contentColor,
+                maxLines = 1,
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                DrivingSummaryValue("Prima", notice.previousDuration)
-                DrivingSummaryValue("Ora", notice.updatedDuration)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = notice.durationDifference,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (notice.addsTime) {
-                            MaterialTheme.compassSemanticColors.onWarningContainer
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "Differenza",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
     }
 }

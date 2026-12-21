@@ -28,6 +28,23 @@ class RouteUpdateNoticeUiModelTest {
     }
 
     @Test
+    fun compactPanelShowsOnlyTheDifferenceWithToneOrANeutralLabel() {
+        val saved = notice(previous = 900.0, updated = 420.0).toUiModel()
+        assertEquals(RouteUpdateNoticeTone.SAVED, saved.tone)
+        assertEquals("−8 min", saved.headline)
+
+        val added = notice(previous = 420.0, updated = 900.0).toUiModel()
+        assertEquals(RouteUpdateNoticeTone.ADDED, added.tone)
+        assertEquals("+8 min", added.headline)
+
+        val unchanged = notice(previous = 600.0, updated = 620.0).toUiModel()
+        assertEquals(RouteUpdateNoticeTone.UNCHANGED, unchanged.tone)
+        assertEquals("Percorso ricalcolato", unchanged.headline)
+        assertFalse(unchanged.addsTime)
+        assertEquals(RouteUpdateNoticeTone.UNCHANGED, routeUpdateNoticeTone(Double.NaN))
+    }
+
+    @Test
     fun tenSecondWindowSurvivesRecompositionWithoutRestarting() {
         val notice = notice(previous = 600.0, updated = 720.0, createdAt = 5_000L)
 
