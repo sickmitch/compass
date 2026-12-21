@@ -254,7 +254,9 @@ jobs:
         with:
           persist-credentials: false
       # Dependencies and the wrapper distribution change only with the build files.
-      # Pull request caches stay scoped to their own ref, so they never reach main.
+      # Release bumps edit build.gradle.kts too, so fall back to the closest entry:
+      # Gradle verifies and downloads only what is missing. Pull request caches stay
+      # scoped to their own ref, so they never reach main.
       - name: Restore Gradle dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -262,6 +264,7 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper/dists
           key: gradle-deps-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}
+          restore-keys: gradle-deps-${{ runner.os }}-
       # Gradle's local build cache (enabled in gradle.properties) keys outputs by their
       # inputs, so a stale entry is never reused for changed sources.
       - name: Restore Gradle build cache
