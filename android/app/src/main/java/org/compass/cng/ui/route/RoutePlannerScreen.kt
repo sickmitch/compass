@@ -162,16 +162,6 @@ fun RoutePlannerScreen(
             viewModel.dismissArrivalNotice()
         }
     }
-    if (state.destinationReachedNotice) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissArrivalNotice,
-            title = { Text("Destinazione raggiunta") },
-            text = { Text("La navigazione è conclusa.") },
-            confirmButton = {
-                CompassButton(onClick = viewModel::dismissArrivalNotice) { Text("OK") }
-            },
-        )
-    }
     if (state.pendingParking != null) {
         AlertDialog(
             onDismissRequest = viewModel::dismissParkingDialog,
@@ -319,6 +309,8 @@ fun RoutePlannerScreen(
                 onOpenOptions = openSettings,
                 fuelSearchLabel = stringResource(R.string.fuel_search_nearby, currentFuel.abbreviation),
                 onSearchFuel = viewModel::searchNearbyFuel,
+                destinationReachedNoticeVisible = state.destinationReachedNotice,
+                onDismissDestinationReachedNotice = viewModel::dismissArrivalNotice,
             )
         }
         return@CompositionLocalProvider

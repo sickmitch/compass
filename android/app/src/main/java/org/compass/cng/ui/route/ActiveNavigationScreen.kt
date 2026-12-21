@@ -121,6 +121,8 @@ internal fun RouteFreeFollowScreen(
     onOpenOptions: () -> Unit,
     fuelSearchLabel: String = "",
     onSearchFuel: (() -> Unit)? = null,
+    destinationReachedNoticeVisible: Boolean = false,
+    onDismissDestinationReachedNotice: () -> Unit = {},
 ) {
     val cameraConfig = remember { NavigationCameraConfig() }
     var cameraMode by rememberSaveable { mutableStateOf(NavigationCameraMode.FOLLOW) }
@@ -160,58 +162,80 @@ internal fun RouteFreeFollowScreen(
                 )
             }
         }
-        Row(
+        Column(
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .align(Alignment.BottomEnd)
                 .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            MapIconControlButton(
-                testTag = "follow_save_parking",
-                contentDescription = "Salva parcheggio",
-                onClick = onSaveParking,
+            AnimatedVisibility(
+                visible = destinationReachedNoticeVisible,
+                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
             ) {
-                Icon(Icons.Rounded.LocalParking, contentDescription = null)
+                MapNoticePill(
+                    text = "Destinazione raggiunta",
+                    containerColor = MapNoticePositiveColor,
+                    contentColor = Color.Black,
+                    emphasized = false,
+                    accessibilityDescription = "Destinazione raggiunta. La navigazione è conclusa.",
+                    modifier = Modifier
+                        .fillMaxWidth(MAP_NOTICE_WIDTH_FRACTION)
+                        .testTag("follow_destination_reached_notice")
+                        .clickable(onClick = onDismissDestinationReachedNotice),
+                )
             }
-            if (location != null && onSearchFuel != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 MapIconControlButton(
-                    testTag = "follow_search_fuel",
-                    contentDescription = fuelSearchLabel,
-                    onClick = onSearchFuel,
+                    testTag = "follow_save_parking",
+                    contentDescription = "Salva parcheggio",
+                    onClick = onSaveParking,
                 ) {
-                    Icon(Icons.Rounded.LocalGasStation, contentDescription = null)
+                    Icon(Icons.Rounded.LocalParking, contentDescription = null)
                 }
-            }
-            MapIconControlButton(
-                testTag = "follow_options",
-                contentDescription = "Opzioni",
-                onClick = onOpenOptions,
-            ) {
-                Icon(Icons.Rounded.Settings, contentDescription = null)
-            }
-            MapIconControlButton(
-                testTag = "follow_create_trip",
-                contentDescription = "Crea viaggio",
-                onClick = onCreateTrip,
-            ) {
-                Icon(Icons.Rounded.AddRoad, contentDescription = null)
-            }
-            if (cameraMode != NavigationCameraMode.FOLLOW) {
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    tonalElevation = 6.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                ) {
-                    CompassTextButton(
-                        onClick = { cameraMode = NavigationCameraMode.FOLLOW },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
+                if (location != null && onSearchFuel != null) {
+                    MapIconControlButton(
+                        testTag = "follow_search_fuel",
+                        contentDescription = fuelSearchLabel,
+                        onClick = onSearchFuel,
                     ) {
-                        Icon(Icons.Rounded.MyLocation, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Ricentra")
+                        Icon(Icons.Rounded.LocalGasStation, contentDescription = null)
+                    }
+                }
+                MapIconControlButton(
+                    testTag = "follow_options",
+                    contentDescription = "Opzioni",
+                    onClick = onOpenOptions,
+                ) {
+                    Icon(Icons.Rounded.Settings, contentDescription = null)
+                }
+                MapIconControlButton(
+                    testTag = "follow_create_trip",
+                    contentDescription = "Crea viaggio",
+                    onClick = onCreateTrip,
+                ) {
+                    Icon(Icons.Rounded.AddRoad, contentDescription = null)
+                }
+                if (cameraMode != NavigationCameraMode.FOLLOW) {
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        tonalElevation = 6.dp,
+                        color = MaterialTheme.colorScheme.primary,
+                    ) {
+                        CompassTextButton(
+                            onClick = { cameraMode = NavigationCameraMode.FOLLOW },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Icon(Icons.Rounded.MyLocation, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Ricentra")
+                        }
                     }
                 }
             }
@@ -503,7 +527,7 @@ internal fun ActiveNavigationScreen(
                         notice = notice,
                         modifier = Modifier
                             .padding(start = 12.dp, end = 12.dp, top = 8.dp)
-                            .fillMaxWidth(ROUTE_UPDATE_NOTICE_WIDTH_FRACTION),
+                            .fillMaxWidth(MAP_NOTICE_WIDTH_FRACTION),
                     )
                 }
             }
@@ -804,9 +828,9 @@ private fun RouteRecalculationIndicator(modifier: Modifier = Modifier) {
     }
 }
 
-private const val ROUTE_UPDATE_NOTICE_WIDTH_FRACTION = 0.55f
-private val RouteUpdateNoticeSavedColor = Color(0xFFBDEBC8)
-private val RouteUpdateNoticeAddedColor = Color(0xFFFFD2A6)
+private const val MAP_NOTICE_WIDTH_FRACTION = 0.55f
+private val MapNoticePositiveColor = Color(0xFFBDEBC8)
+private val MapNoticeNegativeColor = Color(0xFFFFD2A6)
 
 @Composable
 private fun RouteUpdateNoticeCard(
@@ -814,16 +838,35 @@ private fun RouteUpdateNoticeCard(
     modifier: Modifier = Modifier,
 ) {
     val (containerColor, contentColor) = when (notice.tone) {
-        RouteUpdateNoticeTone.SAVED -> RouteUpdateNoticeSavedColor to Color.Black
-        RouteUpdateNoticeTone.ADDED -> RouteUpdateNoticeAddedColor to Color.Black
+        RouteUpdateNoticeTone.SAVED -> MapNoticePositiveColor to Color.Black
+        RouteUpdateNoticeTone.ADDED -> MapNoticeNegativeColor to Color.Black
         RouteUpdateNoticeTone.UNCHANGED ->
             MaterialTheme.colorScheme.surface.copy(alpha = 0.97f) to
                 MaterialTheme.colorScheme.onSurface
     }
+    MapNoticePill(
+        text = notice.headline,
+        containerColor = containerColor,
+        contentColor = contentColor,
+        emphasized = notice.tone != RouteUpdateNoticeTone.UNCHANGED,
+        accessibilityDescription = notice.accessibilityDescription,
+        modifier = modifier.testTag("navigation_route_update_notice"),
+    )
+}
+
+/** Compact map notice that sits above the bottom-right controls. */
+@Composable
+private fun MapNoticePill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    emphasized: Boolean,
+    accessibilityDescription: String,
+    modifier: Modifier = Modifier,
+) {
     Card(
         modifier = modifier
-            .testTag("navigation_route_update_notice")
-            .clearAndSetSemantics { contentDescription = notice.accessibilityDescription },
+            .clearAndSetSemantics { contentDescription = accessibilityDescription },
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = containerColor,
@@ -838,11 +881,11 @@ private fun RouteUpdateNoticeCard(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = notice.headline,
-                style = if (notice.tone == RouteUpdateNoticeTone.UNCHANGED) {
-                    MaterialTheme.typography.titleMedium
-                } else {
+                text = text,
+                style = if (emphasized) {
                     MaterialTheme.typography.headlineSmall
+                } else {
+                    MaterialTheme.typography.titleMedium
                 },
                 fontWeight = FontWeight.Bold,
                 color = contentColor,
