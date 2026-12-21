@@ -164,6 +164,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install '.[dev]' bandit==1.9.4 pip-audit==2.10.1
       - name: Static application security analysis
         run: bandit -r src scripts tools config -ll
@@ -199,6 +201,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
       - run: python -m pip install '.[dev]'
       - name: Integration tests against a disposable PostGIS database
         run: |
@@ -249,6 +253,23 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+      # Dependencies and the wrapper distribution change only with the build files.
+      # Pull request caches stay scoped to their own ref, so they never reach main.
+      - name: Restore Gradle dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-deps-${{ runner.os }}-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle.properties') }}
+      # Gradle's local build cache (enabled in gradle.properties) keys outputs by their
+      # inputs, so a stale entry is never reused for changed sources.
+      - name: Restore Gradle build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-build-${{ runner.os }}-${{ github.sha }}
+          restore-keys: gradle-build-${{ runner.os }}-
       - name: Build and test without production credentials or signing keys
         working-directory: android
         run: |
@@ -287,17 +308,31 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/security-tools.py grype
-      - name: Build local API and scheduler images without deployment
+      # Grype still checks for a newer vulnerability database on every scan; the cache
+      # only avoids re-downloading one that is already current.
+      - name: Date for the vulnerability database cache
+        id: grype-day
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Restore grype vulnerability database
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/grype/db
+          key: grype-db-${{ runner.os }}-${{ steps.grype-day.outputs.day }}
+          restore-keys: grype-db-${{ runner.os }}-
+      - name: Build every scanned image with fresh base images, in parallel
+        id: build
+        shell: bash
         run: |
-          compose=(docker compose --env-file .env.example --profile routing)
-          "${compose[@]}" build --pull api scheduled-updates
+          set -euo pipefail
+          compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
+          "${compose[@]}" build --pull api scheduled-updates valhalla offline-assets db
           config=$("${compose[@]}" config --format json)
           docker tag "$(jq -er '.services.api.image' <<< "$config")" compass-security-api
           docker tag "$(jq -er '.services["scheduled-updates"].image' <<< "$config")" compass-security-scheduler
       - name: Scan API image
         run: .security-tools/grype docker:compass-security-api --fail-on high
       - name: Check shared API, migration and ETL runtime
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: |
           docker run --rm --network none compass-security-api sh -ec '
             test "$(id -u):$(id -g)" = 10001:10001
@@ -307,10 +342,10 @@ jobs:
             compass-etl --help
           '
       - name: Scan scheduler image
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: .security-tools/grype docker:compass-security-scheduler --fail-on high
       - name: Check scheduler runtime without starting jobs
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         run: |
           set -euo pipefail
           docker run --rm --network none compass-security-scheduler --help
@@ -332,8 +367,8 @@ jobs:
           | jq -e '(.services["offline-assets"].environment.server_threads | tonumber) > 0
             and any(.services["offline-assets"].volumes[];
               .target == "/offline_assets" and .source == "/daemon-only/compass deployment/offline_assets")'
-      - name: Build and scan both deployed Valhalla images
-        if: always()
+      - name: Scan both deployed Valhalla images
+        if: always() && steps.build.outcome == 'success'
         shell: bash
         run: |
           compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
@@ -341,18 +376,13 @@ jobs:
           for service in valhalla offline-assets; do
             image=$("${compose[@]}" config --format json | jq -er --arg service "$service" '.services[$service].image')
             echo "::group::Grype $service ($image)"
-            if "${compose[@]}" build --pull "$service"; then
-              .security-tools/grype "docker:$image" --fail-on high || status=1
-            else
-              status=1
-            fi
+            .security-tools/grype "docker:$image" --fail-on high || status=1
             echo "::endgroup::"
           done
           exit "$status"
       - name: Scan the configured PostGIS image
-        if: always()
+        if: always() && steps.build.outcome == 'success'
         shell: bash
         run: |
           image=$(docker compose --env-file .env.example -f compose.yaml config --images db)
-          docker compose --env-file .env.example build --pull db
           .security-tools/grype "docker:$image" --fail-on high
