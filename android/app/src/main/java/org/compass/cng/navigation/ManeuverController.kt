@@ -24,13 +24,24 @@ data class VoiceAnnouncement(
     val kind: AnnouncementKind,
 )
 
+/**
+ * Maneuver announcements are triggered by the estimated time to the maneuver at the current
+ * speed, but always speak the remaining distance. The early stage is used only above
+ * [highSpeedMetersPerSecond].
+ */
 data class ManeuverAnnouncementPolicy(
-    val advanceSeconds: Double = 30.0,
-    val prepareSeconds: Double = 12.0,
-    val immediateSeconds: Double = 3.0,
+    val earlySeconds: Double = 30.0,
+    val prepareSeconds: Double = 15.0,
+    val finalSeconds: Double = 5.0,
+    val highSpeedMetersPerSecond: Double = 80.0 / 3.6,
+    val prepareMinimumMeters: Double = 50.0,
+    val finalMinimumMeters: Double = 15.0,
 )
 
-/** Three progressive stages at most; skipped stages are never replayed after GPS/speed changes. */
+/**
+ * Two time-based stages (15 s and 5 s), plus a 30 s stage at high speed; skipped stages are
+ * never replayed after GPS/speed changes.
+ */
 class ManeuverController(
     private val policy: ManeuverAnnouncementPolicy = ManeuverAnnouncementPolicy(),
 ) {
@@ -117,10 +128,10 @@ class ManeuverController(
         val distance = state.distanceToNextManeuverMeters ?: return null
         val maneuverId = "${route.routeId}:maneuver:$maneuverIndex"
         if (!distance.isFinite() || distance < 0.0) return null
-        val thresholds = maneuverThresholds(route.travelMode, state.currentSpeedMetersPerSecond)
-        val stageIndex = thresholds.indexOfLast { distance <= it.distanceMeters }
-        if (stageIndex < 0 || stageIndex <= (maneuverStages[maneuverId] ?: -1)) return null
-        val threshold = thresholds[stageIndex]
+        val threshold = maneuverThresholds(route.travelMode, state.currentSpeedMetersPerSecond)
+            .lastOrNull { distance <= it.distanceMeters } ?: return null
+        val stageIndex = threshold.stage.ordinal
+        if (stageIndex <= (maneuverStages[maneuverId] ?: -1)) return null
         val text = maneuverAnnouncementText(distance, maneuver.instruction)
         if (text.isBlank()) return null
         maneuverStages[maneuverId] = stageIndex
@@ -150,20 +161,24 @@ class ManeuverController(
             RouteTravelMode.CYCLING -> 300.0
             RouteTravelMode.WALKING -> 100.0
         }
-        return listOf(
-            ManeuverThreshold(
-                (speed * policy.advanceSeconds).coerceIn(80.0, maximumAdvance),
-                AnnouncementStage.INITIAL,
-            ),
-            ManeuverThreshold(
-                (speed * policy.prepareSeconds).coerceIn(35.0, maximumAdvance * 0.4),
+        fun distanceFor(seconds: Double, minimumMeters: Double) =
+            (speed * seconds).coerceIn(minimumMeters, maximumAdvance)
+        return buildList {
+            if (speed > policy.highSpeedMetersPerSecond) {
+                add(ManeuverThreshold(
+                    distanceFor(policy.earlySeconds, policy.prepareMinimumMeters),
+                    AnnouncementStage.INITIAL,
+                ))
+            }
+            add(ManeuverThreshold(
+                distanceFor(policy.prepareSeconds, policy.prepareMinimumMeters),
                 AnnouncementStage.PREPARE,
-            ),
-            ManeuverThreshold(
-                (speed * policy.immediateSeconds).coerceIn(10.0, maximumAdvance * 0.1),
+            ))
+            add(ManeuverThreshold(
+                distanceFor(policy.finalSeconds, policy.finalMinimumMeters),
                 AnnouncementStage.NOW,
-            ),
-        )
+            ))
+        }
     }
 
     private fun emitOnce(announcement: VoiceAnnouncement): VoiceAnnouncement? =
@@ -183,14 +198,9 @@ private fun maneuverAnnouncementText(
 ): String {
     val normalizedInstruction = instruction.trim()
     if (normalizedInstruction.isEmpty()) return ""
-    val distanceLead = if (
-        distanceMeters <= 50.0 && distanceMeters > 10.0
-    ) {
-        "A breve"
-    } else {
-        "Tra ${spokenDistance(distanceMeters)}"
-    }
-    return "$distanceLead, ${normalizedInstruction.lowercaseFirst()}"
+    // Close to the maneuver a rounded distance adds nothing: speak only the instruction.
+    if (distanceMeters <= 50.0) return normalizedInstruction.replaceFirstChar { it.uppercaseChar() }
+    return "Tra ${spokenDistance(distanceMeters)}, ${normalizedInstruction.lowercaseFirst()}"
 }
 
 private fun spokenDistance(distanceMeters: Double): String = if (distanceMeters >= 1_000) {

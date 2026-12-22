@@ -14,7 +14,7 @@ import org.junit.Test
 
 class NavigationStage3Test {
     @Test
-    fun cyclingUsesThreeSpeedBasedStagesWithoutDistantInitialSpeech() {
+    fun cyclingUsesTwoTimeBasedStagesAndCloseRangeSpeaksOnlyTheInstruction() {
         val route = route("cycling-voice").copy(travelMode = RouteTravelMode.CYCLING)
         val controller = ManeuverController()
         val state = NavigationState(
@@ -23,15 +23,17 @@ class NavigationStage3Test {
             currentManeuver = route.maneuvers.first(),
             navigationPosition = position(route.origin, speed = 4.0),
         )
-        assertNull(controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 650.0)))
-        assertNull(controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 249.0)))
-        assertEquals(AnnouncementStage.INITIAL,
-            controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 119.0))?.stage)
-        assertNull(controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 110.0)))
-        assertEquals(AnnouncementStage.PREPARE,
-            controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 47.0))?.stage)
-        assertEquals(AnnouncementStage.NOW,
-            controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 11.0))?.stage)
+        // 4 m/s: 15 s = 60 m, 5 s = 20 m.
+        for (distance in listOf(650.0, 249.0, 119.0, 61.0)) {
+            assertNull(controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = distance)))
+        }
+        val prepare = controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 59.0))
+        assertEquals(AnnouncementStage.PREPARE, prepare?.stage)
+        assertEquals("Tra 50 metri, svolta a destra in Via Roma.", prepare?.text)
+        assertNull(controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 30.0)))
+        val now = controller.nextAnnouncement(state.copy(distanceToNextManeuverMeters = 19.0))
+        assertEquals(AnnouncementStage.NOW, now?.stage)
+        assertEquals("Svolta a destra in Via Roma.", now?.text)
     }
 
     @Test
@@ -88,8 +90,8 @@ class NavigationStage3Test {
     }
 
     @Test
-    fun drivingAnnouncementsAreLimitedToThreeAndNeverBackfill() {
-        val route = route("voice-three")
+    fun drivingBelowHighSpeedAnnouncesOnlyAtFifteenAndFiveSeconds() {
+        val route = route("voice-two")
         val controller = ManeuverController()
         val base = NavigationState(
             phase = NavigationPhase.NAVIGATING,
@@ -97,17 +99,58 @@ class NavigationStage3Test {
             currentManeuver = route.maneuvers.first(),
             navigationPosition = position(route.origin, speed = 10.0),
         )
-        val announcements = listOf(650.0, 400.0, 299.0, 280.0, 119.0, 100.0, 29.0, 8.0,
+        // 36 km/h: 15 s = 150 m, 5 s = 50 m.
+        val announcements = listOf(650.0, 400.0, 299.0, 151.0, 149.0, 100.0, 49.0, 8.0,
             200.0, 300.0, 20.0).mapNotNull {
             controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = it))
         }
-        assertEquals(listOf(AnnouncementStage.INITIAL, AnnouncementStage.PREPARE,
-            AnnouncementStage.NOW), announcements.map { it.stage })
-        assertEquals("Tra 300 metri, svolta a destra in Via Roma.", announcements.first().text)
+        assertEquals(listOf(AnnouncementStage.PREPARE, AnnouncementStage.NOW),
+            announcements.map { it.stage })
+        assertEquals("Tra 150 metri, svolta a destra in Via Roma.", announcements.first().text)
+        assertEquals("Svolta a destra in Via Roma.", announcements.last().text)
+        assertTrue(announcements.none { "a breve" in it.text.lowercase() })
     }
 
     @Test
-    fun fasterVehiclesAreWarnedEarlierAndSpeedChangesCannotRepeatStages() {
+    fun highSpeedAddsAThirtySecondAnnouncementAndAllStagesSpeakDistance() {
+        val route = route("voice-high-speed")
+        val controller = ManeuverController()
+        val base = NavigationState(
+            phase = NavigationPhase.NAVIGATING,
+            route = route,
+            currentManeuver = route.maneuvers.first(),
+            navigationPosition = position(route.origin, speed = 25.0),
+        )
+        // 90 km/h: 30 s = 750 m, 15 s = 375 m, 5 s = 125 m.
+        assertNull(controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 800.0)))
+        val early = controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 740.0))
+        assertEquals(AnnouncementStage.INITIAL, early?.stage)
+        assertEquals("Tra 750 metri, svolta a destra in Via Roma.", early?.text)
+        assertNull(controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 500.0)))
+        assertEquals(AnnouncementStage.PREPARE,
+            controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 370.0))?.stage)
+        val now = controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 120.0))
+        assertEquals(AnnouncementStage.NOW, now?.stage)
+        assertEquals("Tra 100 metri, svolta a destra in Via Roma.", now?.text)
+    }
+
+    @Test
+    fun eightyKilometresPerHourOrLessHasNoThirtySecondAnnouncement() {
+        val route = route("voice-at-threshold")
+        val controller = ManeuverController()
+        val base = NavigationState(
+            phase = NavigationPhase.NAVIGATING,
+            route = route,
+            currentManeuver = route.maneuvers.first(),
+            navigationPosition = position(route.origin, speed = 22.0),
+        )
+        assertNull(controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 600.0)))
+        assertEquals(AnnouncementStage.PREPARE,
+            controller.nextAnnouncement(base.copy(distanceToNextManeuverMeters = 320.0))?.stage)
+    }
+
+    @Test
+    fun speedChangesCannotRepeatStages() {
         val route = route("speed-voice")
         val base = NavigationState(
             phase = NavigationPhase.NAVIGATING, route = route,
@@ -149,32 +192,32 @@ class NavigationStage3Test {
         val base = NavigationState(
             phase = NavigationPhase.NAVIGATING,
             route = route,
-            navigationPosition = position(route.origin, speed = 10.0),
+            navigationPosition = position(route.origin, speed = 14.0),
         )
 
         val firstManeuver = controller.nextAnnouncement(
             base.copy(
                 currentManeuver = route.maneuvers.first(),
-                distanceToNextManeuverMeters = 220.0,
+                distanceToNextManeuverMeters = 205.0,
             ),
         )
-        assertEquals(AnnouncementStage.INITIAL, firstManeuver?.stage)
+        assertEquals(AnnouncementStage.PREPARE, firstManeuver?.stage)
         assertEquals("Tra 200 metri, svolta a destra in Via Roma.", firstManeuver?.text)
         assertTrue("prossima manovra" !in requireNotNull(firstManeuver).text.lowercase())
         assertNull(
             controller.nextAnnouncement(
                 base.copy(
                     currentManeuver = route.maneuvers.first(),
-                    distanceToNextManeuverMeters = 200.0,
+                    distanceToNextManeuverMeters = 190.0,
                 ),
             ),
         )
         assertEquals(
-            AnnouncementStage.INITIAL,
+            AnnouncementStage.PREPARE,
             controller.nextAnnouncement(
                 base.copy(
                     currentManeuver = route.maneuvers.last(),
-                    distanceToNextManeuverMeters = 280.0,
+                    distanceToNextManeuverMeters = 180.0,
                 ),
             )?.stage,
         )
