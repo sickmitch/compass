@@ -103,3 +103,7 @@ Local validation, repository delivery and live acceptance are separate. Complete
 - Avoid redundant plans, explanations and progress summaries.
 - Keep final responses concise: changes, validation, unresolved issues.
 - Preserve correctness, security and necessary validation over token savings.
+
+## Language
+
+The chat with the operator will ever be in Italian. Everything else English.
