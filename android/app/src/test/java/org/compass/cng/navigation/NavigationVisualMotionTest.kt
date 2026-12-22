@@ -31,6 +31,48 @@ class NavigationVisualMotionTest {
     }
 
     @Test
+    fun oneHertzAndMissedFixesNeverStallThePuck() {
+        // Most phones deliver GNSS at 1 Hz whatever interval is requested; fixes also go missing.
+        for (intervals in listOf(listOf(1_000), listOf(1_000, 1_000, 2_000, 1_000))) {
+            val replay = Replay()
+            var time = 0L
+            var previousSpeed = 0.0
+            repeat(16) { index ->
+                replay.fix(east = time * 0.025, speed = 25.0, time = time)
+                time += intervals[index % intervals.size]
+                replay.advance(time) {
+                    if (it > 3_000) {
+                        val pose = replay.motion.pose
+                        assertTrue("stall at ${it}ms: ${pose.speed}", pose.speed in 21.0..29.0)
+                        assertTrue("speed change at ${it}ms: $previousSpeed -> ${pose.speed}",
+                            abs(pose.speed - previousSpeed) < 0.6)
+                        assertTrue("lag at ${it}ms: ${pose.distance}", abs(pose.distance - it * 0.025) < 4.0)
+                    }
+                    previousSpeed = replay.motion.pose.speed
+                }
+            }
+        }
+    }
+
+    @Test
+    fun smallBackwardCorrectionsSlowThePuckInsteadOfReversingIt() {
+        val replay = Replay()
+        var time = 0L
+        repeat(6) {
+            replay.fix(east = 100.0 + time * 0.012, speed = 12.0, time = time)
+            time += 1_000
+            replay.advance(time)
+        }
+        val ahead = replay.motion.pose.distance
+        replay.fix(east = ahead - 8.0, speed = 12.0, time = time)
+        var previous = ahead
+        replay.advance(time + 2_000) {
+            assertTrue("moved backwards at ${it}ms", replay.motion.pose.distance >= previous)
+            previous = replay.motion.pose.distance
+        }
+    }
+
+    @Test
     fun stationaryNoiseAndAmbiguousSpeedDoNotRestartThePuck() {
         val replay = Replay()
         replay.fix(east = 20.0, speed = 0.0)
@@ -91,17 +133,17 @@ class NavigationVisualMotionTest {
     fun boundsLateFixesAndFreezesOnSignalLoss() {
         val replay = Replay()
         replay.fix(east = 30.0, speed = 14.0, age = 600)
-        replay.advance(3_000) {
-            assertTrue(replay.motion.pose.distance <= 30 + 14 * 0.8 + 0.03)
+        replay.advance(6_000) {
+            assertTrue(replay.motion.pose.distance <= 30 + 14 * 3.0 * 0.95 + 0.03)
         }
-        assertFalse(replay.motion.frame(replay.nanos(3_010)))
+        assertFalse(replay.motion.frame(replay.nanos(6_010)))
         replay.motion.freeze()
         val frozen = replay.motion.pose.distance
         replay.fix(east = 40.0, speed = 14.0, time = 0)
-        replay.advance(4_000)
+        replay.advance(7_000)
         assertEquals(frozen, replay.motion.pose.distance, 0.0)
-        replay.fix(east = 48.0, speed = 14.0, time = 4_000)
-        replay.advance(4_400)
+        replay.fix(east = frozen + 8.0, speed = 14.0, time = 7_000)
+        replay.advance(7_400)
         assertTrue(replay.motion.pose.distance > frozen)
     }
 
