@@ -6,22 +6,26 @@ import kotlin.math.exp
 import kotlin.math.sqrt
 
 internal data class NavigationVisualConfig(
-    val correctionSeconds: Double = 0.45,
-    val speedSmoothingSeconds: Double = 0.35,
+    /** Time over which the gap between puck and dead-reckoned estimate is closed. */
+    val correctionSeconds: Double = 0.9,
+    val velocityResponseSeconds: Double = 0.3,
+    val speedSmoothingSeconds: Double = 0.6,
     val headingSmoothingSeconds: Double = 0.55,
     val opticsSmoothingSeconds: Double = 1.5,
-    val maximumPredictionSeconds: Double = 0.8,
-    val maximumPredictionMeters: Double = 30.0,
+    /** Dead reckoning continues this long after a fix, so 1 Hz or missed fixes never stall the puck. */
+    val maximumPredictionSeconds: Double = 3.0,
+    val maximumPredictionMeters: Double = 120.0,
     val stopSpeed: Double = 0.7,
     val resumeSpeed: Double = 1.3,
     val stationaryDeadbandMeters: Double = 4.5,
     val discontinuityMeters: Double = 250.0,
+    /** The puck only moves backward when a fix lands this far behind it. */
+    val backwardToleranceMeters: Double = 20.0,
     val maximumFrameSeconds: Double = 0.05,
-    val nominalFixSeconds: Double = 0.5,
-    val predictionMarginSeconds: Double = 0.25,
-    val visualLagSeconds: Double = 0.12,
     val headingLookAheadSeconds: Double = 0.35,
-    val predictionBrakeMetersPerSecondSquared: Double = 90.0,
+    /** Share of route progress between fixes blended into the reported GPS speed. */
+    val progressSpeedWeight: Double = 0.3,
+    val predictionBrakeMetersPerSecondSquared: Double = 40.0,
 )
 
 internal class VisualNavigationPose {
@@ -70,7 +74,11 @@ internal class VisualRoute(geometry: List<Coordinate>, origin: Coordinate) {
     }
 }
 
-/** Pure display clock. Neither predicted nor corrected progress is sent back to navigation. */
+/**
+ * Pure display clock. The puck dead-reckons continuously from the latest matched fix at the
+ * measured speed and steers towards that estimate, so it keeps moving between fixes instead of
+ * waiting for them. Neither predicted nor corrected progress is sent back to navigation.
+ */
 internal class NavigationVisualMotion(
     private val route: VisualRoute,
     private val config: NavigationVisualConfig = NavigationVisualConfig(),
@@ -81,6 +89,7 @@ internal class NavigationVisualMotion(
     private var fixAt = 0L
     private var frameAt = 0L
     private var fixDistance = 0.0
+    private var rawFixDistance = 0.0
     private var measuredSpeed = 0.0
     private var filteredSpeed = 0.0
     private var velocity = 0.0
@@ -115,24 +124,27 @@ internal class NavigationVisualMotion(
         val previous = timestamp
         if (previous != null && position.timestampEpochMillis <= previous) return
         val distance = route.distanceAt(position)
-        val speed = position.speedMetersPerSecond.takeIf { it.isFinite() }?.coerceIn(0.0, 65.0) ?: 0.0
+        val gpsSpeed = position.speedMetersPerSecond.takeIf { it.isFinite() }?.coerceIn(0.0, 65.0) ?: 0.0
         val accuracy = position.horizontalAccuracyMeters.takeIf { it.isFinite() }?.coerceIn(0.0, 50.0)
             ?: 50.0
         val deadband = (config.stationaryDeadbandMeters + (accuracy - 8.0) * 0.08)
             .coerceIn(4.0, 8.0)
-        standing = if (standing) speed < config.resumeSpeed else speed <= config.stopSpeed
+        standing = if (standing) gpsSpeed < config.resumeSpeed else gpsSpeed <= config.stopSpeed
         val reset = previous == null || abs(distance - pose.distance) > config.discontinuityMeters
+        val fixSeconds = previous?.let { (position.timestampEpochMillis - it) / 1000.0 }
+        // Route length and ground speed can disagree slightly (polyline shortcuts, Doppler bias).
+        // Blending observed progress keeps the dead-reckoned estimate aligned with later fixes.
+        val speed = if (!reset && !standing && fixSeconds != null && fixSeconds in 0.2..3.0) {
+            val progress = ((distance - rawFixDistance) / fixSeconds).coerceIn(0.0, 65.0)
+            gpsSpeed + (progress - gpsSpeed) * config.progressSpeedWeight
+        } else gpsSpeed
         timestamp = position.timestampEpochMillis
         tracking = true
         fixAt = now - ageMillis.coerceIn(0, 60_000) * 1_000_000L
-        val cadence = previous?.let {
-            ((position.timestampEpochMillis - it) / 1000.0).coerceAtLeast(config.nominalFixSeconds)
-        }
-            ?: config.nominalFixSeconds
-        horizon = (cadence + config.predictionMarginSeconds).coerceAtMost(config.maximumPredictionSeconds) *
-            (1 - accuracy / 100)
+        horizon = config.maximumPredictionSeconds * (1 - accuracy / 100)
         measuredSpeed = if (standing) 0.0 else speed
         predictionLimit = minOf(config.maximumPredictionMeters, measuredSpeed * horizon)
+        rawFixDistance = distance
         fixDistance = if (!reset && standing && abs(distance - pose.distance) <= deadband) {
             pose.distance
         } else distance
@@ -168,27 +180,32 @@ internal class NavigationVisualMotion(
         if (tracking) {
             filteredSpeed = smooth(filteredSpeed, measuredSpeed, dt, config.speedSmoothingSeconds)
             val limit = (fixDistance + predictionLimit).coerceAtMost(route.length)
-            val projectedMotion = filteredSpeed * (minOf(age, horizon) - config.visualLagSeconds)
-            // Keep a small temporal margin ahead of the visual puck across irregular fixes.
-            val target = (fixDistance + minOf(predictionLimit, projectedMotion))
-                .coerceIn(0.0, route.length)
-            val remaining = target - pose.distance
+            // Where the vehicle is now, dead-reckoned from the last fix at its measured speed.
+            val estimate = (fixDistance + measuredSpeed * minOf(age, horizon)).coerceIn(0.0, limit)
+            val error = estimate - pose.distance
             val feed = if (coasting) filteredSpeed else 0.0
-            val desiredSpeed = (feed + remaining / config.correctionSeconds).coerceIn(-12.0, 72.0)
-            val response = if (coasting) config.speedSmoothingSeconds else config.correctionSeconds / 4
-            velocity = smooth(velocity, desiredSpeed, dt, response)
-            // Bound the lead to the last measured fix. Taper approaching the bound rather than
-            // accumulating motion while waiting for the next measurement.
-            val headroom = (limit - pose.distance).coerceAtLeast(0.0)
-            val step = (velocity.coerceAtMost(sqrt(2 * config.predictionBrakeMetersPerSecondSquared * headroom)) * dt)
-                .coerceAtMost(headroom)
+            // Forward-only unless a fix lands well behind the puck: small overshoots are absorbed
+            // by slowing down, never by moving backwards.
+            val floor = if (error < -config.backwardToleranceMeters) -12.0 else 0.0
+            val desiredSpeed = (feed + error / config.correctionSeconds).coerceIn(floor, 72.0)
+            velocity = smooth(velocity, desiredSpeed, dt, config.velocityResponseSeconds)
+            if (floor == 0.0) velocity = velocity.coerceAtLeast(0.0)
+            // Bound the lead over the last measured fix, tapering instead of hitting the bound.
+            // A puck already past the bound (the vehicle braked) decelerates instead of halting.
+            val headroom = limit - pose.distance
+            if (velocity > 0) {
+                velocity = if (headroom > 0) {
+                    velocity.coerceAtMost(sqrt(2 * config.predictionBrakeMetersPerSecondSquared * headroom))
+                } else (velocity - config.predictionBrakeMetersPerSecondSquared * dt).coerceAtLeast(0.0)
+            }
+            val step = if (headroom > 0) (velocity * dt).coerceAtMost(headroom) else velocity * dt
             val next = (pose.distance + step).coerceIn(0.0, route.length)
             if (dt > 0) pose.speed = (next - pose.distance) / dt
             if (next != pose.distance) {
                 pose.distance = next
                 route.sample(next, pose)
             }
-            moving = coasting || abs(pose.speed) > 0.025 || abs(remaining) > 0.04
+            moving = coasting || abs(pose.speed) > 0.025 || abs(error) > 0.04
             if (!standing && abs(pose.speed) > 0.3) {
                 route.sample(next + (filteredSpeed * config.headingLookAheadSeconds).coerceIn(2.0, 9.0), lookAheadPose)
                 val dx = (lookAheadPose.longitude - pose.longitude) *

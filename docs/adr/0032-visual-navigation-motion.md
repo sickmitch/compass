@@ -1,6 +1,7 @@
 # ADR 0032: drive the navigation camera and puck from a display clock
 
-Status: accepted.
+Status: accepted; prediction bounds amended by
+[ADR 0036](0036-continuous-dead-reckoning-puck.md).
 
 Use a Choreographer callback for routed navigation, with a frame budget of
 about 16.7 ms on a 60 Hz display. Each accepted matched fix supplies a segment,

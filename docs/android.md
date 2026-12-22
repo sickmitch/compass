@@ -123,12 +123,17 @@ Test while stationary, by replay or with a passenger. Device acceptance remains 
 ### Navigation motion
 
 Routed navigation uses one [display pose](adr/0032-visual-navigation-motion.md)
-for the puck and follow camera. GPS fixes still arrive at 500 ms. The visual
-correction time is 450 ms, speed smoothing 350 ms, heading smoothing 550 ms,
-and zoom and pitch smoothing 1.5 s. Prediction is capped at 800 ms and 30 m;
-the nominal stationary deadband is 4.5 m and adapts to horizontal accuracy.
+for the puck and follow camera. GPS fixes are requested every 500 ms; many
+devices deliver them at 1 Hz. Between fixes the pose
+[dead-reckons continuously](adr/0036-continuous-dead-reckoning-puck.md) at the
+measured speed, so the puck does not pause while it waits for the next fix. The
+correction time is 900 ms, velocity response 300 ms, speed smoothing 600 ms,
+heading smoothing 550 ms, and zoom and pitch smoothing 1.5 s. Dead reckoning
+is capped at 3 s and 120 m. The nominal stationary deadband is 4.5 m and
+adapts to horizontal accuracy. Network fixes are ignored while GNSS fixes are
+arriving.
 
-The JVM replay covers regular and irregular fixes, stationary jitter, changes
+The JVM replay covers regular, irregular and 1 Hz fixes, stationary jitter, changes
 in speed, turns, missing fixes and route replacement. A replay with a
 200,000-vertex geometry took approximately 21 ms for about 19,000 motion
 updates on the development machine. That measures the motion engine only.

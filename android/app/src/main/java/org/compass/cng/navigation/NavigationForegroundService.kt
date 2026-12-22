@@ -47,6 +47,7 @@ class NavigationForegroundService : Service(), LocationListener {
     private val maneuverController = ManeuverController()
     private val routeUpdateController = RouteUpdateController()
     private val handler = Handler(Looper.getMainLooper())
+    private val providerArbiter = LocationProviderArbiter()
     private val replayLifecycle = ReplayLifecycleController()
     private var replayRunnable: Runnable? = null
     private var routeUpdateJob: Job? = null
@@ -187,6 +188,7 @@ class NavigationForegroundService : Service(), LocationListener {
             stopSelf()
             return
         }
+        providerArbiter.reset()
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
         providers.filter(locationManager::isProviderEnabled).forEach { provider ->
             locationManager.requestLocationUpdates(
@@ -200,6 +202,8 @@ class NavigationForegroundService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
+        val receivedAt = System.currentTimeMillis()
+        if (!providerArbiter.accept(location.provider == LocationManager.GPS_PROVIDER, receivedAt)) return
         val speed = location.speed.takeIf { location.hasSpeed() && it >= 0f }?.toDouble()
         val bearing = location.bearing.takeIf { location.hasBearing() }?.toDouble()
         session.updateLocation(
@@ -209,10 +213,10 @@ class NavigationForegroundService : Service(), LocationListener {
                 speedMetersPerSecond = speed,
                 bearingDegrees = bearing,
                 timestampEpochMillis = location.time,
-                receivedAtEpochMillis = System.currentTimeMillis(),
+                receivedAtEpochMillis = receivedAt,
             ),
         )
-        processNavigationState(System.currentTimeMillis())
+        processNavigationState(receivedAt)
     }
 
     @Deprecated("Deprecated by Android")
