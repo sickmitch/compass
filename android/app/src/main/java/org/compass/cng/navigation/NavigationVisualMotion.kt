@@ -61,10 +61,15 @@ internal class VisualRoute(geometry: List<Coordinate>, origin: Coordinate) {
         return offsets[i] + (offsets[i + 1] - offsets[i]) * fraction.coerceIn(0.0, 1.0)
     }
 
+    /** Index of the segment (vertex i to i + 1) that contains [distance] along the route. */
+    fun segmentAt(distance: Double): Int {
+        val found = offsets.binarySearch(distance.coerceIn(0.0, length))
+        return (if (found >= 0) found else -found - 2).coerceIn(0, points.lastIndex - 1)
+    }
+
     fun sample(distance: Double, into: VisualNavigationPose) {
         val d = distance.coerceIn(0.0, length)
-        val found = offsets.binarySearch(d)
-        val i = (if (found >= 0) found else -found - 2).coerceIn(0, points.lastIndex - 1)
+        val i = segmentAt(d)
         val a = points[i]
         val b = points[i + 1]
         val segment = offsets[i + 1] - offsets[i]

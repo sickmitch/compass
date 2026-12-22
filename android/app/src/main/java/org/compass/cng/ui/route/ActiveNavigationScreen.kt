@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -516,21 +517,7 @@ internal fun ActiveNavigationScreen(
                 )
             }
             Spacer(modifier = Modifier.weight(1f))
-            routeUpdateNoticeUi?.let { notice ->
-                AnimatedVisibility(
-                    visible = routeUpdateNoticeVisible,
-                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    RouteUpdateNoticeCard(
-                        notice = notice,
-                        modifier = Modifier
-                            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
-                            .fillMaxWidth(MAP_NOTICE_WIDTH_FRACTION),
-                    )
-                }
-            }
+            val noticeWidth = LocalConfiguration.current.screenWidthDp.dp * MAP_NOTICE_WIDTH_FRACTION
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -548,52 +535,71 @@ internal fun ActiveNavigationScreen(
                     ),
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                MapModeControls(
-                    cameraMode = cameraMode,
-                    tripSummaryVisible = showTripSummary,
-                    voiceGuidanceEnabled = state.voiceGuidanceEnabled,
-                    onToggleVoiceGuidance = {
-                        onVoiceGuidanceEnabledChange(!state.voiceGuidanceEnabled)
-                    },
-                    hasRemovableNextStop = shouldShowRemoveNextStop(
-                        hasNextFuelStop = state.nextFuelStop != null,
-                        hasNextIntermediateStop = state.nextIntermediateStop != null,
-                        fuelStopVisitActive = state.activeFuelStopVisit != null,
-                        intermediateStopVisitActive = state.activeIntermediateStopVisit != null,
-                    ),
-                    onOverview = {
-                        Log.i(NAVIGATION_UI_LOG_TAG, "camera_mode=overview reason=control")
-                        cameraMode = NavigationCameraMode.OVERVIEW
-                    },
-                    onRecenter = {
-                        Log.i(NAVIGATION_UI_LOG_TAG, "camera_mode=follow reason=recenter")
-                        cameraMode = NavigationCameraMode.FOLLOW
-                    },
-                    onToggleOrientation = {
-                        val nextMode = cameraMode.toggleOrientation()
-                        Log.i(
-                            NAVIGATION_UI_LOG_TAG,
-                            "camera_mode=${nextMode.name.lowercase()} reason=orientation_control",
-                        )
-                        cameraMode = nextMode
-                    },
-                    onShowTripSummary = {
-                        showTripSummary = !showTripSummary
-                        Log.i(NAVIGATION_UI_LOG_TAG, "trip_summary visible=$showTripSummary")
-                    },
-                    onForceRouteUpdate = onRequestRouteUpdate,
-                    onRemoveNextStop = onRemoveNextStop,
-                    onAddStop = onAddStop,
-                    onOpenOptions = onOpenOptions,
-                    onSaveParking = onSaveParking,
-                    onStopNavigation = {
-                        confirmStopNavigation = true
-                        Log.i(
-                            NAVIGATION_UI_LOG_TAG,
-                            "navigation_stop confirmation_visible=true source=map_control",
-                        )
-                    },
-                )
+                // The notice rests on the control buttons rather than on the
+                // taller ETA ring, so it stays close to the bottom edge.
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    routeUpdateNoticeUi?.let { notice ->
+                        AnimatedVisibility(
+                            visible = routeUpdateNoticeVisible,
+                            enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                            exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                        ) {
+                            RouteUpdateNoticeCard(
+                                notice = notice,
+                                modifier = Modifier.width(noticeWidth),
+                            )
+                        }
+                    }
+                    MapModeControls(
+                        cameraMode = cameraMode,
+                        tripSummaryVisible = showTripSummary,
+                        voiceGuidanceEnabled = state.voiceGuidanceEnabled,
+                        onToggleVoiceGuidance = {
+                            onVoiceGuidanceEnabledChange(!state.voiceGuidanceEnabled)
+                        },
+                        hasRemovableNextStop = shouldShowRemoveNextStop(
+                            hasNextFuelStop = state.nextFuelStop != null,
+                            hasNextIntermediateStop = state.nextIntermediateStop != null,
+                            fuelStopVisitActive = state.activeFuelStopVisit != null,
+                            intermediateStopVisitActive = state.activeIntermediateStopVisit != null,
+                        ),
+                        onOverview = {
+                            Log.i(NAVIGATION_UI_LOG_TAG, "camera_mode=overview reason=control")
+                            cameraMode = NavigationCameraMode.OVERVIEW
+                        },
+                        onRecenter = {
+                            Log.i(NAVIGATION_UI_LOG_TAG, "camera_mode=follow reason=recenter")
+                            cameraMode = NavigationCameraMode.FOLLOW
+                        },
+                        onToggleOrientation = {
+                            val nextMode = cameraMode.toggleOrientation()
+                            Log.i(
+                                NAVIGATION_UI_LOG_TAG,
+                                "camera_mode=${nextMode.name.lowercase()} reason=orientation_control",
+                            )
+                            cameraMode = nextMode
+                        },
+                        onShowTripSummary = {
+                            showTripSummary = !showTripSummary
+                            Log.i(NAVIGATION_UI_LOG_TAG, "trip_summary visible=$showTripSummary")
+                        },
+                        onForceRouteUpdate = onRequestRouteUpdate,
+                        onRemoveNextStop = onRemoveNextStop,
+                        onAddStop = onAddStop,
+                        onOpenOptions = onOpenOptions,
+                        onSaveParking = onSaveParking,
+                        onStopNavigation = {
+                            confirmStopNavigation = true
+                            Log.i(
+                                NAVIGATION_UI_LOG_TAG,
+                                "navigation_stop confirmation_visible=true source=map_control",
+                            )
+                        },
+                    )
+                }
             }
             if (showTripSummary) {
                 Box(

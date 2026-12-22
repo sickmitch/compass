@@ -59,11 +59,12 @@ internal class NavigationPuckView(context: Context) : View(context) {
     }
 }
 
-/** UI-thread renderer. Only the frame callback moves the follow camera. */
+/** UI-thread renderer. Only the frame callback moves the follow camera and splits the route line. */
 internal class NavigationFrameRenderer(
-    route: VisualRoute,
+    private val route: VisualRoute,
     private val cameraController: NavigationCameraController,
     private val puck: NavigationPuckView,
+    private val routeLine: NavigationRouteLine,
 ) : Choreographer.FrameCallback {
     private val motion = NavigationVisualMotion(route, cameraController.visualConfig)
     private val choreographer = Choreographer.getInstance()
@@ -188,6 +189,10 @@ internal class NavigationFrameRenderer(
             }
         }
         drawPuck()
+        // Same pose as the puck, so the remaining line never trails behind it.
+        map.style?.takeIf { it.isFullyLoaded }?.let {
+            routeLine.update(it, route.segmentAt(pose.distance), pose.latitude, pose.longitude)
+        }
         if (active) {
             pending = true
             choreographer.postFrameCallback(this)
