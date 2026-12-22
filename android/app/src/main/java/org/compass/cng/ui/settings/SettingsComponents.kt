@@ -32,24 +32,25 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.compass.cng.ui.theme.CompassCard
+import org.compass.cng.ui.theme.CompassCardDivider
+import org.compass.cng.ui.theme.CompassIconBadge
+import org.compass.cng.ui.theme.CompassScreenColumn
 
 @Composable
 internal fun SettingsList(content: @Composable ColumnScope.() -> Unit) {
-    SettingsBody(
-        modifier = Modifier.fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        content = content,
-    )
+    CompassScreenColumn(content = content)
 }
 
 @Composable
 internal fun SettingsBody(
     modifier: Modifier = Modifier,
+    verticalSpacing: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(verticalSpacing), content = content)
 }
 
 @Composable
@@ -94,28 +95,19 @@ internal fun SettingsAccordionRow(
 
 @Composable
 internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(content = content)
-    }
+    CompassCard(content = content)
 }
 
 @Composable
 internal fun SettingsDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
+    CompassCardDivider()
 }
 
 @Composable
 internal fun SettingsNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = modifier.padding(horizontal = 4.dp),
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -135,9 +127,7 @@ internal fun SettingsRow(
         modifier = if (onClick == null) modifier else modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         headlineContent = { Text(title) },
         supportingContent = detail?.let { { Text(it) } },
-        leadingContent = icon?.let {
-            { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-        },
+        leadingContent = icon?.let { { CompassIconBadge(it, size = 40.dp) } },
         trailingContent = trailing ?: onClick?.let {
             { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null) }
         },

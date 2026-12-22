@@ -1,6 +1,39 @@
 package org.compass.cng.ui.route
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.LocalParking
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import org.compass.cng.ui.theme.CompassBlockSpacing
+import org.compass.cng.ui.theme.CompassButtonRow
+import org.compass.cng.ui.theme.CompassCard
+import org.compass.cng.ui.theme.CompassCardDivider
+import org.compass.cng.ui.theme.CompassEmptyState
+import org.compass.cng.ui.theme.CompassIconBadge
+import org.compass.cng.ui.theme.CompassLoadingState
+import org.compass.cng.ui.theme.CompassMapSheetLayout
+import org.compass.cng.ui.theme.CompassOutlinedButton
+import org.compass.cng.ui.theme.CompassPaddedCard
+import org.compass.cng.ui.theme.CompassSection
+import org.compass.cng.ui.theme.CompassSheetBody
+import org.compass.cng.ui.theme.CompassTitleBlock
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -72,7 +105,7 @@ import org.compass.cng.ui.map.RouteMap
 import org.compass.cng.R
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.settings.GeneralSettings
-import org.compass.cng.ui.settings.SettingsSection
+import org.compass.cng.ui.settings.SettingsPage
 import org.compass.cng.ui.settings.SettingsBody
 import org.compass.cng.ui.settings.SettingsList
 import org.compass.cng.ui.settings.SettingsNote
@@ -80,8 +113,6 @@ import org.compass.cng.ui.theme.CompassButton
 import org.compass.cng.ui.theme.CompassTextButton
 
 internal val LocalPlanningFuel = staticCompositionLocalOf { FuelType.CNG }
-
-internal val INTERMEDIATE_STOP_ACTION_HEIGHT = 56.dp
 
 @Composable
 fun RoutePlannerScreen(
@@ -101,15 +132,49 @@ fun RoutePlannerScreen(
     onStopNavigation: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var expandedSettings by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var voiceSettingsRequest by remember { mutableIntStateOf(0) }
-    val openSettings = viewModel::openOptions
-    val onBack: () -> Unit = {
-        if (shouldStopNavigationOnBack(state.stage, viewModel.navigationState.value.phase)) {
-            onStopNavigation()
-        } else {
-            viewModel.navigateBack()
+    var settingsPageName by rememberSaveable { mutableStateOf<String?>(null) }
+    var settingsOpenedDirectly by rememberSaveable { mutableStateOf(false) }
+    var licensesExpanded by rememberSaveable { mutableStateOf(false) }
+    var exitConfirmationVisible by rememberSaveable { mutableStateOf(false) }
+    val settingsPage = settingsPageName?.let { name -> SettingsPage.entries.firstOrNull { it.name == name } }
+    val openSettings: () -> Unit = {
+        settingsPageName = null
+        settingsOpenedDirectly = false
+        viewModel.openOptions()
+    }
+    LaunchedEffect(state.stage) {
+        if (state.stage != PlannerStage.OPTIONS) {
+            settingsPageName = null
+            settingsOpenedDirectly = false
         }
+    }
+    val leaveTrip: () -> Unit = {
+        exitConfirmationVisible = false
+        onStopNavigation()
+    }
+    val onBack: () -> Unit = {
+        when {
+            state.stage == PlannerStage.OPTIONS && settingsPage != null && !settingsOpenedDirectly ->
+                settingsPageName = null
+            shouldStopNavigationOnBack(state.stage, viewModel.navigationState.value.phase) ->
+                onStopNavigation()
+            viewModel.backLeavesTrip() -> leaveTrip()
+            else -> viewModel.navigateBack()
+        }
+    }
+    val onClose: () -> Unit = {
+        if (viewModel.uiState.value.baseRoute != null) exitConfirmationVisible = true else leaveTrip()
+    }
+    if (exitConfirmationVisible) {
+        AlertDialog(
+            onDismissRequest = { exitConfirmationVisible = false },
+            title = { Text("Annullare il viaggio?") },
+            text = { Text("Il percorso calcolato verrà chiuso e tornerai alla mappa. Partenza e destinazione restano impostate.") },
+            confirmButton = { CompassButton(onClick = leaveTrip) { Text("Torna alla mappa") } },
+            dismissButton = {
+                CompassTextButton(onClick = { exitConfirmationVisible = false }) { Text("Continua a modificare") }
+            },
+        )
     }
     val cngAvailable by viewModel.cngAvailable.collectAsStateWithLifecycle()
     val searchAvailable by viewModel.placeSearchAvailable.collectAsStateWithLifecycle()
@@ -178,7 +243,6 @@ fun RoutePlannerScreen(
             confirmButton = { CompassButton(onClick = viewModel::dismissParkingDialog) { Text("OK") } },
         )
     }
-    val systemUsesGestures = systemUsesGestureNavigation(LocalContext.current.resources)
     BackHandler(
         enabled = state.stage != PlannerStage.FOLLOW,
         onBack = onBack,
@@ -330,12 +394,12 @@ fun RoutePlannerScreen(
                         PlannerStage.FAVORITE_PLACES -> state.favoritePlaceTarget
                         else -> state.placeSearchTarget
                     },
+                    settingsPage = settingsPage,
                     navigationPhase = navigationState.phase,
-                    canNavigateBack = state.stage != PlannerStage.FOLLOW,
-                    systemUsesGestures = systemUsesGestures,
                     offline = !searchAvailable,
                     onOpenOptions = openSettings,
                     onNavigateBack = onBack,
+                    onClose = onClose,
                 )
             AnimatedContent(
                 targetState = state,
@@ -356,15 +420,10 @@ fun RoutePlannerScreen(
                     PlannerConnection(state, viewModel)
                 }
                 visibleStage == PlannerStage.OPTIONS -> GeneralSettings(
-                    expanded = expandedSettings,
-                    voiceSettingsRequest = voiceSettingsRequest,
-                    onVoiceSettingsShown = { voiceSettingsRequest = 0 },
-                    onToggle = { section ->
-                        expandedSettings = ArrayList(
-                            if (section.name in expandedSettings) expandedSettings - section.name
-                            else expandedSettings + section.name
-                        )
-                    },
+                    page = settingsPage,
+                    onOpenPage = { page -> settingsPageName = page.name },
+                    licensesExpanded = licensesExpanded,
+                    onToggleLicenses = { licensesExpanded = !licensesExpanded },
                     state = state,
                     onTheme = viewModel::updateAppTheme,
                     onVoice = viewModel::updateVoiceGuidanceDefault,
@@ -422,10 +481,8 @@ fun RoutePlannerScreen(
                     onOpenVoiceSettings = {
                         viewModel.openOptions()
                         if (viewModel.uiState.value.stage == PlannerStage.OPTIONS) {
-                            if (SettingsSection.VOICE_SEARCH.name !in expandedSettings) {
-                                expandedSettings = ArrayList(expandedSettings + SettingsSection.VOICE_SEARCH.name)
-                            }
-                            voiceSettingsRequest++
+                            settingsPageName = SettingsPage.VOICE_SEARCH.name
+                            settingsOpenedDirectly = true
                         }
                     },
                     onSearch = viewModel::searchDestinations,
@@ -566,9 +623,7 @@ fun RoutePlannerScreen(
                         onAddIntermediateStop = viewModel::addIntermediateStopForCngPlan,
                         onEvaluate = viewModel::evaluatePredictiveRange,
                     )
-                    PlannerStage.VEHICLE_PROFILES -> Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    ) { VehicleProfilesContent(state, viewModel) }
+                    PlannerStage.VEHICLE_PROFILES -> SettingsList { VehicleProfilesContent(state, viewModel) }
                     PlannerStage.SERVER_CONNECTION -> Unit
                     PlannerStage.OPTIONS -> Unit
                     PlannerStage.CNG_CANDIDATES -> CandidateContent(
@@ -644,18 +699,14 @@ private fun OfflineConnectionIcon() {
 private fun Header(
     stage: PlannerStage,
     searchTarget: RouteEndpoint,
+    settingsPage: SettingsPage?,
     navigationPhase: NavigationPhase,
-    canNavigateBack: Boolean,
-    systemUsesGestures: Boolean,
     offline: Boolean,
     onOpenOptions: () -> Unit,
     onNavigateBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val creationStep = stage.creationStep(searchTarget)
-    val animatedProgress by animateFloatAsState(
-        targetValue = (creationStep ?: 0) / 3f,
-        label = "avanzamento-creazione-viaggio",
-    )
     val title = when (stage) {
         PlannerStage.FOLLOW -> "Segui posizione"
         PlannerStage.CONFIGURE_ROUTE -> "Crea viaggio"
@@ -671,9 +722,9 @@ private fun Header(
         PlannerStage.PREVIEW -> "Personalizza viaggio"
         PlannerStage.CONFIGURE_CNG -> "Imposta tappa ${LocalPlanningFuel.current.abbreviation}"
         PlannerStage.CONFIGURE_PREDICTIVE -> "Imposta piano ${LocalPlanningFuel.current.abbreviation}"
-        PlannerStage.VEHICLE_PROFILES -> "Profili dei mezzi"
+        PlannerStage.VEHICLE_PROFILES -> "I miei veicoli"
         PlannerStage.SERVER_CONNECTION -> "Connessione al server"
-        PlannerStage.OPTIONS -> "Impostazioni"
+        PlannerStage.OPTIONS -> settingsPage?.title ?: "Impostazioni"
         PlannerStage.CNG_CANDIDATES -> "Seleziona tappa ${LocalPlanningFuel.current.abbreviation}"
         PlannerStage.PREDICTIVE_ITINERARY -> "Piano rifornimenti"
         PlannerStage.PREDICTIVE_STATUS -> "Autonomia ${LocalPlanningFuel.current.abbreviation}"
@@ -685,67 +736,109 @@ private fun Header(
             else -> "Navigazione attiva"
         }
     }
+    val subtitle = when {
+        creationStep != null ->
+            "Passaggio $creationStep di 3 · ${TRIP_CREATION_STEPS[creationStep - 1]}"
+        stage == PlannerStage.CONFIGURE_ROUTE -> "Imposta partenza e destinazione"
+        stage == PlannerStage.OPTIONS && settingsPage != null -> "Impostazioni"
+        else -> null
+    }
+    val showsClose = stage.isTripCreationStage(creationStep)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = if (stage == PlannerStage.OPTIONS ||
-                        stage == PlannerStage.SERVER_CONNECTION) 4.dp else 10.dp),
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (stage == PlannerStage.OPTIONS ||
-                    shouldShowHeaderBackButton(canNavigateBack, systemUsesGestures)) {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Indietro")
-                    }
-                } else {
-                    Spacer(modifier = Modifier.width(12.dp))
+                IconButton(onClick = onNavigateBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Indietro")
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    subtitle?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (offline && stage != PlannerStage.MAP_POINT_PICKER && stage != PlannerStage.OPTIONS) {
+                    OfflineConnectionIcon()
+                }
                 if (stage != PlannerStage.OPTIONS) {
-                    if (offline && stage != PlannerStage.MAP_POINT_PICKER) OfflineConnectionIcon()
                     IconButton(onClick = onOpenOptions) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Opzioni")
                     }
                 }
+                if (showsClose) {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Chiudi e torna alla mappa")
+                    }
+                }
             }
             if (creationStep != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        "Passaggio $creationStep di 3",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        listOf("Destinazione", "Percorso", "Riepilogo")[creationStep - 1],
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { animatedProgress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp),
+                TripStepIndicator(
+                    step = creationStep,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
                 )
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
+
+private val TRIP_CREATION_STEPS = listOf("Destinazione", "Percorso", "Riepilogo")
+
+@Composable
+private fun TripStepIndicator(step: Int, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Passaggio $step di ${TRIP_CREATION_STEPS.size}"
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TRIP_CREATION_STEPS.forEachIndexed { index, _ ->
+            val color by animateColorAsState(
+                targetValue = if (index < step) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                label = "passaggio-viaggio-$index",
+            )
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(4.dp),
+                shape = MaterialTheme.shapes.extraSmall,
+                color = color,
+            ) {}
+        }
+    }
+}
+
+private fun PlannerStage.isTripCreationStage(creationStep: Int?): Boolean =
+    creationStep != null || this == PlannerStage.CONFIGURE_ROUTE || this == PlannerStage.VEHICLE_PROFILES
 
 private fun PlannerStage.creationStep(searchTarget: RouteEndpoint): Int? = when (this) {
     PlannerStage.FAVORITE_PLACES -> if (searchTarget == RouteEndpoint.INTERMEDIATE_STOP) 2 else 1
@@ -831,22 +924,47 @@ private fun FavoritePlacesContent(
         RouteEndpoint.INTERMEDIATE_STOP -> "tappa"
         RouteEndpoint.DESTINATION -> "destinazione"
     }
-    SettingsBody {
-        if (selectionEnabled) { Text("Scegli la $targetLabel", style = MaterialTheme.typography.titleMedium) }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    if (editingPlaceId == null) {
-                        "Salva posizione"
-                    } else {
-                        "Modifica luogo preferito"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+    SettingsBody(verticalSpacing = CompassBlockSpacing) {
+        if (selectionEnabled) {
+            CompassTitleBlock(
+                "Scegli la $targetLabel",
+                "Tocca un luogo salvato per usarlo nel viaggio.",
+            )
+        }
+        CompassSection("Luoghi salvati") {
+            if (places.isEmpty()) {
+                CompassPaddedCard {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CompassIconBadge(Icons.Rounded.BookmarkBorder)
+                        Text(
+                            "Non hai ancora salvato alcun luogo preferito.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                CompassCard {
+                    places.forEachIndexed { index, place ->
+                        key(place.id) {
+                            if (index > 0) CompassCardDivider()
+                            FavoritePlaceRow(
+                                place = place,
+                                selectionEnabled = selectionEnabled,
+                                editing = place.id == editingPlaceId,
+                                onSelect = { onSelect(place.id) },
+                                onEdit = { onEdit(place.id) },
+                                onDelete = { onDelete(place.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        CompassSection(if (editingPlaceId == null) "Salva posizione" else "Modifica luogo preferito") {
+            CompassPaddedCard {
                 if (draftCoordinate == null) {
                     Text(
                         "Scegli una posizione o attendi il GPS per salvare un luogo.",
@@ -860,150 +978,121 @@ private fun FavoritePlacesContent(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { onSave() }),
+                        supportingText = {
+                            Text(
+                                "%.6f, %.6f".format(
+                                    Locale.US,
+                                    draftCoordinate.latitude,
+                                    draftCoordinate.longitude,
+                                ),
+                            )
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        "%.6f, %.6f".format(
-                            Locale.US,
-                            draftCoordinate.latitude,
-                            draftCoordinate.longitude,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    ) {
+                    CompassButtonRow {
                         if (editingPlaceId != null) {
-                            CompassTextButton(onClick = onCancelEdit) { Text("Annulla") }
+                            CompassOutlinedButton(onClick = onCancelEdit, modifier = Modifier.weight(1f)) {
+                                Text("Annulla")
+                            }
                         }
                         CompassButton(
                             onClick = onSave,
                             enabled = nameInput.isNotBlank(),
+                            modifier = Modifier.weight(1f),
                         ) {
                             Text(if (editingPlaceId == null) "Salva" else "Aggiorna")
                         }
                     }
                 }
-                SettingsNote("Sul telefono vengono salvati solo il nome scelto e le coordinate.")
-            }
-        }
-        Text(
-            "Luoghi salvati",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-        )
-        if (places.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    "Non hai ancora salvato alcun luogo preferito.",
-                    modifier = Modifier.padding(12.dp),
+                    "Sul telefono vengono salvati solo il nome scelto e le coordinate.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
-            places.forEach { place ->
-                key(place.id) {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Surface(
-                                    shape = MaterialTheme.shapes.extraLarge,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                ) {
-                                    Box(
-                                        modifier = Modifier.size(36.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(Icons.Rounded.BookmarkBorder, contentDescription = null)
-                                    }
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(place.name, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "%.6f, %.6f".format(
-                                            Locale.US,
-                                            place.location.latitude,
-                                            place.location.longitude,
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (selectionEnabled) {
-                                    CompassButton(onClick = { onSelect(place.id) }) {
-                                        Text("Usa")
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                if (!place.isParking) CompassTextButton(onClick = { onEdit(place.id) }) {
-                                    Text("Modifica")
-                                }
-                                CompassTextButton(onClick = { onDelete(place.id) }) {
-                                    Text("Elimina")
-                                }
-                            }
-                        }
-                    }
-                }
-        }
         }
         message?.let { text -> InlineError(text) }
     }
 }
 
 @Composable
+private fun FavoritePlaceRow(
+    place: FavoritePlace,
+    selectionEnabled: Boolean,
+    editing: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    ListItem(
+        modifier = if (selectionEnabled) Modifier.clickable(role = Role.Button, onClick = onSelect) else Modifier,
+        colors = ListItemDefaults.colors(
+            containerColor = if (editing) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        ),
+        leadingContent = {
+            CompassIconBadge(
+                if (place.isParking) Icons.Rounded.LocalParking else Icons.Rounded.BookmarkBorder,
+            )
+        },
+        headlineContent = { Text(place.name, fontWeight = FontWeight.SemiBold) },
+        supportingContent = {
+            Text(
+                "%.6f, %.6f".format(Locale.US, place.location.latitude, place.location.longitude),
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectionEnabled) {
+                    FilledTonalButton(onClick = onSelect) { Text("Usa") }
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Altre azioni per ${place.name}")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (!place.isParking) {
+                            DropdownMenuItem(
+                                text = { Text("Modifica") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    onEdit()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Elimina") },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
 private fun LoadingState(message: String) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(message)
-        }
-    }
+    CompassLoadingState(message)
 }
 
 @Composable
 private fun LoadingRouteState(route: RoutePreview, message: String) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        RouteMap(
-            route = route,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.55f),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.45f),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator()
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(message)
-                Text(
-                    "Il calcolo usa distanze e tempi della rete stradale.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+    CompassMapSheetLayout(
+        map = { mapModifier -> RouteMap(route = route, modifier = mapModifier) },
+    ) {
+        CompassSheetBody(scrollable = false) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(32.dp), strokeWidth = 3.dp)
+                CompassTitleBlock(message, "Il calcolo usa distanze e tempi della rete stradale.")
             }
         }
     }
@@ -1016,23 +1105,10 @@ private fun ErrorState(
     actionLabel: String,
     onAction: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Card {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(message)
-                Spacer(modifier = Modifier.height(16.dp))
-                CompassButton(onClick = onAction) { Text(actionLabel) }
-            }
-        }
-    }
+    CompassEmptyState(
+        icon = Icons.Rounded.ErrorOutline,
+        title = title,
+        message = message,
+        action = { CompassButton(onClick = onAction) { Text(actionLabel) } },
+    )
 }

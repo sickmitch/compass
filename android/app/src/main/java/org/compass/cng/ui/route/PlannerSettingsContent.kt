@@ -1,6 +1,38 @@
 package org.compass.cng.ui.route
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
+import org.compass.cng.domain.vehicle.VehicleProfile
+import org.compass.cng.ui.theme.CompassBlockSpacing
+import org.compass.cng.ui.theme.CompassButtonRow
+import org.compass.cng.ui.theme.CompassCard
+import org.compass.cng.ui.theme.CompassCardDivider
+import org.compass.cng.ui.theme.CompassCardRow
+import org.compass.cng.ui.theme.CompassIconBadge
+import org.compass.cng.ui.theme.CompassNotice
+import org.compass.cng.ui.theme.CompassOutlinedButton
+import org.compass.cng.ui.theme.CompassPaddedCard
+import org.compass.cng.ui.theme.CompassSection
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,7 +40,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -57,64 +88,80 @@ internal fun ServerConnectionContent(
         return
     }
     val usesHttp = baseUrl.trim().startsWith("http://", ignoreCase = true)
-    SettingsBody {
-        SettingsNote(stringResource(R.string.server_connection_https_note))
-        OutlinedTextField(
-            value = baseUrl,
-            onValueChange = onBaseUrlChanged,
-            label = { Text(stringResource(R.string.server_connection_endpoint)) },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                imeAction = ImeAction.Next,
-            ),
-            keyboardActions = KeyboardActions(
-                onNext = { focusManager.moveFocus(FocusDirection.Down) },
-            ),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = username,
-            onValueChange = onUsernameChanged,
-            label = { Text(stringResource(R.string.server_connection_username)) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(
-                onNext = { focusManager.moveFocus(FocusDirection.Down) },
-            ),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = onPasswordChanged,
-            label = { Text(stringResource(R.string.server_connection_password)) },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(
-                onDone = { focusManager.clearFocus() },
-            ),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+    SettingsBody(verticalSpacing = CompassBlockSpacing) {
+        CompassSection("Server Compass", stringResource(R.string.server_connection_https_note)) {
+            CompassPaddedCard {
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = onBaseUrlChanged,
+                    label = { Text(stringResource(R.string.server_connection_endpoint)) },
+                    leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = onUsernameChanged,
+                    label = { Text(stringResource(R.string.server_connection_username)) },
+                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
+                    ),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChanged,
+                    label = { Text(stringResource(R.string.server_connection_password)) },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { focusManager.clearFocus() },
+                    ),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         if (usesHttp && BuildConfig.DEBUG) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            CompassCard(
+                color = MaterialTheme.compassSemanticColors.warningContainer,
+                contentColor = MaterialTheme.compassSemanticColors.onWarningContainer,
+            ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = allowInsecureHttp,
+                            role = Role.Checkbox,
+                            onValueChange = onAllowInsecureHttpChanged,
+                        )
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Checkbox(
-                        checked = allowInsecureHttp,
-                        onCheckedChange = onAllowInsecureHttpChanged,
-                    )
-                    Column(modifier = Modifier.padding(start = 8.dp)) {
+                    Checkbox(checked = allowInsecureHttp, onCheckedChange = null)
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.server_connection_allow_http), fontWeight = FontWeight.SemiBold)
                         Text(
                             stringResource(R.string.server_connection_allow_http_warning),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.compassSemanticColors.onWarningContainer,
                         )
                     }
                 }
@@ -132,54 +179,76 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
     var editing by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     val profiles = state.vehicleProfiles
-    Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        profiles.profiles.forEach { profile ->
-            Text(profile.name, style = MaterialTheme.typography.titleSmall)
-            Text(
-                stringResource(
-                    R.string.vehicle_profile_summary,
-                    profile.fuelType.abbreviation,
-                    formatKilometers(profile.effectiveCngRangeKm),
-                    formatKilometers(profile.effectiveGasolineRangeKm),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                val selected = profiles.selectedProfileId == profile.id
-                CompassTextButton(
-                    onClick = {
-                        if (selected) viewModel.clearVehicleProfileSelection() else viewModel.selectVehicleProfile(profile.id)
-                    },
-                ) { Text(stringResource(if (selected) R.string.vehicle_profile_deselect else R.string.vehicle_profile_select)) }
-                CompassTextButton(onClick = { viewModel.editVehicleProfile(profile); editing = true }) {
-                    Text(stringResource(R.string.action_edit))
+    SettingsBody(verticalSpacing = CompassBlockSpacing) {
+        CompassSection("Veicoli salvati", "Il veicolo selezionato fornisce carburante e autonomie ai nuovi viaggi.") {
+            if (profiles.profiles.isEmpty()) {
+                CompassNotice("Nessun profilo salvato.", icon = Icons.Rounded.DirectionsCar)
+            } else {
+                CompassCard {
+                    profiles.profiles.forEachIndexed { index, profile ->
+                        if (index > 0) CompassCardDivider()
+                        val selected = profiles.selectedProfileId == profile.id
+                        VehicleProfileRow(
+                            profile = profile,
+                            selected = selected,
+                            summary = stringResource(
+                                R.string.vehicle_profile_summary,
+                                profile.fuelType.abbreviation,
+                                formatKilometers(profile.effectiveCngRangeKm),
+                                formatKilometers(profile.effectiveGasolineRangeKm),
+                            ),
+                            primaryActionLabel = stringResource(
+                                if (selected) R.string.vehicle_profile_deselect else R.string.vehicle_profile_select,
+                            ),
+                            onPrimaryAction = {
+                                if (selected) viewModel.clearVehicleProfileSelection()
+                                else viewModel.selectVehicleProfile(profile.id)
+                            },
+                            onEdit = { viewModel.editVehicleProfile(profile); editing = true },
+                            onDelete = { deleting = profile.id },
+                        )
+                    }
                 }
-                CompassTextButton(onClick = { deleting = profile.id }) { Text(stringResource(R.string.action_delete)) }
             }
         }
         if (editing) {
-            VehicleProfileFields(
-                state.vehicleProfileNameInput, viewModel::updateVehicleProfileName,
-                state.vehicleProfileFuel, viewModel::updateVehicleProfileFuel,
-                state.vehicleProfileCngRangeInput, viewModel::updateVehicleProfileCngRange,
-                state.vehicleProfileCngReserveInput, viewModel::updateVehicleProfileCngReserve,
-                state.vehicleProfileGasolineRangeInput, viewModel::updateVehicleProfileGasolineRange,
-                state.vehicleProfileGasolineReserveInput, viewModel::updateVehicleProfileGasolineReserve,
-            )
-            state.message?.let { InlineError(it) }
-            Row {
-                CompassButton(onClick = { if (viewModel.saveVehicleProfile()) editing = false }) {
-                    Text(stringResource(R.string.action_save))
+            CompassSection(
+                if (state.editingVehicleProfileId == null) stringResource(R.string.vehicle_profile_add)
+                else stringResource(R.string.action_edit),
+            ) {
+                CompassPaddedCard {
+                    VehicleProfileFields(
+                        state.vehicleProfileNameInput, viewModel::updateVehicleProfileName,
+                        state.vehicleProfileFuel, viewModel::updateVehicleProfileFuel,
+                        state.vehicleProfileCngRangeInput, viewModel::updateVehicleProfileCngRange,
+                        state.vehicleProfileCngReserveInput, viewModel::updateVehicleProfileCngReserve,
+                        state.vehicleProfileGasolineRangeInput, viewModel::updateVehicleProfileGasolineRange,
+                        state.vehicleProfileGasolineReserveInput, viewModel::updateVehicleProfileGasolineReserve,
+                    )
                 }
-                CompassTextButton(onClick = { editing = false; viewModel.editVehicleProfile(null) }) {
+            }
+            state.message?.let { InlineError(it) }
+            CompassButtonRow {
+                CompassOutlinedButton(
+                    onClick = { editing = false; viewModel.editVehicleProfile(null) },
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.action_cancel))
+                }
+                CompassButton(
+                    onClick = { if (viewModel.saveVehicleProfile()) editing = false },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.action_save))
                 }
             }
         } else {
-            CompassTextButton(onClick = { viewModel.editVehicleProfile(null); editing = true }) {
+            CompassButton(
+                onClick = { viewModel.editVehicleProfile(null); editing = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.vehicle_profile_add))
             }
         }
@@ -190,6 +259,61 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
             deleting = null
         })
     }
+}
+
+/** One saved vehicle: badge, name, ranges, a primary action and an overflow menu. */
+@Composable
+internal fun VehicleProfileRow(
+    profile: VehicleProfile,
+    selected: Boolean,
+    summary: String,
+    primaryActionLabel: String,
+    onPrimaryAction: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val semantic = MaterialTheme.compassSemanticColors
+    CompassCardRow(
+        title = profile.name,
+        supportingText = summary,
+        overline = if (selected) "In uso" else null,
+        leading = {
+            CompassIconBadge(
+                Icons.Rounded.DirectionsCar,
+                container = if (selected) semantic.successContainer else MaterialTheme.colorScheme.secondaryContainer,
+                content = if (selected) semantic.onSuccessContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(onClick = onPrimaryAction) { Text(primaryActionLabel, maxLines = 1) }
+                Box {
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "Altre azioni per ${profile.name}")
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_edit)) },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onEdit()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_delete)) },
+                            leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -213,9 +337,11 @@ internal fun VehicleProfileFields(
 ) {
     OutlinedTextField(
         value = name, onValueChange = onName, label = { Text(stringResource(R.string.vehicle_profile_name)) },
-        singleLine = true, modifier = Modifier.fillMaxWidth(),
+        singleLine = true, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
     )
-    FuelOptions(fuel, onSelect = onFuel)
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        FuelOptions(fuel, onSelect = onFuel)
+    }
     val product = fuel?.abbreviation.orEmpty()
     VehicleProfileNumberField(range, onRange, stringResource(R.string.fuel_range_full, product))
     VehicleProfileNumberField(reserve, onReserve, stringResource(R.string.fuel_range_reserve, product))
@@ -235,6 +361,7 @@ internal fun VehicleProfileNumberField(
         label = { Text(label) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
+        shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
     )
 }

@@ -185,6 +185,13 @@ class RoutePlannerViewModel(
     private var pendingIntermediateDraft: PlannedIntermediateStop? = null
     private var cngSelectionReturnsToStops: Boolean = false
     private var optionsReturnStage: PlannerStage = PlannerStage.FOLLOW
+
+    /**
+     * True only while the endpoint editor was opened from an already calculated trip, so Back
+     * returns to that trip once. Every other Back from the editor leaves trip creation, which
+     * keeps the PREVIEW <-> CONFIGURE_ROUTE pair from forming a loop.
+     */
+    private var routeConfigurationReturnsToPreview: Boolean = false
     private val serverConnection = ServerConnectionController(
         state = mutableUiState,
         repository = serverConnectionRepository,
@@ -363,6 +370,10 @@ class RoutePlannerViewModel(
     fun openRouteConfiguration() {
         if (!mutableUiState.value.isBusy) {
             val state = mutableUiState.value
+            if (state.stage != PlannerStage.CONFIGURE_ROUTE) {
+                routeConfigurationReturnsToPreview = state.baseRoute != null &&
+                    state.stage in setOf(PlannerStage.PREVIEW, PlannerStage.NAVIGATION_PREVIEW)
+            }
             val inputs = if (state.stage == PlannerStage.FOLLOW) {
                 state.withVehicleProfiles(state.vehicleProfiles).copy(
                     estimatedRemainingRangeKmInput = "",
@@ -3245,8 +3256,22 @@ class RoutePlannerViewModel(
         }
     }
 
+    /**
+     * Whether Back on the current screen leaves trip creation and returns to the route-free map.
+     * The screen routes this case through the activity's stop handler so follow updates resume.
+     */
+    fun backLeavesTrip(): Boolean {
+        val state = mutableUiState.value
+        return state.stage == PlannerStage.CONFIGURE_ROUTE && !state.isBusy &&
+            !(routeConfigurationReturnsToPreview && state.baseRoute != null)
+    }
+
     fun navigateBack() {
         consumeDirectNavigationRequest()
+        if (backLeavesTrip()) {
+            stopNavigation()
+            return
+        }
         val busyState = mutableUiState.value
         if (busyState.isBusy) {
             val canCancelInPlace = busyState.stage == PlannerStage.MAP_POINT_PICKER &&
@@ -3277,18 +3302,20 @@ class RoutePlannerViewModel(
         }
         mutableUiState.value = when (mutableUiState.value.stage) {
             PlannerStage.FOLLOW -> mutableUiState.value
-            PlannerStage.PREVIEW -> mutableUiState.value.copy(
-                stage = PlannerStage.CONFIGURE_ROUTE,
-                message = null,
-            )
-            PlannerStage.CONFIGURE_ROUTE -> mutableUiState.value.copy(
-                stage = if (mutableUiState.value.baseRoute == null) {
-                    PlannerStage.FOLLOW
-                } else {
-                    PlannerStage.PREVIEW
-                },
-                message = null,
-            )
+            PlannerStage.PREVIEW -> {
+                routeConfigurationReturnsToPreview = false
+                mutableUiState.value.copy(
+                    stage = PlannerStage.CONFIGURE_ROUTE,
+                    message = null,
+                )
+            }
+            PlannerStage.CONFIGURE_ROUTE -> {
+                routeConfigurationReturnsToPreview = false
+                mutableUiState.value.copy(
+                    stage = PlannerStage.PREVIEW,
+                    message = null,
+                )
+            }
             PlannerStage.FAVORITE_PLACES -> mutableUiState.value.copy(
                 stage = if (mutableUiState.value.favoritePlaceTarget == RouteEndpoint.INTERMEDIATE_STOP) {
                     PlannerStage.INTERMEDIATE_STOPS
@@ -3609,6 +3636,10 @@ class RoutePlannerViewModel(
 
     fun stopNavigation() {
         consumeDirectNavigationRequest()
+        requestJob?.cancel()
+        destinationSearchJob?.cancel()
+        destinationSearchJob = null
+        routeConfigurationReturnsToPreview = false
         navigationSession.clear()
         pendingIntermediateResolution = null
         mutableUiState.value = mutableUiState.value.copy(

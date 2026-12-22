@@ -1,28 +1,29 @@
 package org.compass.cng.ui.route
 
 import android.util.Log
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
-import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
-import androidx.compose.material.icons.rounded.AddLocationAlt
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsBike
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
+import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,23 +32,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.model.CngPrice
 import org.compass.cng.domain.model.OpeningState
 import org.compass.cng.domain.model.PredictiveCngStation
@@ -60,10 +58,29 @@ import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.vehicle.VehicleProfile
 import org.compass.cng.domain.vehicle.VehicleProfiles
 import org.compass.cng.ui.map.RouteMap
-import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.theme.CompassButton
+import org.compass.cng.ui.theme.CompassButtonProgress
+import org.compass.cng.ui.theme.CompassButtonRow
+import org.compass.cng.ui.theme.CompassCard
+import org.compass.cng.ui.theme.CompassCardDivider
+import org.compass.cng.ui.theme.CompassCardRow
+import org.compass.cng.ui.theme.CompassChoiceTile
+import org.compass.cng.ui.theme.CompassIconBadge
+import org.compass.cng.ui.theme.CompassMapSheetLayout
+import org.compass.cng.ui.theme.CompassNotice
+import org.compass.cng.ui.theme.CompassNoticeTone
+import org.compass.cng.ui.theme.CompassNumberBadge
 import org.compass.cng.ui.theme.CompassOutlinedButton
+import org.compass.cng.ui.theme.CompassPaddedCard
+import org.compass.cng.ui.theme.CompassScreenPadding
+import org.compass.cng.ui.theme.CompassSection
+import org.compass.cng.ui.theme.CompassSheetActions
+import org.compass.cng.ui.theme.CompassSheetBody
+import org.compass.cng.ui.theme.CompassStat
+import org.compass.cng.ui.theme.CompassStatStrip
+import org.compass.cng.ui.theme.CompassTag
 import org.compass.cng.ui.theme.CompassTextButton
+import org.compass.cng.ui.theme.CompassTitleBlock
 import org.compass.cng.ui.theme.compassSemanticColors
 
 @Composable
@@ -114,10 +131,6 @@ internal fun ConfigurePredictiveContent(
         })
     }
     var vehiclePanel by rememberSaveable { mutableStateOf(VehiclePanel.PARAMETERS) }
-    val reserveFocus = remember { FocusRequester() }
-    val effectiveRangeFocus = remember { FocusRequester() }
-    val detourFocus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
     LaunchedEffect(message, vehicleProfileNameInput) {
         if (
             vehiclePanel == VehiclePanel.FORM &&
@@ -127,200 +140,153 @@ internal fun ConfigurePredictiveContent(
             vehiclePanel = VehiclePanel.PROFILES
         }
     }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            RouteMap(
-                route = route,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp),
+    CompassMapSheetLayout(
+        maxSheetFraction = 0.7f,
+        map = { mapModifier -> RouteMap(route = route, modifier = mapModifier) },
+    ) {
+        CompassSheetBody(modifier = Modifier.weight(1f, fill = false)) {
+            CompassTitleBlock(
+                "Rifornimento predittivo",
+                "Inserisci una stima reale dell'autonomia residua. Compass non legge ancora il livello del veicolo e non inventa questo dato.",
             )
-        }
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        "Rifornimento predittivo",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Inserisci una stima reale dell'autonomia residua. Compass non legge ancora il livello del veicolo e non inventa questo dato.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        if (vehiclePanel == VehiclePanel.PARAMETERS) item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Profilo veicolo",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                CompassOutlinedButton(
-                    onClick = { vehiclePanel = VehiclePanel.PROFILES },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(selectedVehicleName?.let { "Mezzo: $it" } ?: "Carica o crea profilo")
-                }
-                CompassTextButton(
-                    onClick = onUseCustomVehicleValues,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Continua senza profilo") }
-            }
-        }
-        if (vehiclePanel == VehiclePanel.PROFILES) item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    "Scegli un mezzo",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                if (vehicleProfiles.profiles.isEmpty()) {
-                    Text(
-                        "Nessun profilo salvato.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                vehicleProfiles.profiles.forEach { profile ->
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(profile.name, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${profile.fuelType.abbreviation} ${formatKilometers(profile.effectiveCngRangeKm)} · " +
-                                    "riserva ${formatKilometers(profile.cngReserveKm)}",
-                                style = MaterialTheme.typography.bodySmall,
+            when (vehiclePanel) {
+                VehiclePanel.PARAMETERS -> {
+                    CompassSection("Profilo veicolo") {
+                        CompassCard {
+                            CompassCardRow(
+                                title = selectedVehicleName ?: "Nessun profilo",
+                                supportingText = selectedVehicleName?.let { "Mezzo: $it" } ?: "Carica o crea profilo",
+                                leading = { CompassIconBadge(Icons.Rounded.DirectionsCar) },
+                                onClick = { vehiclePanel = VehiclePanel.PROFILES },
+                                trailing = {
+                                    Text(
+                                        "Cambia",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                },
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                CompassButton(
-                                    onClick = {
-                                        onSelectVehicleProfile(profile.id)
-                                        vehiclePanel = VehiclePanel.PARAMETERS
-                                    },
+                        }
+                        CompassTextButton(
+                            onClick = onUseCustomVehicleValues,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Continua senza profilo") }
+                    }
+                    CompassSection("Autonomia e deviazione") {
+                        CompassPaddedCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CompactPlanField(
+                                    value = remainingRangeInput,
+                                    onValueChange = onRemainingRangeChanged,
+                                    label = "${effectiveFuel.abbreviation} residuo (km)",
                                     modifier = Modifier.weight(1f),
-                                ) { Text("Usa") }
-                                CompassOutlinedButton(
-                                    onClick = {
-                                        onEditVehicleProfile(profile)
-                                        vehiclePanel = VehiclePanel.FORM
-                                    },
+                                )
+                                CompactPlanField(
+                                    value = reserveRangeInput,
+                                    onValueChange = onReserveRangeChanged,
+                                    label = "Riserva (km)",
                                     modifier = Modifier.weight(1f),
-                                ) { Text("Modifica") }
-                                CompassTextButton(onClick = { deletingVehicle = profile.id }) {
-                                    Text("Elimina")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CompactPlanField(
+                                    value = effectiveRangeInput,
+                                    onValueChange = onEffectiveRangeChanged,
+                                    label = "Autonomia piena (km)",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CompactPlanField(
+                                    value = detourInput,
+                                    onValueChange = onDetourChanged,
+                                    label = "Deviazione max (min)",
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    CompassChoiceTile(
+                        label = "Inserisci tappa intermedia",
+                        icon = Icons.Rounded.AddLocationAlt,
+                        onClick = onAddIntermediateStop,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    message?.let { InlineError(it) }
+                }
+                VehiclePanel.PROFILES -> {
+                    CompassSection("Scegli un mezzo") {
+                        if (vehicleProfiles.profiles.isEmpty()) {
+                            CompassNotice("Nessun profilo salvato.")
+                        } else {
+                            CompassCard {
+                                vehicleProfiles.profiles.forEachIndexed { index, profile ->
+                                    if (index > 0) CompassCardDivider()
+                                    VehicleProfileRow(
+                                        profile = profile,
+                                        selected = vehicleProfiles.selectedProfileId == profile.id,
+                                        summary = "${profile.fuelType.abbreviation} ${formatKilometers(profile.effectiveCngRangeKm)} · " +
+                                            "riserva ${formatKilometers(profile.cngReserveKm)}",
+                                        primaryActionLabel = "Usa",
+                                        onPrimaryAction = {
+                                            onSelectVehicleProfile(profile.id)
+                                            vehiclePanel = VehiclePanel.PARAMETERS
+                                        },
+                                        onEdit = {
+                                            onEditVehicleProfile(profile)
+                                            vehiclePanel = VehiclePanel.FORM
+                                        },
+                                        onDelete = { deletingVehicle = profile.id },
+                                    )
                                 }
                             }
                         }
                     }
+                    CompassButton(
+                        onClick = {
+                            onEditVehicleProfile(null)
+                            vehiclePanel = VehiclePanel.FORM
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Aggiungi veicolo") }
+                    CompassTextButton(
+                        onClick = { vehiclePanel = VehiclePanel.PARAMETERS },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Torna ai parametri") }
                 }
-                CompassButton(
-                    onClick = {
-                        onEditVehicleProfile(null)
-                        vehiclePanel = VehiclePanel.FORM
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Aggiungi veicolo") }
-                CompassTextButton(
-                    onClick = { vehiclePanel = VehiclePanel.PARAMETERS },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Torna ai parametri") }
+                VehiclePanel.FORM -> {
+                    CompassSection("Dati del mezzo") {
+                        CompassPaddedCard {
+                            VehicleProfileFields(
+                                vehicleProfileNameInput, onVehicleProfileNameChanged,
+                                vehicleProfileFuel, onVehicleProfileFuel,
+                                vehicleProfileCngRangeInput, onVehicleProfileCngRangeChanged,
+                                vehicleProfileCngReserveInput, onVehicleProfileCngReserveChanged,
+                                vehicleProfileGasolineRangeInput, onVehicleProfileGasolineRangeChanged,
+                                vehicleProfileGasolineReserveInput, onVehicleProfileGasolineReserveChanged,
+                            )
+                        }
+                    }
+                    message?.let { InlineError(it) }
+                    CompassButtonRow {
+                        CompassOutlinedButton(
+                            onClick = { vehiclePanel = VehiclePanel.PROFILES },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Annulla") }
+                        CompassButton(
+                            onClick = onSaveVehicleProfile,
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Salva modifiche", maxLines = 1) }
+                    }
+                }
             }
         }
-        if (vehiclePanel == VehiclePanel.FORM) item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    "Dati del mezzo",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                VehicleProfileFields(
-                    vehicleProfileNameInput, onVehicleProfileNameChanged,
-                    vehicleProfileFuel, onVehicleProfileFuel,
-                    vehicleProfileCngRangeInput, onVehicleProfileCngRangeChanged,
-                    vehicleProfileCngReserveInput, onVehicleProfileCngReserveChanged,
-                    vehicleProfileGasolineRangeInput, onVehicleProfileGasolineRangeChanged,
-                    vehicleProfileGasolineReserveInput, onVehicleProfileGasolineReserveChanged,
-                )
-                message?.let { InlineError(it) }
-                CompassButton(
-                    onClick = onSaveVehicleProfile,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Salva modifiche") }
-                CompassTextButton(
-                    onClick = { vehiclePanel = VehiclePanel.PROFILES },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Annulla") }
-            }
-        }
-        if (vehiclePanel == VehiclePanel.PARAMETERS) item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CompactPlanField(
-                        value = remainingRangeInput,
-                        onValueChange = onRemainingRangeChanged,
-                        label = "${effectiveFuel.abbreviation} residuo (km)",
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompactPlanField(
-                        value = reserveRangeInput,
-                        onValueChange = onReserveRangeChanged,
-                        label = "Riserva (km)",
-                        modifier = Modifier.weight(1f).focusRequester(reserveFocus),
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    CompactPlanField(
-                        value = effectiveRangeInput,
-                        onValueChange = onEffectiveRangeChanged,
-                        label = "Autonomia piena (km)",
-                        modifier = Modifier.weight(1f).focusRequester(effectiveRangeFocus),
-                    )
-                    CompactPlanField(
-                        value = detourInput,
-                        onValueChange = onDetourChanged,
-                        label = "Deviazione max (min)",
-                        modifier = Modifier.weight(1f).focusRequester(detourFocus),
-                    )
-                }
-                message?.let { InlineError(it) }
-                CompassOutlinedButton(
-                    onClick = onAddIntermediateStop,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.AddLocationAlt, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Inserisci tappa intermedia")
-                }
+        if (vehiclePanel == VehiclePanel.PARAMETERS) {
+            CompassSheetActions {
                 CompassButton(
                     onClick = onEvaluate,
                     enabled = cngAvailable,
@@ -328,7 +294,6 @@ internal fun ConfigurePredictiveContent(
                 ) {
                     Text("Conferma e calcola piano")
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -347,6 +312,7 @@ internal fun CompactPlanField(
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
+        shape = MaterialTheme.shapes.medium,
         modifier = modifier,
     )
 }
@@ -362,64 +328,61 @@ internal fun ConfigureCngContent(
     onDetourChanged: (String) -> Unit,
     onSearch: () -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            RouteMap(
-                route = route,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp),
-            )
-        }
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+    val fuel = LocalPlanningFuel.current
+    CompassMapSheetLayout(
+        map = { mapModifier -> RouteMap(route = route, modifier = mapModifier) },
+    ) {
+        CompassSheetBody(modifier = Modifier.weight(1f, fill = false)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Tipo di tappa", style = MaterialTheme.typography.labelLarge)
+                CompassIconBadge(
+                    Icons.Rounded.LocalGasStation,
+                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                    content = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                Column(Modifier.weight(1f)) {
                     Text(
-                        "${LocalPlanningFuel.current.abbreviation}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Le stazioni chiuse all'orario di arrivo vengono escluse; gli orari mancanti restano sconosciuti.",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Tipo di tappa",
+                        style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(fuel.abbreviation, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
+            Text(
+                "Le stazioni chiuse all'orario di arrivo vengono escluse; gli orari mancanti restano sconosciuti.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = detourInput,
+                onValueChange = onDetourChanged,
+                label = { Text("Deviazione massima (minuti)") },
+                supportingText = { Text("Sono ammessi solo i risultati entro questo limite.") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = rangeInput,
+                onValueChange = onRangeChanged,
+                label = { Text("Autonomia ${fuel.abbreviation} residua (km)") },
+                supportingText = { Text("Usata per costruire il corridoio di ricerca.") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            message?.let { InlineError(it) }
         }
-        item {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedTextField(
-                    value = detourInput,
-                    onValueChange = onDetourChanged,
-                    label = { Text("Deviazione massima (minuti)") },
-                    supportingText = { Text("Sono ammessi solo i risultati entro questo limite.") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = rangeInput,
-                    onValueChange = onRangeChanged,
-                    label = { Text("Autonomia ${LocalPlanningFuel.current.abbreviation} residua (km)") },
-                    supportingText = { Text("Usata per costruire il corridoio di ricerca.") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                message?.let { InlineError(it) }
-                CompassButton(onClick = onSearch, enabled = cngAvailable, modifier = Modifier.fillMaxWidth()) {
-                    Text("Cerca stazioni Metano")
-                }
-                Spacer(modifier = Modifier.height(12.dp))
+        CompassSheetActions {
+            CompassButton(onClick = onSearch, enabled = cngAvailable, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Search, contentDescription = null)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Cerca stazioni Metano")
             }
         }
     }
@@ -456,86 +419,64 @@ internal fun CandidateContent(
                 },
         )
     }
-    Column(modifier = Modifier.fillMaxSize()) {
-        RouteMap(
-            route = rankedStations.baseRoute,
-            candidateStations = orderedCandidates,
-            selectedCandidateStationId = selectedStationId,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.38f),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(
-                    if (predictiveSuggestion == null) {
-                        "${rankedStations.candidates.size} stazioni idonee"
-                    } else {
-                        "${rankedStations.candidates.size} stazioni raggiungibili"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    rankedStationsLimits(rankedStations),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                predictiveSuggestion?.let { suggestion ->
-                    Text(
-                        "Utilizzabili ${formatKilometers(suggestion.rangeBasis.usableRangeBeforeReserveKm)} prima della riserva",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        message?.let {
-            InlineError(
-                message = it,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    CompassMapSheetLayout(
+        maxSheetFraction = 0.66f,
+        map = { mapModifier ->
+            RouteMap(
+                route = rankedStations.baseRoute,
+                candidateStations = orderedCandidates,
+                selectedCandidateStationId = selectedStationId,
+                modifier = mapModifier,
             )
-        }
-        if (rankedStations.candidates.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.62f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("Nessuna stazione rispetta il limite impostato.")
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.62f),
-            ) {
-                itemsIndexed(
-                    items = orderedCandidates,
-                    key = { _, station -> station.mimitStationId },
-                ) { index, station ->
-                    CandidateCard(
-                        station = station,
-                        displayRank = index + 1,
-                        priceTier = priceTiers[station.mimitStationId],
-                        predictiveStation = predictiveSuggestion
-                            ?.candidates
-                            ?.firstOrNull {
-                                it.station.mimitStationId == station.mimitStationId
+        },
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false),
+            contentPadding = PaddingValues(start = CompassScreenPadding, end = CompassScreenPadding, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "candidate-header") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompassTitleBlock(
+                        if (predictiveSuggestion == null) {
+                            "${rankedStations.candidates.size} stazioni idonee"
+                        } else {
+                            "${rankedStations.candidates.size} stazioni raggiungibili"
+                        },
+                        listOfNotNull(
+                            rankedStationsLimits(rankedStations),
+                            predictiveSuggestion?.let { suggestion ->
+                                "Utilizzabili ${formatKilometers(suggestion.rangeBasis.usableRangeBeforeReserveKm)} prima della riserva"
                             },
-                        selecting = pendingStation?.mimitStationId == station.mimitStationId,
-                        enabled = cngAvailable && pendingStation == null,
-                        onHighlight = { selectedStationId = station.mimitStationId },
-                        onChoose = { onSelect(station) },
+                        ).joinToString("\n"),
                     )
+                    message?.let { InlineError(message = it) }
+                    if (rankedStations.candidates.isEmpty()) {
+                        CompassNotice("Nessuna stazione rispetta il limite impostato.")
+                    }
                 }
+            }
+            itemsIndexed(
+                items = orderedCandidates,
+                key = { _, station -> station.mimitStationId },
+            ) { index, station ->
+                CandidateCard(
+                    station = station,
+                    displayRank = index + 1,
+                    priceTier = priceTiers[station.mimitStationId],
+                    predictiveStation = predictiveSuggestion
+                        ?.candidates
+                        ?.firstOrNull {
+                            it.station.mimitStationId == station.mimitStationId
+                        },
+                    selecting = pendingStation?.mimitStationId == station.mimitStationId,
+                    highlighted = selectedStationId == station.mimitStationId,
+                    enabled = cngAvailable && pendingStation == null,
+                    onHighlight = { selectedStationId = station.mimitStationId },
+                    onChoose = { onSelect(station) },
+                )
             }
         }
     }
@@ -551,39 +492,41 @@ internal fun CandidateCard(
     enabled: Boolean,
     onHighlight: () -> Unit,
     onChoose: () -> Unit,
+    highlighted: Boolean = false,
 ) {
     val uriHandler = LocalUriHandler.current
-    Card(
+    Surface(
         onClick = onHighlight,
         enabled = enabled,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = MaterialTheme.shapes.large,
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                Row(modifier = Modifier.weight(1f)) {
-                    RankingBadge(displayRank)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            station.name ?: "Stazione MIMIT ${station.mimitStationId}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            listOfNotNull(station.municipality, station.province).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                RankingBadge(displayRank)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        station.name ?: "Stazione MIMIT ${station.mimitStationId}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        listOfNotNull(station.municipality, station.province).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 OpeningBadge(station.opening.state)
             }
@@ -597,22 +540,18 @@ internal fun CandidateCard(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                CandidateMetric("Deviazione", formatDetour(station.detourMinutes))
-                CandidateMetric("Da partenza", formatDistance(station.distanceFromPreviousWaypointMeters))
-                CandidateMetric("Arrivo", formatTime(station.stationEta))
-            }
-
-            Text(
-                station.opening.openingHours ?: "Orari non disponibili",
-                style = MaterialTheme.typography.bodySmall,
+            CompassStatStrip(
+                listOf(
+                    CompassStat("Deviazione", formatDetour(station.detourMinutes)),
+                    CompassStat("Da partenza", formatDistance(station.distanceFromPreviousWaypointMeters)),
+                    CompassStat("Arrivo", formatTime(station.stationEta)),
+                ),
             )
+
+            DetailLine(Icons.Rounded.Schedule, station.opening.openingHours ?: "Orari non disponibili")
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Column(
@@ -635,7 +574,6 @@ internal fun CandidateCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -646,18 +584,14 @@ internal fun CandidateCard(
                                 uriHandler.openUri("tel:${phone.filterPhoneCharacters()}")
                             },
                         ) {
+                            Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text("Chiama")
                         }
                     }
                     CompassButton(onClick = onChoose, enabled = enabled) {
                         if (selecting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .width(18.dp)
-                                    .height(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                            CompassButtonProgress(MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Calcolo…")
                         } else {
                             Text("Scegli")
@@ -670,6 +604,27 @@ internal fun CandidateCard(
 }
 
 @Composable
+private fun DetailLine(icon: ImageVector, text: String, highlighted: Boolean = false) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (highlighted) FontWeight.SemiBold else null,
+            color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
 internal fun PredictiveItineraryContent(
     cngAvailable: Boolean,
     suggestion: PredictiveCngSuggestion,
@@ -678,38 +633,31 @@ internal fun PredictiveItineraryContent(
     onCalculateRoute: () -> Unit,
 ) {
     val itinerary = requireNotNull(suggestion.itinerary)
-    Column(modifier = Modifier.fillMaxSize()) {
-        RouteMap(
-            route = suggestion.baseRoute,
-            cngStops = itinerary.stops.map { it.station.location },
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.36f),
-        )
+    CompassMapSheetLayout(
+        maxSheetFraction = 0.64f,
+        map = { mapModifier ->
+            RouteMap(
+                route = suggestion.baseRoute,
+                cngStops = itinerary.stops.map { it.station.location },
+                modifier = mapModifier,
+            )
+        },
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.64f),
+                .weight(1f, fill = false),
+            contentPadding = PaddingValues(start = CompassScreenPadding, end = CompassScreenPadding, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "plan-summary") {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompassTitleBlock(
                         "${itinerary.stops.size} rifornimenti pianificati",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
                         "Ogni tappa presume un pieno fino a ${formatKilometers(suggestion.rangeBasis.effectiveCngRangeKm)}; tutte le tratte conservano ${formatKilometers(suggestion.rangeBasis.reserveCngRangeKm)} di riserva.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(
+                    CompassTag(
                         "Distanze stradali · deviazione per stazione ≤ ${formatMinutesLimit(suggestion.maximumDetourMinutes)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     message?.let { InlineError(it) }
                 }
@@ -721,49 +669,45 @@ internal fun PredictiveItineraryContent(
                 PredictiveItineraryStopCard(stop)
             }
             item(key = "destination-leg") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                CompassPaddedCard(spacing = 8.dp) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        CompassIconBadge(
+                            Icons.Rounded.Flag,
+                            container = MaterialTheme.colorScheme.primaryContainer,
+                            content = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
                         Text(
                             "Ultima tratta · destinazione",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            "${formatDistance(itinerary.destinationLeg.distanceMeters)} · arrivo ${formatTime(itinerary.destinationLeg.destinationEta)}",
-                        )
-                        Text(
-                            "Autonomia stimata all'arrivo ${formatKilometers(itinerary.destinationLeg.estimatedRemainingRangeAtArrivalKm)} · ${formatSignedKilometers(itinerary.destinationLeg.reserveMarginAtArrivalKm)} sulla riserva",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    Text(
+                        "${formatDistance(itinerary.destinationLeg.distanceMeters)} · arrivo ${formatTime(itinerary.destinationLeg.destinationEta)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    DetailLine(
+                        Icons.Rounded.LocalGasStation,
+                        "Autonomia stimata all'arrivo ${formatKilometers(itinerary.destinationLeg.estimatedRemainingRangeAtArrivalKm)} · ${formatSignedKilometers(itinerary.destinationLeg.reserveMarginAtArrivalKm)} sulla riserva",
+                        highlighted = true,
+                    )
                 }
             }
-            item(key = "calculate-route") {
-                CompassButton(
-                    onClick = onCalculateRoute,
-                    enabled = cngAvailable && !calculating,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                ) {
-                    if (calculating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Verifico tutte le tratte…")
-                    } else {
-                        Text("Calcola percorso con ${itinerary.stops.size} soste")
-                    }
+        }
+        CompassSheetActions {
+            CompassButton(
+                onClick = onCalculateRoute,
+                enabled = cngAvailable && !calculating,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (calculating) {
+                    CompassButtonProgress(MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Verifico tutte le tratte…")
+                } else {
+                    Text("Calcola percorso con ${itinerary.stops.size} soste")
                 }
             }
         }
@@ -773,66 +717,62 @@ internal fun PredictiveItineraryContent(
 @Composable
 internal fun PredictiveItineraryStopCard(stop: PredictiveItineraryStop) {
     val uriHandler = LocalUriHandler.current
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
+    CompassPaddedCard(spacing = 8.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Rifornimento ${stop.sequence} · ${stop.station.name ?: "MIMIT ${stop.station.mimitStationId}"}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        listOfNotNull(
-                            stop.station.municipality,
-                            stop.station.province,
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                OpeningBadge(stop.opening.state)
-            }
-            Text(
-                "Tratta precedente ${formatDistance(stop.legDistanceMeters)} · arrivo ${formatTime(stop.arrivalAt)}",
+            CompassNumberBadge(
+                "${stop.sequence}",
+                container = MaterialTheme.colorScheme.tertiaryContainer,
+                content = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            Text(
-                "Autonomia all'arrivo ${formatKilometers(stop.estimatedRemainingRangeAtArrivalKm)} · ${formatSignedKilometers(stop.reserveMarginAtArrivalKm)} sulla riserva",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                stop.opening.openingHours ?: "Orari non disponibili",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            stop.price?.let { price ->
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "${formatPrice(price)} · rilevato ${formatDateTime(price.observedAt)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    "Rifornimento ${stop.sequence} · ${stop.station.name ?: "MIMIT ${stop.station.mimitStationId}"}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            } ?: Text(
-                "Prezzo ${LocalPlanningFuel.current.abbreviation} non disponibile",
+                Text(
+                    listOfNotNull(
+                        stop.station.municipality,
+                        stop.station.province,
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OpeningBadge(stop.opening.state)
+        }
+        Text(
+            "Tratta precedente ${formatDistance(stop.legDistanceMeters)} · arrivo ${formatTime(stop.arrivalAt)}",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        DetailLine(
+            Icons.Rounded.LocalGasStation,
+            "Autonomia all'arrivo ${formatKilometers(stop.estimatedRemainingRangeAtArrivalKm)} · ${formatSignedKilometers(stop.reserveMarginAtArrivalKm)} sulla riserva",
+            highlighted = true,
+        )
+        DetailLine(Icons.Rounded.Schedule, stop.opening.openingHours ?: "Orari non disponibili")
+        stop.price?.let { price ->
+            Text(
+                "${formatPrice(price)} · rilevato ${formatDateTime(price.observedAt)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            stop.phone?.let { phone ->
-                CompassTextButton(
-                    onClick = { uriHandler.openUri("tel:${phone.filterPhoneCharacters()}") },
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    Text("Chiama")
-                }
+        } ?: Text(
+            "Prezzo ${LocalPlanningFuel.current.abbreviation} non disponibile",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        stop.phone?.let { phone ->
+            CompassTextButton(
+                onClick = { uriHandler.openUri("tel:${phone.filterPhoneCharacters()}") },
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Chiama")
             }
         }
     }
@@ -844,65 +784,60 @@ internal fun PredictiveStatusContent(
     onChangeInputs: () -> Unit,
     onUseGasolineFallback: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        RouteMap(
-            route = suggestion.baseRoute,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.48f),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.52f)
-                .padding(20.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+    val status = predictiveStatusCopy(suggestion.state, LocalPlanningFuel.current)
+    val tone = when (suggestion.state) {
+        org.compass.cng.domain.model.PredictiveSuggestionState.NOT_NEEDED -> CompassNoticeTone.SUCCESS
+        org.compass.cng.domain.model.PredictiveSuggestionState.GASOLINE_FALLBACK -> CompassNoticeTone.INFO
+        else -> CompassNoticeTone.WARNING
+    }
+    CompassMapSheetLayout(
+        map = { mapModifier -> RouteMap(route = suggestion.baseRoute, modifier = mapModifier) },
+    ) {
+        CompassSheetBody(modifier = Modifier.weight(1f, fill = false)) {
+            CompassTitleBlock(status.first)
+            CompassNotice(status.second, tone = tone)
+            CompassStatStrip(
+                listOf(
+                    CompassStat("Residua stimata", formatKilometers(suggestion.rangeBasis.estimatedRemainingCngRangeKm)),
+                    CompassStat("Riserva", formatKilometers(suggestion.rangeBasis.reserveCngRangeKm)),
+                ),
+            )
+            CompassStatStrip(
+                listOf(
+                    CompassStat("Percorso rimanente", formatKilometers(suggestion.rangeBasis.remainingRouteDistanceKm)),
+                    CompassStat("Utilizzabile", formatKilometers(suggestion.rangeBasis.usableRangeBeforeReserveKm)),
+                ),
+            )
+            Text(
+                "Stima fornita dal conducente",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            suggestion.gasolineFallback?.let { fallback ->
+                DetailLine(
+                    Icons.Rounded.LocalGasStation,
+                    "Benzina necessaria stimata " +
+                        "${formatKilometers(fallback.requiredGasolineRangeKm)} · " +
+                        "margine sulla riserva " +
+                        formatKilometers(fallback.gasolineMarginAtDestinationKm),
+                    highlighted = true,
+                )
+            }
+        }
+        CompassSheetActions {
+            if (suggestion.gasolineFallback != null) {
+                CompassButton(
+                    onClick = onUseGasolineFallback,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    val status = predictiveStatusCopy(suggestion.state, LocalPlanningFuel.current)
-                    Text(
-                        status.first,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(status.second)
-                    Text(
-                        "Residua stimata ${formatKilometers(suggestion.rangeBasis.estimatedRemainingCngRangeKm)} · riserva ${formatKilometers(suggestion.rangeBasis.reserveCngRangeKm)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "Percorso rimanente ${formatKilometers(suggestion.rangeBasis.remainingRouteDistanceKm)} · intervallo utilizzabile ${formatKilometers(suggestion.rangeBasis.usableRangeBeforeReserveKm)}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Text(
-                        "Stima fornita dal conducente",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    suggestion.gasolineFallback?.let { fallback ->
-                        Text(
-                            "Benzina necessaria stimata " +
-                                "${formatKilometers(fallback.requiredGasolineRangeKm)} · " +
-                                "margine sulla riserva " +
-                                formatKilometers(fallback.gasolineMarginAtDestinationKm),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        CompassButton(
-                            onClick = onUseGasolineFallback,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Continua con fallback benzina")
-                        }
-                    }
-                    CompassButton(onClick = onChangeInputs, modifier = Modifier.fillMaxWidth()) {
-                        Text("Modifica autonomia")
-                    }
+                    Text("Continua con fallback benzina")
+                }
+                CompassOutlinedButton(onClick = onChangeInputs, modifier = Modifier.fillMaxWidth()) {
+                    Text("Modifica autonomia")
+                }
+            } else {
+                CompassButton(onClick = onChangeInputs, modifier = Modifier.fillMaxWidth()) {
+                    Text("Modifica autonomia")
                 }
             }
         }
@@ -932,47 +867,25 @@ internal val RouteTravelMode.icon: ImageVector
 
 @Composable
 internal fun RouteSummary(route: RoutePreview, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            SummaryValue(label = "Distanza", value = formatDistance(route.distanceMeters))
-            SummaryValue(label = "Durata", value = formatDuration(route.durationSeconds))
+    CompassStatStrip(
+        stats = buildList {
+            add(CompassStat("Distanza", formatDistance(route.distanceMeters)))
+            add(CompassStat("Durata", formatDuration(route.durationSeconds)))
             if (route.travelMode != RouteTravelMode.DRIVING) {
-                SummaryValue(label = "Modalità", value = route.travelMode.label)
+                add(CompassStat("Modalità", route.travelMode.label))
             }
-        }
-    }
-}
-
-@Composable
-internal fun SummaryValue(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+        },
+        modifier = modifier,
+    )
 }
 
 @Composable
 internal fun RankingBadge(rank: Int) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = MaterialTheme.shapes.small,
-    ) {
-        Text(
-            "#$rank",
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-        )
-    }
+    CompassNumberBadge(
+        "#$rank",
+        container = MaterialTheme.colorScheme.primaryContainer,
+        content = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
 }
 
 @Composable
@@ -991,19 +904,11 @@ internal fun OpeningBadge(state: OpeningState) {
         )
         OpeningState.UNKNOWN -> Triple(
             "Orario sconosciuto",
-            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Surface(color = containerColor, shape = MaterialTheme.shapes.small) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-            fontWeight = FontWeight.Bold,
-        )
-    }
+    CompassTag(label, container = containerColor, content = contentColor)
 }
 
 @Composable
@@ -1015,13 +920,12 @@ internal fun CandidatePrice(price: CngPrice, tier: CandidatePriceTier) {
         CandidatePriceTier.SECOND_CHEAPEST ->
             semanticColors.warningContainer to semanticColors.onWarningContainer
         CandidatePriceTier.OTHER ->
-            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(
         color = containerColor,
         contentColor = contentColor,
         shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.wrapContentWidth(),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -1041,22 +945,10 @@ internal fun CandidatePrice(price: CngPrice, tier: CandidatePriceTier) {
     }
 }
 
-@Composable
-internal fun CandidateMetric(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
+/** Error or status message shown inline in planner screens. */
 @Composable
 internal fun InlineError(message: String, modifier: Modifier = Modifier) {
-    Text(
-        message,
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = modifier,
-    )
+    CompassNotice(message = message, modifier = modifier, tone = CompassNoticeTone.ERROR)
 }
 
 internal fun rankedStationsLimits(rankedStations: RankedCngStations): String =

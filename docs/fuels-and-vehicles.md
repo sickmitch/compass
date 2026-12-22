@@ -8,7 +8,7 @@ e `fuel:lpg=yes`.
 
 Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
 Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
-**Impostazioni → Gestione → Carburante di riferimento** per cambiarla.
+**Impostazioni → Carburante** per cambiarla.
 In **I miei veicoli** puoi salvare più veicoli e sceglierne uno. Il veicolo
 selezionato determina carburante e autonomie piene per i nuovi viaggi.
 **Nessun veicolo** ripristina la preferenza manuale. L'autonomia residua va

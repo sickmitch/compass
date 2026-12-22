@@ -149,6 +149,5 @@ internal fun predictiveStatusCopy(state: PredictiveSuggestionState, fuel: FuelTy
 
 internal fun String.filterPhoneCharacters(): String = filter { it.isDigit() || it == '+' }
 
-internal val TRIP_LOCATION_OPTION_HEIGHT = 56.dp
 internal val TRIP_COMPACT_BUTTON_PADDING = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
 internal const val CNG_CANDIDATE_UI_LOG_TAG = "CompassCngCandidates"

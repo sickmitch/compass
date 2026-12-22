@@ -18,7 +18,7 @@ The search microphone transcribes Italian locally with NVIDIA FastConformer INT8
 Sherpa-ONNX. Tap once to listen and again to finish early. The transcript fills the field
 and starts suggestions. The user selects the result, including exact local favorites.
 Model download and removal, permissions, privacy information and licenses are in
-**Impostazioni generali → Ricerca vocale**. The download is about 174 MB.
+**Impostazioni → Ricerca vocale**. The download is about 174 MB.
 
 The handset microphone is used even with a Bluetooth headset. External places use the
 existing online search, and explicit metano requests open CNG planning for an existing
@@ -47,13 +47,31 @@ cards share that palette. See [visibility checks](enforcement.md#device-checks).
 
 ## Impostazioni
 
-Open the gear icon to expand sections on one scrollable screen. Several sections can stay open at once.
+The gear icon opens a settings home grouped into **Aspetto e guida**, **Viaggio**, **Dati e
+connessione** and **Sistema**. Each row shows its current value and opens a dedicated page; Back
+returns to the home, then to the screen that opened the settings.
 
 - **Tema** selects Sistema, Chiaro, Scuro or Automatico.
-- **Percorso** controls spoken guidance and highways. With highways enabled, Compass asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice. **Routing offline** manages area subscriptions, updates, ZIP import and removal.
+- **Percorso** controls highways and spoken guidance. With highways enabled, Compass asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice.
 - **Ricerca vocale** manages the offline model, microphone permission and complete licenses.
-- **Gestione** opens saved places and the server connection.
+- **Carburante**, **I miei veicoli** and **Luoghi preferiti** manage the reference fuel, vehicle profiles and saved places.
+- **Routing offline** manages area subscriptions, updates, ZIP import and removal.
+- **Connessione al server** edits the backend connection or the Compass account.
 - **Info** shows client and backend versions, the server and its status. Use **Verifica aggiornamenti** in the release build to check GitHub Releases.
+- **Debug** copies the per-session diagnostic logs.
+
+## Screen layout and navigation
+
+Every non-map screen shares one top bar (Back, title, offline indicator, settings) and the same
+cards, list rows and bottom actions. Trip-planning screens that show the route keep the map on top
+with a rounded sheet for details and actions. Active navigation and free follow keep their
+full-screen map layout.
+
+Trip creation (endpoints, search, favorites, map picking, stops, fuel planning and the final
+summary) shows a three-step indicator and a close button that returns to the map, asking for
+confirmation when a route is already calculated. Back moves one step at a time and never cycles:
+from **Crea viaggio** it returns to the map, except when the endpoint editor was opened from an
+existing trip, where it returns once to that trip.
 
 ## Build and local validation
 
