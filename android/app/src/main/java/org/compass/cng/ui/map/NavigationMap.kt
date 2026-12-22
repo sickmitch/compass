@@ -50,6 +50,7 @@ import org.maplibre.android.gestures.StandardScaleGestureDetector
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.expressions.Expression.interpolate
@@ -116,8 +117,11 @@ fun NavigationMap(
         }
     }
     val renderer = remember(routeGeometry, cameraController, puck) {
-        routeGeometry?.let { NavigationFrameRenderer(it, cameraController, puck) }
+        routeGeometry?.let {
+            NavigationFrameRenderer(it, cameraController, puck, NavigationRouteLine(route.geometry))
+        }
     }
+    val currentRenderer by rememberUpdatedState(renderer)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scaleGestureActive = remember(mapView) { mutableStateOf(false) }
     val manualFollowZoom = remember(mapView) { mutableStateOf<Double?>(null) }
@@ -247,27 +251,38 @@ fun NavigationMap(
                 val remainingPoints = portions.remaining.map(::point)
                 val travelledPoints = portions.travelled.map(::point)
                 val firstMapLabelLayerId = style.layers.firstOrNull { it is SymbolLayer }?.id
-                style.addSource(GeoJsonSource(REMAINING_SOURCE, lineFeature(remainingPoints)))
-                val remainingLayer = LineLayer(REMAINING_LAYER, REMAINING_SOURCE).withProperties(
-                        lineColor(appearance.navigationRouteColor()),
-                        lineWidth(NAVIGATION_REMAINING_ROUTE_WIDTH),
-                        lineCap(LINE_CAP_ROUND),
-                        lineJoin(LINE_JOIN_ROUND),
-                    )
-                if (firstMapLabelLayerId == null) {
-                    style.addLayer(remainingLayer)
-                } else {
-                    style.addLayerBelow(remainingLayer, firstMapLabelLayerId)
+                fun addRouteLayer(layer: Layer) {
+                    if (firstMapLabelLayerId == null) {
+                        style.addLayer(layer)
+                    } else {
+                        style.addLayerBelow(layer, firstMapLabelLayerId)
+                    }
                 }
+                // The frame renderer splits both lines at the animated puck; until its first
+                // frame they are split at the last matched fix.
+                style.addSource(GeoJsonSource(REMAINING_SOURCE, lineFeature(remainingPoints)))
+                style.addSource(GeoJsonSource(REMAINING_HEAD_SOURCE, FeatureCollection.fromFeatures(emptyList())))
+                listOf(REMAINING_LAYER to REMAINING_SOURCE, REMAINING_HEAD_LAYER to REMAINING_HEAD_SOURCE)
+                    .forEach { (layerId, sourceId) ->
+                        addRouteLayer(
+                            LineLayer(layerId, sourceId).withProperties(
+                                lineColor(appearance.navigationRouteColor()),
+                                lineWidth(NAVIGATION_REMAINING_ROUTE_WIDTH),
+                                lineCap(LINE_CAP_ROUND),
+                                lineJoin(LINE_JOIN_ROUND),
+                            ),
+                        )
+                    }
                 style.addImage(
                     NAVIGATION_ROUTE_CHEVRON_IMAGE,
                     requireNotNull(
                         mapView.context.getDrawable(R.drawable.ic_route_direction_chevron),
                     ),
                 )
+                style.addSource(GeoJsonSource(DIRECTION_SOURCE, lineFeature(remainingPoints)))
                 val remainingDirectionLayer = SymbolLayer(
                     REMAINING_DIRECTION_LAYER,
-                    REMAINING_SOURCE,
+                    DIRECTION_SOURCE,
                 ).withProperties(
                     symbolPlacement(SYMBOL_PLACEMENT_LINE),
                     symbolSpacing(NAVIGATION_ROUTE_CHEVRON_SPACING),
@@ -279,28 +294,21 @@ fun NavigationMap(
                     iconAllowOverlap(true),
                     iconIgnorePlacement(true),
                 )
-                if (firstMapLabelLayerId == null) {
-                    style.addLayer(remainingDirectionLayer)
-                } else {
-                    style.addLayerBelow(remainingDirectionLayer, firstMapLabelLayerId)
-                }
-                style.addSource(
-                    GeoJsonSource(
-                        TRAVELLED_SOURCE,
-                        lineFeature(travelledPoints),
-                    ),
-                )
-                val travelledLayer = LineLayer(TRAVELLED_LAYER, TRAVELLED_SOURCE).withProperties(
-                        lineColor(appearance.palette.travelledRoute),
-                        lineWidth(7f),
-                        lineCap(LINE_CAP_ROUND),
-                        lineJoin(LINE_JOIN_ROUND),
-                    )
-                if (firstMapLabelLayerId == null) {
-                    style.addLayer(travelledLayer)
-                } else {
-                    style.addLayerBelow(travelledLayer, firstMapLabelLayerId)
-                }
+                addRouteLayer(remainingDirectionLayer)
+                style.addSource(GeoJsonSource(TRAVELLED_SOURCE, lineFeature(travelledPoints)))
+                style.addSource(GeoJsonSource(TRAVELLED_HEAD_SOURCE, FeatureCollection.fromFeatures(emptyList())))
+                // Above the direction chevrons, which still start at the last matched fix.
+                listOf(TRAVELLED_LAYER to TRAVELLED_SOURCE, TRAVELLED_HEAD_LAYER to TRAVELLED_HEAD_SOURCE)
+                    .forEach { (layerId, sourceId) ->
+                        addRouteLayer(
+                            LineLayer(layerId, sourceId).withProperties(
+                                lineColor(appearance.palette.travelledRoute),
+                                lineWidth(7f),
+                                lineCap(LINE_CAP_ROUND),
+                                lineJoin(LINE_JOIN_ROUND),
+                            ),
+                        )
+                    }
                 val stopFeatures = route.fuelStops.map { stop ->
                     Feature.fromGeometry(
                         Point.fromLngLat(stop.location.longitude, stop.location.latitude),
@@ -394,8 +402,7 @@ fun NavigationMap(
                         iconIgnorePlacement(true),
                     ),
                 )
-                renderer?.requestFrame()
-
+                currentRenderer?.requestFrame()
             }
         }
     }
@@ -420,9 +427,8 @@ fun NavigationMap(
     }
 
     LaunchedEffect(mapView, route.routeId, route.geometry, state.snappedLocation, state.currentRouteSegmentIndex) {
-        val (travelled, remaining) = withContext(Dispatchers.Default) {
-            val portions = state.routePortions()
-            lineFeature(portions.travelled.map(::point)) to lineFeature(portions.remaining.map(::point))
+        val remaining = withContext(Dispatchers.Default) {
+            lineFeature(state.routePortions().remaining.map(::point))
         }
         mapView.getMapAsync { map ->
             if (currentNavigationState.route?.routeId != route.routeId ||
@@ -430,8 +436,9 @@ fun NavigationMap(
                 currentNavigationState.currentRouteSegmentIndex != state.currentRouteSegmentIndex ||
                 currentNavigationState.snappedLocation != state.snappedLocation) return@getMapAsync
             val style = map.style ?: return@getMapAsync
-            style.getSourceAs<GeoJsonSource>(TRAVELLED_SOURCE)?.setGeoJson(travelled)
-            style.getSourceAs<GeoJsonSource>(REMAINING_SOURCE)?.setGeoJson(remaining)
+            // The route lines follow the animated puck (NavigationRouteLine); only the direction
+            // chevrons are anchored to the matched fix.
+            style.getSourceAs<GeoJsonSource>(DIRECTION_SOURCE)?.setGeoJson(remaining)
         }
     }
 
@@ -574,7 +581,7 @@ internal fun filterMapPoisForNavigation(style: Style): Int {
 private fun point(coordinate: org.compass.cng.domain.model.Coordinate): Point =
     Point.fromLngLat(coordinate.longitude, coordinate.latitude)
 
-private fun lineFeature(points: List<Point>): Feature {
+internal fun lineFeature(points: List<Point>): Feature {
     val safePoints = when {
         points.size >= 2 -> points
         points.size == 1 -> listOf(points.first(), points.first())
@@ -770,11 +777,12 @@ private fun navigationCalloutBitmap(
     return bitmap
 }
 
-private const val REMAINING_SOURCE = "navigation-remaining-source"
 private const val REMAINING_LAYER = "navigation-remaining-layer"
+private const val REMAINING_HEAD_LAYER = "navigation-remaining-head-layer"
+private const val DIRECTION_SOURCE = "navigation-direction-source"
 private const val REMAINING_DIRECTION_LAYER = "navigation-remaining-direction-layer"
-private const val TRAVELLED_SOURCE = "navigation-travelled-source"
 private const val TRAVELLED_LAYER = "navigation-travelled-layer"
+private const val TRAVELLED_HEAD_LAYER = "navigation-travelled-head-layer"
 private const val NAVIGATION_ROUTE_CHEVRON_IMAGE = "compass-navigation-route-chevron"
 private const val FUEL_STOPS_SOURCE = "navigation-fuel-stops-source"
 private const val FUEL_STOPS_LAYER = "navigation-fuel-stops-layer"

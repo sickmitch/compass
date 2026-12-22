@@ -111,34 +111,37 @@ internal fun PreviewContent(
                 },
             )
             RouteSummary(route = route)
-            val actions = buildList {
-                add(PreviewAction("Cambia percorso", Icons.AutoMirrored.Rounded.AltRoute, true, onEditRoute))
-                add(PreviewAction("Aggiungi tappe", Icons.Rounded.AddLocationAlt, true, onAddIntermediateStops))
-                if (route.travelMode == RouteTravelMode.DRIVING) {
-                    add(PreviewAction("Piano ${fuel.abbreviation}", Icons.Rounded.Tune, cngAvailable, onExtendedPlanning))
-                }
+        }
+        val actions = buildList {
+            add(PreviewAction("Cambia percorso", Icons.AutoMirrored.Rounded.AltRoute, true, onEditRoute))
+            add(PreviewAction("Aggiungi tappe", Icons.Rounded.AddLocationAlt, true, onAddIntermediateStops))
+            if (route.travelMode == RouteTravelMode.DRIVING) {
+                add(PreviewAction("Piano ${fuel.abbreviation}", Icons.Rounded.Tune, cngAvailable, onExtendedPlanning))
+                add(PreviewAction("Percorso diretto", Icons.Rounded.Navigation, true, onStartNavigation, primary = true))
+            } else {
+                add(
+                    PreviewAction(
+                        "Avvia navigazione ${route.travelMode.navigationLabel}",
+                        route.travelMode.icon,
+                        true,
+                        onStartNavigation,
+                        primary = true,
+                    ),
+                )
             }
+        }
+        // Every choice, starting included, is one equal tile resting at the bottom of the sheet.
+        CompassSheetActions {
             CompassTileGrid(actions) { action, tileModifier ->
                 CompassChoiceTile(
                     label = action.label,
                     icon = action.icon,
                     enabled = action.enabled,
                     onClick = action.onClick,
+                    container = if (action.primary) MaterialTheme.colorScheme.primary else null,
+                    contentColor = if (action.primary) MaterialTheme.colorScheme.onPrimary else null,
                     modifier = tileModifier,
                 )
-            }
-        }
-        CompassSheetActions {
-            CompassButton(onClick = onStartNavigation, modifier = Modifier.fillMaxWidth()) {
-                if (route.travelMode == RouteTravelMode.DRIVING) {
-                    Icon(Icons.Rounded.Navigation, contentDescription = null)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Percorso diretto")
-                } else {
-                    Icon(route.travelMode.icon, contentDescription = null)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Avvia navigazione ${route.travelMode.navigationLabel}")
-                }
             }
         }
     }
@@ -149,6 +152,7 @@ private data class PreviewAction(
     val icon: ImageVector,
     val enabled: Boolean,
     val onClick: () -> Unit,
+    val primary: Boolean = false,
 )
 
 @Composable

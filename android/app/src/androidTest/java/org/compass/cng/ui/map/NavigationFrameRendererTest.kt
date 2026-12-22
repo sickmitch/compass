@@ -60,7 +60,9 @@ class NavigationFrameRendererTest {
                 mapView.onCreate(Bundle())
                 mapView.onStart()
                 mapView.onResume()
-                renderer = NavigationFrameRenderer(VisualRoute(route.geometry, origin), camera, puck)
+                renderer = NavigationFrameRenderer(
+                    VisualRoute(route.geometry, origin), camera, puck, NavigationRouteLine(route.geometry),
+                )
                 mapView.getMapAsync { ready ->
                     map = ready
                     map.setStyle(org.maplibre.android.maps.Style.Builder().fromJson(EMPTY_STYLE)) {

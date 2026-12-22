@@ -9,6 +9,20 @@ import kotlin.math.abs
 
 class NavigationVisualMotionTest {
     @Test
+    fun segmentAtLocatesTheSegmentContainingTheDistance() {
+        val route = VisualRoute(listOf(at(0.0), at(100.0), at(150.0), at(400.0)), at(0.0))
+
+        assertEquals(0, route.segmentAt(-5.0))
+        assertEquals(0, route.segmentAt(40.0))
+        assertEquals(1, route.segmentAt(101.0))
+        assertEquals(1, route.segmentAt(120.0))
+        assertEquals(2, route.segmentAt(151.0))
+        // The last vertex still belongs to the final segment, so its end vertex exists.
+        assertEquals(2, route.segmentAt(route.length))
+        assertEquals(2, route.segmentAt(route.length + 50.0))
+    }
+
+    @Test
     fun steadySpeedSurvivesRegularAndIrregularFixes() {
         for (intervals in listOf(listOf(500), listOf(340, 630, 400, 710))) {
             val replay = Replay()
