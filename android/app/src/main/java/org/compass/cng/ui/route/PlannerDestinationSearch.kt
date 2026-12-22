@@ -14,7 +14,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocationCity
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import org.compass.cng.ui.theme.CompassButtonProgress
+import org.compass.cng.ui.theme.CompassIconBadge
+import org.compass.cng.ui.theme.CompassNotice
+import org.compass.cng.ui.theme.CompassPaddedCard
+import org.compass.cng.ui.theme.CompassScreenPadding
+import org.compass.cng.ui.theme.CompassSectionHeader
+import org.compass.cng.ui.theme.CompassTitleBlock
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -100,140 +115,153 @@ internal fun DestinationSearchContent(
         pendingResolvedDestination == null
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(horizontal = CompassScreenPadding, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item {
-            if (!searchAvailable) {
-                Text(PLACE_SEARCH_OFFLINE_MESSAGE, style = MaterialTheme.typography.bodyMedium)
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-            Text(
-                if (target == RouteEndpoint.INTERMEDIATE_STOP) {
-                    "Cerca lungo il percorso"
-                } else {
-                    "Indirizzo, città, attività o POI"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                enabled = searchAvailable,
-                trailingIcon = {
-                    if (searchAvailable && showVoiceControl) key(target, input.text) {
-                        org.compass.cng.voice.VoiceSearchButton(
-                            enabled = !isResolving,
-                            onQuery = { spoken ->
-                                input = input.copy(composition = null)
-                                onVoiceQuery(spoken)
-                            },
-                            onNotice = { text, settings ->
-                                val action = if (settings) "Impostazioni" else null
-                                if (voiceSnackbar.showSnackbar(text, actionLabel = action, withDismissAction = true) ==
-                                    SnackbarResult.ActionPerformed) onOpenVoiceSettings()
-                            },
-                        )
-                    }
-                },
-                value = input,
-                onValueChange = { value ->
-                    input = value
-                    if (value.composition == null) onQueryChanged(value.text)
-                },
-                label = {
-                    Text(
-                        when (target) {
-                            RouteEndpoint.ORIGIN -> "Partenza"
-                            RouteEndpoint.INTERMEDIATE_STOP -> "Cerca lungo il percorso"
-                            RouteEndpoint.DESTINATION -> "Destinazione"
-                        },
-                    )
-                },
-                placeholder = {
-                    Text(
-                        if (target == RouteEndpoint.INTERMEDIATE_STOP) "es. farmacia"
-                        else "es. Via Cappafredda, 12, Roverchiara"
-                    )
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { if (canSearch) onSearch() }),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                "Per un indirizzo separa il civico con una virgola: " +
-                    "Via Cappafredda, 12, Roverchiara.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            CompassButton(
-                onClick = onSearch,
-                enabled = canSearch,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (isBusy) "Attendi…" else "Cerca")
-            }
-            if (isBusy) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            message?.takeIf { searchAvailable || it != PLACE_SEARCH_OFFLINE_MESSAGE }?.let {
-                Spacer(modifier = Modifier.height(8.dp))
-                if (isRecoverableError) {
-                    InlineError(it)
-                    CompassTextButton(onClick = onSearch, enabled = canSearch) {
-                        Text("Riprova")
-                    }
-                } else {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        item(key = "search-form") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (!searchAvailable) {
+                    CompassNotice(PLACE_SEARCH_OFFLINE_MESSAGE, icon = Icons.Rounded.CloudOff)
                 }
-            }
-            if (results.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("Risultati forniti da Google Maps", style = MaterialTheme.typography.labelMedium)
-            }
-            pendingResolvedDestination?.let { resolved ->
-                Spacer(modifier = Modifier.height(10.dp))
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("Destinazione disponibile solo come coordinate")
+                CompassTitleBlock(
+                    if (target == RouteEndpoint.INTERMEDIATE_STOP) {
+                        "Cerca lungo il percorso"
+                    } else {
+                        "Indirizzo, città, attività o POI"
+                    },
+                    "Per un indirizzo separa il civico con una virgola: " +
+                        "Via Cappafredda, 12, Roverchiara.",
+                )
+                OutlinedTextField(
+                    enabled = searchAvailable,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchAvailable && showVoiceControl) key(target, input.text) {
+                            org.compass.cng.voice.VoiceSearchButton(
+                                enabled = !isResolving,
+                                onQuery = { spoken ->
+                                    input = input.copy(composition = null)
+                                    onVoiceQuery(spoken)
+                                },
+                                onNotice = { text, settings ->
+                                    val action = if (settings) "Impostazioni" else null
+                                    if (voiceSnackbar.showSnackbar(text, actionLabel = action, withDismissAction = true) ==
+                                        SnackbarResult.ActionPerformed) onOpenVoiceSettings()
+                                },
+                            )
+                        }
+                    },
+                    value = input,
+                    onValueChange = { value ->
+                        input = value
+                        if (value.composition == null) onQueryChanged(value.text)
+                    },
+                    label = {
                         Text(
-                            "${resolved.navigationTarget.location.latitude}, " +
-                                "${resolved.navigationTarget.location.longitude}",
-                            style = MaterialTheme.typography.bodySmall,
+                            when (target) {
+                                RouteEndpoint.ORIGIN -> "Partenza"
+                                RouteEndpoint.INTERMEDIATE_STOP -> "Cerca lungo il percorso"
+                                RouteEndpoint.DESTINATION -> "Destinazione"
+                            },
                         )
-                        CompassButton(onClick = onConfirmCoordinateOnly, enabled = searchAvailable) {
+                    },
+                    placeholder = {
+                        Text(
+                            if (target == RouteEndpoint.INTERMEDIATE_STOP) "es. farmacia"
+                            else "es. Via Cappafredda, 12, Roverchiara"
+                        )
+                    },
+                    shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { if (canSearch) onSearch() }),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                CompassButton(
+                    onClick = onSearch,
+                    enabled = canSearch,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isBusy) CompassButtonProgress(MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (isBusy) "Attendi…" else "Cerca")
+                }
+                if (isBusy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                message?.takeIf { searchAvailable || it != PLACE_SEARCH_OFFLINE_MESSAGE }?.let {
+                    if (isRecoverableError) {
+                        InlineError(it)
+                        CompassOutlinedButton(
+                            onClick = onSearch,
+                            enabled = canSearch,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Riprova")
+                        }
+                    } else {
+                        CompassNotice(it)
+                    }
+                }
+                pendingResolvedDestination?.let { resolved ->
+                    CompassPaddedCard {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CompassIconBadge(Icons.Rounded.LocationOn)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Destinazione disponibile solo come coordinate",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(
+                                    "${resolved.navigationTarget.location.latitude}, " +
+                                        "${resolved.navigationTarget.location.longitude}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        CompassButton(
+                            onClick = onConfirmCoordinateOnly,
+                            enabled = searchAvailable,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
                             Text("Usa queste coordinate")
                         }
                     }
                 }
+                if (results.isNotEmpty()) {
+                    CompassSectionHeader("Risultati", "Risultati forniti da Google Maps")
+                }
             }
         }
         itemsIndexed(results, key = { _, result -> result.id }) { _, result ->
-            Card(
+            Surface(
                 onClick = { onSelect(result) },
                 enabled = searchAvailable && !isBusy,
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    CompassIconBadge(
+                        when (result.kind) {
+                            DestinationKind.ADDRESS -> Icons.Rounded.Home
+                            DestinationKind.LOCALITY -> Icons.Rounded.LocationCity
+                            DestinationKind.BUSINESS -> Icons.Rounded.Storefront
+                            DestinationKind.UNKNOWN -> Icons.Rounded.Place
+                        },
+                    )
                     Column(
-                        modifier = Modifier.weight(1.15f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        Text(result.title, fontWeight = FontWeight.SemiBold)
+                        Text(result.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         result.subtitle?.let {
                             Text(
                                 it,
@@ -251,38 +279,32 @@ internal fun DestinationSearchContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                    }
-                    Column(
-                        modifier = Modifier.weight(0.85f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        horizontalAlignment = Alignment.End,
-                    ) {
-                        result.distanceMeters?.let { distance ->
-                            Text(
-                                "${formatDistance(distance.toDouble())} in linea d'aria",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
+                        val details = buildList {
+                            result.distanceMeters?.let { distance ->
+                                add("${formatDistance(distance.toDouble())} in linea d'aria")
+                            }
+                            result.marginalAddedDurationSeconds?.let { seconds ->
+                                add(
+                                    buildString {
+                                        append("Tempo aggiunto ")
+                                        append(formatAddedDuration(seconds))
+                                        if (result.withinTimeBudget == false) {
+                                            append(" · oltre il limite")
+                                        }
+                                    },
+                                )
+                            }
+                            if (
+                                target == RouteEndpoint.INTERMEDIATE_STOP &&
+                                result.searchIntent in setOf("specific", "ambiguous") &&
+                                result.withinTimeBudget == null
+                            ) {
+                                add("Deviazione da verificare nell'anteprima")
+                            }
                         }
-                        result.marginalAddedDurationSeconds?.let { seconds ->
+                        if (details.isNotEmpty()) {
                             Text(
-                                buildString {
-                                    append("Tempo aggiunto ")
-                                    append(formatAddedDuration(seconds))
-                                    if (result.withinTimeBudget == false) {
-                                        append(" · oltre il limite")
-                                    }
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (
-                            target == RouteEndpoint.INTERMEDIATE_STOP &&
-                            result.searchIntent in setOf("specific", "ambiguous") &&
-                            result.withinTimeBudget == null
-                        ) {
-                            Text(
-                                "Deviazione da verificare nell'anteprima",
+                                details.joinToString(" · "),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

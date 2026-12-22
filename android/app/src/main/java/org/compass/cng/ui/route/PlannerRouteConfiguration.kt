@@ -1,54 +1,57 @@
 package org.compass.cng.ui.route
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
+import org.compass.cng.ui.theme.CompassBottomBar
 import org.compass.cng.ui.theme.CompassButton
-import org.compass.cng.ui.theme.CompassOutlinedButton
+import org.compass.cng.ui.theme.CompassButtonProgress
+import org.compass.cng.ui.theme.CompassCardDivider
+import org.compass.cng.ui.theme.CompassChoiceTile
+import org.compass.cng.ui.theme.CompassIconBadge
+import org.compass.cng.ui.theme.CompassCard
+import org.compass.cng.ui.theme.CompassScreenColumn
+import org.compass.cng.ui.theme.CompassSection
+import org.compass.cng.ui.theme.CompassTileGrid
 import org.compass.cng.ui.theme.compassSemanticColors
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConfigureRouteContent(
     searchAvailable: Boolean,
@@ -91,112 +94,77 @@ internal fun ConfigureRouteContent(
     val endpointsReady = originReady && destinationReady
     val routeReady = endpointsReady && route != null &&
         !routeInputsDirty && !isCalculating
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            userScrollEnabled = false,
-            contentPadding = PaddingValues(
-                start = 24.dp,
-                top = 4.dp,
-                end = 24.dp,
-                bottom = 84.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Modalità di viaggio", style = MaterialTheme.typography.titleMedium)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        RouteTravelMode.entries.forEach { mode ->
-                            val content: @Composable RowScope.() -> Unit = {
-                                Icon(mode.icon, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(mode.label, maxLines = 1)
-                            }
-                            if (travelMode == mode) {
-                                CompassButton(
-                                    onClick = { },
-                                    modifier = Modifier.weight(1f).height(56.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                    content = content,
-                                )
-                            } else {
-                                CompassOutlinedButton(
-                                    onClick = { onTravelModeChanged(mode) },
-                                    modifier = Modifier.weight(1f).height(56.dp),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                    content = content,
-                                )
-                            }
+    Column(modifier = Modifier.fillMaxSize()) {
+        CompassScreenColumn(modifier = Modifier.weight(1f)) {
+            CompassSection("Modalità di viaggio") {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    RouteTravelMode.entries.forEachIndexed { index, mode ->
+                        SegmentedButton(
+                            selected = travelMode == mode,
+                            onClick = { if (travelMode != mode) onTravelModeChanged(mode) },
+                            shape = SegmentedButtonDefaults.itemShape(index, RouteTravelMode.entries.size),
+                            icon = {
+                                SegmentedButtonDefaults.Icon(active = travelMode == mode) {
+                                    Icon(
+                                        mode.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(SegmentedButtonDefaults.IconSize),
+                                    )
+                                }
+                            },
+                        ) {
+                            Text(mode.label, maxLines = 1)
                         }
                     }
                 }
             }
-            item {
-                RouteEndpointSelector(
-                    searchAvailable = searchAvailable,
-                    title = "Partenza",
-                    titleIcon = Icons.Rounded.Navigation,
-                    endpoint = RouteEndpoint.ORIGIN,
-                    displayName = originDisplayName,
-                    attributions = originAttributions,
-                    selectedMethod = originLocationMethod,
-                    currentLocationStatus = originCurrentLocationStatus,
-                    onSearch = onSearch,
-                    onFavorites = onFavorites,
-                    onCoordinates = onCoordinates,
-                    onUseCurrentLocation = onUseCurrentLocation,
-                )
+            CompassSection("Itinerario") {
+                CompassCard {
+                    RouteEndpointSelector(
+                        searchAvailable = searchAvailable,
+                        title = "Partenza",
+                        titleIcon = Icons.Rounded.Navigation,
+                        endpoint = RouteEndpoint.ORIGIN,
+                        displayName = originDisplayName,
+                        attributions = originAttributions,
+                        selectedMethod = originLocationMethod,
+                        currentLocationStatus = originCurrentLocationStatus,
+                        onSearch = onSearch,
+                        onFavorites = onFavorites,
+                        onCoordinates = onCoordinates,
+                        onUseCurrentLocation = onUseCurrentLocation,
+                    )
+                    CompassCardDivider()
+                    RouteEndpointSelector(
+                        searchAvailable = searchAvailable,
+                        title = "Destinazione",
+                        titleIcon = Icons.Rounded.LocationOn,
+                        endpoint = RouteEndpoint.DESTINATION,
+                        displayName = destinationDisplayName,
+                        attributions = destinationAttributions,
+                        selectedMethod = destinationLocationMethod,
+                        currentLocationStatus = destinationCurrentLocationStatus,
+                        onSearch = onSearch,
+                        onFavorites = onFavorites,
+                        onCoordinates = onCoordinates,
+                        onUseCurrentLocation = onUseCurrentLocation,
+                    )
+                }
             }
-            item {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-            item {
-                RouteEndpointSelector(
-                    searchAvailable = searchAvailable,
-                    title = "Destinazione",
-                    titleIcon = Icons.Rounded.LocationOn,
-                    endpoint = RouteEndpoint.DESTINATION,
-                    displayName = destinationDisplayName,
-                    attributions = destinationAttributions,
-                    selectedMethod = destinationLocationMethod,
-                    currentLocationStatus = destinationCurrentLocationStatus,
-                    onSearch = onSearch,
-                    onFavorites = onFavorites,
-                    onCoordinates = onCoordinates,
-                    onUseCurrentLocation = onUseCurrentLocation,
-                )
-            }
-            message?.let { text -> item { InlineError(text) } }
+            message?.let { text -> InlineError(text) }
         }
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-            tonalElevation = 3.dp,
-        ) {
+        CompassBottomBar {
             CompassButton(
                 onClick = onApply,
                 enabled = endpointsReady && !isCalculating,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                contentPadding = TRIP_COMPACT_BUTTON_PADDING,
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 if (isCalculating) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
+                    CompassButtonProgress()
                 } else {
                     Icon(Icons.AutoMirrored.Rounded.AltRoute, contentDescription = null)
+                    Spacer(modifier = Modifier.width(10.dp))
                 }
-                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     when {
                         isCalculating -> "Calcolo percorso…"
@@ -224,35 +192,34 @@ internal fun RouteEndpointSelector(
     onCoordinates: (RouteEndpoint) -> Unit,
     onUseCurrentLocation: (RouteEndpoint) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ) {
-                Box(
-                    modifier = Modifier.size(40.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(titleIcon, contentDescription = null)
-                }
-            }
-            Text(title, style = MaterialTheme.typography.titleLarge)
-        }
-        if (
-            selectedMethod != null &&
-            displayName != "Non selezionata" &&
-            selectedMethod != RouteLocationMethod.CURRENT_LOCATION
-        ) {
+    val hasNamedSelection = selectedMethod != null &&
+        displayName != "Non selezionata" &&
+        selectedMethod != RouteLocationMethod.CURRENT_LOCATION
+    Column(
+        modifier = Modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (hasNamedSelection) {
             SelectedEndpointCard(
                 title = title,
+                titleIcon = titleIcon,
                 displayName = displayName,
-                method = selectedMethod,
+                method = requireNotNull(selectedMethod),
                 attributions = attributions,
+            )
+        } else {
+            EndpointHeading(
+                title = title,
+                icon = titleIcon,
+                value = when {
+                    selectedMethod == RouteLocationMethod.CURRENT_LOCATION &&
+                        currentLocationStatus == CurrentLocationAcquisitionStatus.SUCCESS ->
+                        "Posizione attuale"
+                    selectedMethod == RouteLocationMethod.CURRENT_LOCATION &&
+                        currentLocationStatus == CurrentLocationAcquisitionStatus.ACQUIRING ->
+                        "Rilevamento della posizione…"
+                    else -> "Non selezionata"
+                },
             )
         }
         val methods = listOf(
@@ -261,80 +228,78 @@ internal fun RouteEndpointSelector(
             RouteLocationMethod.SEARCH,
             RouteLocationMethod.COORDINATES,
         )
-        val choose: (RouteLocationMethod) -> Unit = { method ->
-            when (method) {
-                RouteLocationMethod.CURRENT_LOCATION -> onUseCurrentLocation(endpoint)
-                RouteLocationMethod.SEARCH -> onSearch(endpoint)
-                RouteLocationMethod.COORDINATES -> onCoordinates(endpoint)
-                RouteLocationMethod.FAVORITES -> onFavorites(endpoint)
-                RouteLocationMethod.FUEL_STATION -> Unit // set from the follow-mode list only
+        CompassTileGrid(methods) { method, tileModifier ->
+            if (method == RouteLocationMethod.CURRENT_LOCATION) {
+                CurrentLocationChoiceButton(
+                    selected = method == selectedMethod,
+                    status = currentLocationStatus,
+                    modifier = tileModifier,
+                    onClick = { onUseCurrentLocation(endpoint) },
+                )
+            } else {
+                CompassChoiceTile(
+                    label = method.choiceLabel,
+                    icon = method.choiceIcon,
+                    selected = method == selectedMethod,
+                    enabled = method != RouteLocationMethod.SEARCH || searchAvailable,
+                    modifier = tileModifier,
+                    onClick = {
+                        when (method) {
+                            RouteLocationMethod.SEARCH -> onSearch(endpoint)
+                            RouteLocationMethod.COORDINATES -> onCoordinates(endpoint)
+                            RouteLocationMethod.FAVORITES -> onFavorites(endpoint)
+                            RouteLocationMethod.CURRENT_LOCATION -> onUseCurrentLocation(endpoint)
+                            RouteLocationMethod.FUEL_STATION -> Unit // set from the follow-mode list only
+                        }
+                    },
+                )
             }
         }
-        methods.chunked(2).forEach { rowMethods ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                rowMethods.forEach { method ->
-                    val label = when (method) {
-                        RouteLocationMethod.CURRENT_LOCATION -> "Posizione attuale"
-                        RouteLocationMethod.FAVORITES -> "Posizioni preferite"
-                        RouteLocationMethod.SEARCH -> "Ricerca"
-                        RouteLocationMethod.COORDINATES -> "Selezione dalla mappa"
-                        RouteLocationMethod.FUEL_STATION -> "Distributore"
-                    }
-                    val icon = when (method) {
-                        RouteLocationMethod.CURRENT_LOCATION -> Icons.Rounded.MyLocation
-                        RouteLocationMethod.FAVORITES -> Icons.Rounded.BookmarkBorder
-                        RouteLocationMethod.SEARCH -> Icons.Rounded.Search
-                        RouteLocationMethod.COORDINATES -> Icons.Rounded.Map
-                        RouteLocationMethod.FUEL_STATION -> Icons.Rounded.LocalGasStation
-                    }
-                    if (method == RouteLocationMethod.CURRENT_LOCATION) {
-                        CurrentLocationChoiceButton(
-                            selected = method == selectedMethod,
-                            status = currentLocationStatus,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(TRIP_LOCATION_OPTION_HEIGHT),
-                            onClick = { onUseCurrentLocation(endpoint) },
-                        )
-                    } else if (method == selectedMethod) {
-                        CompassButton(
-                            enabled = method != RouteLocationMethod.SEARCH || searchAvailable,
-                            onClick = { choose(method) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(TRIP_LOCATION_OPTION_HEIGHT),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.compassSemanticColors.successContainer,
-                                contentColor = MaterialTheme.compassSemanticColors.onSuccessContainer,
-                            ),
-                            contentPadding = TRIP_COMPACT_BUTTON_PADDING,
-                        ) {
-                            Icon(icon, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    } else {
-                        CompassOutlinedButton(
-                            enabled = method != RouteLocationMethod.SEARCH || searchAvailable,
-                            onClick = { choose(method) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(TRIP_LOCATION_OPTION_HEIGHT),
-                            contentPadding = TRIP_COMPACT_BUTTON_PADDING,
-                        ) {
-                            Icon(icon, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-                if (rowMethods.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
+    }
+}
+
+private val RouteLocationMethod.choiceLabel: String
+    get() = when (this) {
+        RouteLocationMethod.CURRENT_LOCATION -> "Posizione attuale"
+        RouteLocationMethod.FAVORITES -> "Posizioni preferite"
+        RouteLocationMethod.SEARCH -> "Ricerca"
+        RouteLocationMethod.COORDINATES -> "Selezione dalla mappa"
+        RouteLocationMethod.FUEL_STATION -> "Distributore"
+    }
+
+private val RouteLocationMethod.choiceIcon: ImageVector
+    get() = when (this) {
+        RouteLocationMethod.CURRENT_LOCATION -> Icons.Rounded.MyLocation
+        RouteLocationMethod.FAVORITES -> Icons.Rounded.BookmarkBorder
+        RouteLocationMethod.SEARCH -> Icons.Rounded.Search
+        RouteLocationMethod.COORDINATES -> Icons.Rounded.Map
+        RouteLocationMethod.FUEL_STATION -> Icons.Rounded.LocalGasStation
+    }
+
+@Composable
+private fun EndpointHeading(title: String, icon: ImageVector, value: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        CompassIconBadge(
+            icon,
+            container = MaterialTheme.colorScheme.primaryContainer,
+            content = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -348,75 +313,54 @@ internal fun CurrentLocationChoiceButton(
 ) {
     val semanticColors = MaterialTheme.compassSemanticColors
     val active = selected || status != CurrentLocationAcquisitionStatus.IDLE
-    if (active) {
-        val containerColor = when (status) {
-            CurrentLocationAcquisitionStatus.SUCCESS -> semanticColors.successContainer
-            CurrentLocationAcquisitionStatus.FAILURE -> MaterialTheme.colorScheme.errorContainer
-            CurrentLocationAcquisitionStatus.ACQUIRING ->
-                MaterialTheme.colorScheme.secondaryContainer
-            CurrentLocationAcquisitionStatus.IDLE -> MaterialTheme.colorScheme.primaryContainer
-        }
-        val contentColor = when (status) {
-            CurrentLocationAcquisitionStatus.SUCCESS -> semanticColors.onSuccessContainer
-            CurrentLocationAcquisitionStatus.FAILURE -> MaterialTheme.colorScheme.onErrorContainer
-            CurrentLocationAcquisitionStatus.ACQUIRING ->
-                MaterialTheme.colorScheme.onSecondaryContainer
-            CurrentLocationAcquisitionStatus.IDLE -> MaterialTheme.colorScheme.onPrimaryContainer
-        }
-        CompassButton(
-            onClick = onClick,
-            modifier = modifier,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = containerColor,
-                contentColor = contentColor,
-            ),
-            contentPadding = TRIP_COMPACT_BUTTON_PADDING,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(Icons.Rounded.MyLocation, contentDescription = null)
-                Text(
-                    "Posizione attuale",
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                when (status) {
-                    CurrentLocationAcquisitionStatus.ACQUIRING -> CircularProgressIndicator(
-                        modifier = Modifier.size(17.dp),
+    val containerColor = when {
+        !active -> MaterialTheme.colorScheme.surfaceContainerHigh
+        status == CurrentLocationAcquisitionStatus.SUCCESS -> semanticColors.successContainer
+        status == CurrentLocationAcquisitionStatus.FAILURE -> MaterialTheme.colorScheme.errorContainer
+        status == CurrentLocationAcquisitionStatus.ACQUIRING -> MaterialTheme.colorScheme.secondaryContainer
+        else -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = when {
+        !active -> MaterialTheme.colorScheme.onSurface
+        status == CurrentLocationAcquisitionStatus.SUCCESS -> semanticColors.onSuccessContainer
+        status == CurrentLocationAcquisitionStatus.FAILURE -> MaterialTheme.colorScheme.onErrorContainer
+        status == CurrentLocationAcquisitionStatus.ACQUIRING -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    CompassChoiceTile(
+        label = "Posizione attuale",
+        icon = Icons.Rounded.MyLocation,
+        onClick = onClick,
+        modifier = modifier,
+        selected = active,
+        container = containerColor,
+        contentColor = contentColor,
+        trailing = when (status.takeIf { active }) {
+            CurrentLocationAcquisitionStatus.ACQUIRING -> {
+                {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = contentColor,
                     )
-                    CurrentLocationAcquisitionStatus.SUCCESS -> Text(
-                        "✓",
-                        fontWeight = FontWeight.Bold,
-                    )
-                    CurrentLocationAcquisitionStatus.FAILURE -> Text(
-                        "✕",
-                        fontWeight = FontWeight.Bold,
-                    )
-                    CurrentLocationAcquisitionStatus.IDLE -> Unit
                 }
             }
-        }
-    } else {
-        CompassOutlinedButton(
-            onClick = onClick,
-            modifier = modifier,
-            contentPadding = TRIP_COMPACT_BUTTON_PADDING,
-        ) {
-            Icon(Icons.Rounded.MyLocation, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Posizione attuale", maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
+            CurrentLocationAcquisitionStatus.SUCCESS -> {
+                { Icon(Icons.Rounded.CheckCircle, contentDescription = "Rilevata", modifier = Modifier.size(18.dp)) }
+            }
+            CurrentLocationAcquisitionStatus.FAILURE -> {
+                { Icon(Icons.Rounded.Close, contentDescription = "Non rilevata", modifier = Modifier.size(18.dp)) }
+            }
+            else -> null
+        },
+    )
 }
 
 /** Makes an already chosen endpoint unmistakable: check mark, name and how it was chosen. */
 @Composable
 internal fun SelectedEndpointCard(
     title: String,
+    titleIcon: ImageVector,
     displayName: String,
     method: RouteLocationMethod,
     attributions: List<String>,
@@ -430,35 +374,37 @@ internal fun SelectedEndpointCard(
         RouteLocationMethod.COORDINATES -> "Dalla mappa"
         RouteLocationMethod.CURRENT_LOCATION -> "Posizione attuale"
     }
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) { contentDescription = "$title impostata: $displayName" },
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.successContainer,
-        contentColor = colors.onSuccessContainer,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                if (method == RouteLocationMethod.FUEL_STATION) Icons.Rounded.LocalGasStation
-                else Icons.Rounded.CheckCircle,
-                contentDescription = null,
+        CompassIconBadge(
+            if (method == RouteLocationMethod.FUEL_STATION) Icons.Rounded.LocalGasStation else titleIcon,
+            container = colors.successContainer,
+            content = colors.onSuccessContainer,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Column(Modifier.weight(1f)) {
-                Text(
-                    displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(source, style = MaterialTheme.typography.labelMedium)
-            }
-            Icon(Icons.Rounded.Check, contentDescription = null)
+            Text(
+                displayName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                source,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = colors.success)
     }
 }

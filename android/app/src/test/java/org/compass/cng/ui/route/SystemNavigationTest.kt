@@ -9,13 +9,6 @@ import org.compass.cng.navigation.NavigationPhase
 
 class SystemNavigationTest {
     @Test
-    fun backArrowIsHiddenOnlyWhenSystemUsesGestureNavigation() {
-        assertFalse(shouldShowHeaderBackButton(canNavigateBack = true, systemUsesGestures = true))
-        assertTrue(shouldShowHeaderBackButton(canNavigateBack = true, systemUsesGestures = false))
-        assertFalse(shouldShowHeaderBackButton(canNavigateBack = false, systemUsesGestures = false))
-    }
-
-    @Test
     fun closingOptionsDoesNotStopAnActiveNavigationSession() {
         assertFalse(
             shouldStopNavigationOnBack(PlannerStage.OPTIONS, NavigationPhase.NAVIGATING),

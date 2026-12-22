@@ -2,7 +2,7 @@
 
 ## Download and automatic updates
 
-Options → Routing offline lists Nord-Ovest, Nord-Est, Centro, and Sud e Isole from
+Impostazioni → Routing offline lists Nord-Ovest, Nord-Est, Centro, and Sud e Isole from
 the public Compass catalog. Names contain only the geographic area; archive dates remain in metadata. Choose
 **Scarica e sottoscrivi** to download, verify, import and subscribe. **Aggiorna aree** checks
 subscribed areas immediately. **Disattiva aggiornamenti** retains the installed area;
@@ -97,7 +97,7 @@ python3 tools/split-offline-routing.py \
 ```
 
 This reuses the original Nord-Est graph without rebuilding or modifying it. Outputs are
-`nord-est-ovest.zip` and `nord-est-est.zip`; import **both** in Options → Routing offline.
+`nord-est-ovest.zip` and `nord-est-est.zip`; import **both** in Impostazioni → Routing offline.
 The example splits at longitude 11.5 so a Verona–Padova journey uses both areas.
 Files with existing output names are never overwritten. For a repeat export choose another
 output directory. Locally supplied `custom_files/*.zip` and generated builds are ignored by Git.
@@ -191,7 +191,7 @@ adb logcat -d -s CompassPlanner:I CompassApi:I CompassOfflineRouting:I AndroidRu
 Compass can retain any number of independently imported ZIP packages, limited by available
 storage rather than a hard-coded package count. The existing schema-1 ZIP format and Valhalla
 3.9.0 compatibility checks stay unchanged; the 8 GiB per-archive safety limit still applies.
-In Options → Routing offline, select one or several ZIPs, inspect installed labels/dates/sizes,
+In Impostazioni → Routing offline, select one or several ZIPs, inspect installed labels/dates/sizes,
 and remove individual packages with confirmation. Exact graph duplicates (SHA-256) do not
 create another installed copy. Different graphs, including different versions of one area,
 coexist until explicitly removed. Import validation still needs temporary space for one ZIP's
@@ -215,7 +215,7 @@ are only a prefilter; the native graph determines whether a valid route actually
 
 ### Catalog and imports checks
 
-1. Open Options → Routing offline: the previously installed Nord-Est package must remain listed.
+1. Open Impostazioni → Routing offline: the previously installed Nord-Est package must remain listed.
 2. Select two different ZIP graphs together. Both must be listed after validation and app restart,
    alongside the old package. Importing the same ZIP again must not increase the count.
 3. In airplane mode with GPS enabled, calculate within area A, then area B, then A again without
@@ -359,7 +359,7 @@ new filename for updates. `source-date` records the operator-supplied snapshot/b
 it is not a live freshness guarantee. Allow local space for the source data, graph and archives.
 
 Transfer `nord-est-offline.zip` to the phone's Downloads using your normal file-transfer
-method. Install the versioned APK, open **Impostazioni → Percorso → Routing offline → Importa ZIP**, select the ZIP and remain on this screen until verification finishes. Expect
+method. Install the versioned APK, open **Impostazioni → Routing offline → Importa ZIP**, select the ZIP and remain on this screen until verification finishes. Expect
 `Pacchetto verificato` and the package label/date. Manual import requires no public dataset URL.
 
 Package structure: `manifest.json` first, then `tiles.tar`; no other entries. Schema version

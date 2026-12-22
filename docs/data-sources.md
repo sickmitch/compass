@@ -15,7 +15,7 @@ and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The official Sherpa-ONNX 2.0.1 CPU AAR (Apache-2.0) includes ONNX Runtime (MIT).
 Silero VAD (MIT) comes from the official Sherpa-ONNX model release. Gradle pins the AAR.
 `VoiceModelCatalog` pins the exact size and SHA-256 of every downloaded model file.
-Credits and license links are available from `Licenze` under Impostazioni generali → Ricerca vocale.
+Credits and license links are available from `Licenze` under Impostazioni → Ricerca vocale.
 The voice [device procedure](voice.md) describes the separate download and checks.
 
 ## MIMIT / Osservaprezzi Carburanti

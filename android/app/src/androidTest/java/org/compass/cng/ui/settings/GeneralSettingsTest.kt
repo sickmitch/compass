@@ -102,19 +102,20 @@ class GeneralSettingsTest {
                 }
             }
 
+            compose.onNodeWithText("Aspetto e guida").assertIsDisplayed()
             select("Tema")
             select("Chiaro")
             compose.runOnIdle { assertEquals(false, isDark) }
+            back()
             select("Percorso")
-            header("Tema").assert(hasStateDescription("Espansa"))
-            header("Percorso").assert(hasStateDescription("Espansa"))
             select("Autostrade")
             select("Indicazioni vocali")
+            back()
+            select("Tema")
             select("Scuro")
             compose.runOnIdle { assertEquals(true, isDark) }
-            select("Tema")
+            back()
             compose.onNodeWithText("Automatico").assertDoesNotExist()
-            header("Percorso").assert(hasStateDescription("Espansa"))
             compose.runOnIdle {
                 assertEquals(
                     AppPreferences(AppThemePreference.DARK, voiceGuidanceDefault = false, highwaysEnabled = false),
@@ -125,32 +126,32 @@ class GeneralSettingsTest {
             select("Ricerca vocale")
             select("Licenze")
             header("Licenze").assert(hasStateDescription("Espansa"))
-            select("Ricerca vocale")
+            back()
             compose.onNodeWithText("Microfono").assertDoesNotExist()
             select("Ricerca vocale")
             header("Licenze").assert(hasStateDescription("Espansa"))
             select("Licenze")
+            back()
 
-            select("Gestione")
             select("Luoghi preferiti")
             compose.onNodeWithText("Nome").performScrollTo().performTextInput("Casa")
             select("Salva")
             compose.onNodeWithText("Casa").performScrollTo().assertIsDisplayed()
+            back()
             select("Connessione al server")
-            header("Luoghi preferiti").assert(hasStateDescription("Espansa"))
             val connectionControl = if (org.compass.cng.BuildConfig.COMPASS_OIDC_ENABLED) {
                 "Accedi con il browser"
             } else {
                 "Salva e connetti"
             }
             compose.onNodeWithText(connectionControl).performScrollTo().assertIsDisplayed()
+            back()
 
             select("Info")
             compose.onNodeWithText("0.2.1").performScrollTo().assertIsDisplayed()
             restoration.emulateSavedInstanceStateRestore()
             compose.onNodeWithText("0.2.1").assertIsDisplayed()
-            header("Percorso").assert(hasStateDescription("Espansa"))
-            header("Connessione al server").assert(hasStateDescription("Espansa"))
+            back()
             select("Debug")
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Copia log").fetchSemanticsNodes().isNotEmpty()
@@ -159,7 +160,9 @@ class GeneralSettingsTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("Log copiato").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.onNodeWithContentDescription("Indietro").performClick()
+            back()
+            compose.onNodeWithText("Impostazioni").assertIsDisplayed()
+            back()
             compose.onNodeWithText("Impostazioni").assertDoesNotExist()
             compose.runOnIdle {
                 planner.navigateBack()
@@ -203,6 +206,10 @@ class GeneralSettingsTest {
         compose.onNodeWithText(label).performClick()
         compose.onNodeWithText("Continua").performClick()
         compose.runOnIdle { assertEquals(expected, selected) }
+    }
+
+    private fun back() {
+        compose.onNodeWithContentDescription("Indietro").performClick()
     }
 
     private fun header(label: String) = compose.onNode(hasText(label) and hasClickAction())

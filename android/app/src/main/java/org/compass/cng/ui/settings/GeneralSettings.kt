@@ -1,7 +1,5 @@
 package org.compass.cng.ui.settings
 
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -15,18 +13,17 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -40,11 +37,22 @@ import org.compass.cng.R
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.route.RoutePlannerUiState
 import org.compass.cng.ui.theme.CompassOutlinedButton
+import org.compass.cng.ui.theme.CompassSection
 import org.compass.cng.update.ClientUpdateViewModel
 import org.compass.cng.voice.VoiceSettings
 
-internal enum class SettingsSection {
-    THEME, ROUTE, OFFLINE, VOICE_SEARCH, VOICE_LICENSES, MANAGEMENT, FUEL, VEHICLES, FAVORITES, CONNECTION, INFO, DEBUG,
+/** Secondary settings pages reachable from the settings home. */
+internal enum class SettingsPage(val title: String) {
+    THEME("Tema"),
+    ROUTE("Percorso"),
+    VOICE_SEARCH("Ricerca vocale"),
+    FUEL("Carburante"),
+    VEHICLES("I miei veicoli"),
+    FAVORITES("Luoghi preferiti"),
+    OFFLINE("Routing offline"),
+    CONNECTION("Connessione al server"),
+    INFO("Info"),
+    DEBUG("Debug"),
 }
 
 internal val AppThemePreference.settingsLabel: String
@@ -57,10 +65,10 @@ internal val AppThemePreference.settingsLabel: String
 
 @Composable
 internal fun GeneralSettings(
-    expanded: List<String>,
-    voiceSettingsRequest: Int,
-    onVoiceSettingsShown: () -> Unit,
-    onToggle: (SettingsSection) -> Unit,
+    page: SettingsPage?,
+    onOpenPage: (SettingsPage) -> Unit,
+    licensesExpanded: Boolean,
+    onToggleLicenses: () -> Unit,
     state: RoutePlannerUiState,
     onTheme: (AppThemePreference) -> Unit,
     onVoice: (Boolean) -> Unit,
@@ -71,155 +79,157 @@ internal fun GeneralSettings(
     connection: @Composable () -> Unit,
     onRefreshInfo: () -> Unit,
 ) {
-    val voiceHeader = remember { BringIntoViewRequester() }
     val settingsScope = rememberCoroutineScope()
-    LaunchedEffect(voiceSettingsRequest) {
-        if (voiceSettingsRequest > 0) {
-            withFrameNanos { }
-            voiceHeader.bringIntoView()
-            onVoiceSettingsShown()
-        }
-    }
-    SettingsList {
-        SettingsAccordion(
-            "Tema", state.appTheme.settingsLabel, Icons.Rounded.Palette,
-            SettingsSection.THEME, expanded, onToggle,
-        ) {
-            SettingsGroup {
-                Column(Modifier.selectableGroup()) {
-                    AppThemePreference.entries.forEachIndexed { index, option ->
-                        if (index > 0) SettingsDivider()
-                        SettingsRow(
-                            title = option.settingsLabel,
-                            detail = if (option == AppThemePreference.AUTOMATIC)
-                                "Segue la luce ambiente. Senza sensore usa il tema di sistema." else null,
-                            modifier = Modifier.selectable(
-                                selected = state.appTheme == option,
-                                role = Role.RadioButton,
-                                onClick = { onTheme(option) },
-                            ),
-                            trailing = { RadioButton(selected = state.appTheme == option, onClick = null) },
-                        )
+    when (page) {
+        null -> SettingsHome(state, onOpenPage)
+        SettingsPage.THEME -> SettingsList {
+            CompassSection("Aspetto", "Il tema si applica subito a tutta l’app.") {
+                SettingsGroup {
+                    Column(Modifier.selectableGroup()) {
+                        AppThemePreference.entries.forEachIndexed { index, option ->
+                            if (index > 0) SettingsDivider()
+                            SettingsRow(
+                                title = option.settingsLabel,
+                                detail = if (option == AppThemePreference.AUTOMATIC)
+                                    "Segue la luce ambiente. Senza sensore usa il tema di sistema." else null,
+                                modifier = Modifier.selectable(
+                                    selected = state.appTheme == option,
+                                    role = Role.RadioButton,
+                                    onClick = { onTheme(option) },
+                                ),
+                                trailing = { RadioButton(selected = state.appTheme == option, onClick = null) },
+                            )
+                        }
                     }
                 }
             }
+            state.message?.let { SettingsNote(it) }
         }
-        SettingsAccordion(
-            "Percorso", "Autostrade, voce e aree offline", Icons.Rounded.Route,
-            SettingsSection.ROUTE, expanded, onToggle,
-        ) {
-            SettingsGroup {
-                SettingsRow("Autostrade",
-                    if (state.highwaysEnabled) "Chiedi conferma quando il viaggio le usa"
-                    else "Escluse dai nuovi percorsi",
-                    Icons.Rounded.Route,
-                    modifier = Modifier.toggleable(state.highwaysEnabled, role = Role.Switch,
-                        onValueChange = onHighways),
-                    trailing = { Switch(state.highwaysEnabled, onCheckedChange = null) },
-                )
-                SettingsDivider()
-                SettingsRow("Indicazioni vocali", "Durante la navigazione", Icons.AutoMirrored.Rounded.VolumeUp,
-                    modifier = Modifier.toggleable(state.voiceGuidanceDefault, role = Role.Switch,
-                        onValueChange = onVoice),
-                    trailing = { Switch(state.voiceGuidanceDefault, onCheckedChange = null) },
-                )
-            }
-            SettingsAccordion(
-                "Routing offline", "Aree, importazione e aggiornamenti", Icons.Rounded.Download,
-                SettingsSection.OFFLINE, expanded, onToggle,
-            ) { OfflineRoutingSettings(settingsScope) }
-        }
-        SettingsAccordion(
-            "Ricerca vocale", "Modello e microfono", Icons.Rounded.Mic,
-            SettingsSection.VOICE_SEARCH, expanded, onToggle,
-            headerModifier = Modifier.bringIntoViewRequester(voiceHeader),
-        ) {
-            VoiceSettings(
-                licensesExpanded = SettingsSection.VOICE_LICENSES.name in expanded,
-                onToggleLicenses = { onToggle(SettingsSection.VOICE_LICENSES) },
-            )
-        }
-        SettingsAccordion(
-            "Gestione", "Carburante, veicoli e preferiti", Icons.Rounded.Settings,
-            SettingsSection.MANAGEMENT, expanded, onToggle,
-        ) {
-            val favoritesExpanded = SettingsSection.FAVORITES.name in expanded
-            val connectionExpanded = SettingsSection.CONNECTION.name in expanded
-            val fuelExpanded = SettingsSection.FUEL.name in expanded
-            val vehiclesExpanded = SettingsSection.VEHICLES.name in expanded
-            SettingsGroup {
-                SettingsAccordionRow(
-                    stringResource(R.string.fuel_preference),
-                    detail = state.effectiveFuelType.displayName(),
-                    icon = Icons.Rounded.Route,
-                    expanded = fuelExpanded,
-                    onToggle = { onToggle(SettingsSection.FUEL) },
-                )
-                SettingsExpansion(fuelExpanded) {
-                    val manualEnabled = state.vehicleProfiles.selectedProfile == null
-                    if (!manualEnabled) SettingsRow(stringResource(R.string.fuel_from_vehicle))
-                    FuelOptions(state.effectiveFuelType, manualEnabled, onFuel)
+        SettingsPage.ROUTE -> SettingsList {
+            CompassSection("Nuovi percorsi") {
+                SettingsGroup {
+                    SettingsRow("Autostrade",
+                        if (state.highwaysEnabled) "Chiedi conferma quando il viaggio le usa"
+                        else "Escluse dai nuovi percorsi",
+                        Icons.Rounded.Route,
+                        modifier = Modifier.toggleable(state.highwaysEnabled, role = Role.Switch,
+                            onValueChange = onHighways),
+                        trailing = { Switch(state.highwaysEnabled, onCheckedChange = null) },
+                    )
                 }
+            }
+            CompassSection("Navigazione") {
+                SettingsGroup {
+                    SettingsRow("Indicazioni vocali", "Durante la navigazione", Icons.AutoMirrored.Rounded.VolumeUp,
+                        modifier = Modifier.toggleable(state.voiceGuidanceDefault, role = Role.Switch,
+                            onValueChange = onVoice),
+                        trailing = { Switch(state.voiceGuidanceDefault, onCheckedChange = null) },
+                    )
+                }
+            }
+            state.message?.let { SettingsNote(it) }
+        }
+        SettingsPage.OFFLINE -> SettingsList { OfflineRoutingSettings(settingsScope) }
+        SettingsPage.VOICE_SEARCH -> SettingsList {
+            VoiceSettings(licensesExpanded = licensesExpanded, onToggleLicenses = onToggleLicenses)
+        }
+        SettingsPage.FUEL -> SettingsList {
+            val manualEnabled = state.vehicleProfiles.selectedProfile == null
+            CompassSection(
+                stringResource(R.string.fuel_preference),
+                if (manualEnabled) null else stringResource(R.string.fuel_from_vehicle),
+            ) {
+                SettingsGroup { FuelOptions(state.effectiveFuelType, manualEnabled, onFuel) }
+            }
+            state.message?.let { SettingsNote(it) }
+        }
+        SettingsPage.VEHICLES -> SettingsList { vehicles() }
+        SettingsPage.FAVORITES -> SettingsList { favorites() }
+        SettingsPage.CONNECTION -> SettingsList { connection() }
+        SettingsPage.INFO -> SettingsList {
+            CompassSection("App e server") { BackendInformation(state, onRefreshInfo) }
+            if (!BuildConfig.DEBUG) CompassSection("Aggiornamenti") { ClientUpdates() }
+        }
+        SettingsPage.DEBUG -> SettingsList {
+            CompassSection("Diagnostica") { DiagnosticsSettings() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsHome(state: RoutePlannerUiState, onOpenPage: (SettingsPage) -> Unit) {
+    SettingsList {
+        CompassSection("Aspetto e guida") {
+            SettingsGroup {
+                SettingsPageRow(SettingsPage.THEME, state.appTheme.settingsLabel, Icons.Rounded.Palette, onOpenPage)
                 SettingsDivider()
-                SettingsAccordionRow(
-                    stringResource(R.string.fuel_vehicles),
-                    detail = state.vehicleProfiles.selectedProfile?.name ?: stringResource(R.string.fuel_no_vehicle),
-                    icon = Icons.Rounded.Route,
-                    expanded = vehiclesExpanded,
-                    onToggle = { onToggle(SettingsSection.VEHICLES) },
+                SettingsPageRow(
+                    SettingsPage.ROUTE,
+                    listOf(
+                        if (state.highwaysEnabled) "Autostrade con conferma" else "Senza autostrade",
+                        if (state.voiceGuidanceDefault) "voce attiva" else "voce disattivata",
+                    ).joinToString(" · "),
+                    Icons.Rounded.Route,
+                    onOpenPage,
                 )
-                SettingsExpansion(vehiclesExpanded, vehicles)
                 SettingsDivider()
-                SettingsAccordionRow(
-                    "Luoghi preferiti", icon = Icons.Rounded.BookmarkBorder,
-                    expanded = favoritesExpanded,
-                    onToggle = { onToggle(SettingsSection.FAVORITES) },
-                )
-                SettingsExpansion(favoritesExpanded, favorites)
-                SettingsDivider()
-                SettingsAccordionRow(
-                    "Connessione al server", icon = Icons.Rounded.CloudQueue,
-                    expanded = connectionExpanded,
-                    onToggle = { onToggle(SettingsSection.CONNECTION) },
-                )
-                SettingsExpansion(connectionExpanded, connection)
+                SettingsPageRow(SettingsPage.VOICE_SEARCH, "Modello e microfono", Icons.Rounded.Mic, onOpenPage)
             }
         }
-        SettingsAccordion(
-            "Info", "App, server e aggiornamenti", Icons.Rounded.Info,
-            SettingsSection.INFO, expanded, onToggle,
-        ) {
-            BackendInformation(state, onRefreshInfo)
-            if (!BuildConfig.DEBUG) ClientUpdates()
+        CompassSection("Viaggio") {
+            SettingsGroup {
+                SettingsPageRow(
+                    SettingsPage.FUEL, state.effectiveFuelType.displayName(),
+                    Icons.Rounded.LocalGasStation, onOpenPage,
+                )
+                SettingsDivider()
+                SettingsPageRow(
+                    SettingsPage.VEHICLES,
+                    state.vehicleProfiles.selectedProfile?.name ?: stringResource(R.string.fuel_no_vehicle),
+                    Icons.Rounded.DirectionsCar, onOpenPage,
+                )
+                SettingsDivider()
+                SettingsPageRow(
+                    SettingsPage.FAVORITES,
+                    when (val count = state.favoritePlaces.size) {
+                        0 -> "Nessun luogo salvato"
+                        1 -> "1 luogo salvato"
+                        else -> "$count luoghi salvati"
+                    },
+                    Icons.Rounded.BookmarkBorder, onOpenPage,
+                )
+            }
         }
-        SettingsAccordion(
-            "Debug", "Log delle sessioni", Icons.Rounded.Info,
-            SettingsSection.DEBUG, expanded, onToggle,
-        ) { DiagnosticsSettings() }
+        CompassSection("Dati e connessione") {
+            SettingsGroup {
+                SettingsPageRow(SettingsPage.OFFLINE, "Aree, importazione e aggiornamenti", Icons.Rounded.Download, onOpenPage)
+                SettingsDivider()
+                SettingsPageRow(
+                    SettingsPage.CONNECTION,
+                    state.serverBaseUrlInput.ifBlank { "Non configurato" },
+                    Icons.Rounded.CloudQueue, onOpenPage,
+                )
+            }
+        }
+        CompassSection("Sistema") {
+            SettingsGroup {
+                SettingsPageRow(SettingsPage.INFO, "Versione ${BuildConfig.VERSION_NAME}", Icons.Rounded.Info, onOpenPage)
+                SettingsDivider()
+                SettingsPageRow(SettingsPage.DEBUG, "Log delle sessioni", Icons.Rounded.BugReport, onOpenPage)
+            }
+        }
         state.message?.let { SettingsNote(it) }
     }
 }
 
 @Composable
-private fun SettingsAccordion(
-    title: String,
-    detail: String? = null,
+private fun SettingsPageRow(
+    page: SettingsPage,
+    detail: String,
     icon: ImageVector,
-    section: SettingsSection,
-    expanded: List<String>,
-    onToggle: (SettingsSection) -> Unit,
-    headerModifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    onOpenPage: (SettingsPage) -> Unit,
 ) {
-    val isExpanded = section.name in expanded
-    SettingsBody {
-        SettingsGroup {
-            SettingsAccordionRow(title, detail, icon, isExpanded, modifier = headerModifier) { onToggle(section) }
-        }
-        SettingsExpansion(isExpanded) {
-            SettingsBody { content() }
-        }
-    }
+    SettingsRow(page.title, detail, icon, onClick = { onOpenPage(page) })
 }
 
 @Composable

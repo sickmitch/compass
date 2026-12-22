@@ -5,7 +5,7 @@ Compass uses FastConformer Italian INT8 through Sherpa-ONNX `nemo_ctc` with
 tokens and Silero VAD. Files live in private, versioned storage outside Android backup.
 The app checks sizes and SHA-256 and installs each complete file atomically.
 
-Open **Impostazioni generali → Ricerca vocale** for model download and removal,
+Open **Impostazioni → Ricerca vocale** for model download and removal,
 microphone permission, privacy information and licenses. A failed or cancelled model
 migration retains the previous files. The app removes those files after verifying the
 new model. Model management affects voice files only.

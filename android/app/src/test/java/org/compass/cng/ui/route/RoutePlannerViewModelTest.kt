@@ -702,6 +702,43 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun backFromEndpointConfigurationNeverLoopsWithTripCustomization() = runTest {
+        val viewModel = RoutePlannerViewModel(
+            FakeRoutingRepository(baseResult = Result.success(sampleRoute())),
+        )
+        runCurrent()
+        assertEquals(PlannerStage.PREVIEW, viewModel.uiState.value.stage)
+
+        viewModel.navigateBack()
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, viewModel.uiState.value.stage)
+        assertTrue(viewModel.backLeavesTrip())
+
+        viewModel.navigateBack()
+        assertEquals(PlannerStage.FOLLOW, viewModel.uiState.value.stage)
+        assertNull(viewModel.uiState.value.baseRoute)
+    }
+
+    @Test
+    fun editingEndpointsFromTripCustomizationReturnsOnceThenLeaves() = runTest {
+        val viewModel = RoutePlannerViewModel(
+            FakeRoutingRepository(baseResult = Result.success(sampleRoute())),
+        )
+        runCurrent()
+        assertEquals(PlannerStage.PREVIEW, viewModel.uiState.value.stage)
+
+        viewModel.openRouteConfiguration()
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, viewModel.uiState.value.stage)
+        assertFalse(viewModel.backLeavesTrip())
+        viewModel.navigateBack()
+        assertEquals(PlannerStage.PREVIEW, viewModel.uiState.value.stage)
+
+        viewModel.navigateBack()
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, viewModel.uiState.value.stage)
+        viewModel.navigateBack()
+        assertEquals(PlannerStage.FOLLOW, viewModel.uiState.value.stage)
+    }
+
+    @Test
     fun optionsPersistThemeVoiceAndHighwaysAndReturnToTheOpeningScreen() = runTest {
         val preferences = InMemoryAppPreferencesRepository(
             AppPreferences(theme = AppThemePreference.SYSTEM, voiceGuidanceDefault = true),

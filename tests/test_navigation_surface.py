@@ -99,4 +99,4 @@ def test_candidate_order_and_pastel_price_tiers_are_explicit() -> None:
     assert "semanticColors.warningContainer" in ui
     # Prices outside the two cheapest tiers stay neutral.
     assert "CandidatePriceTier.OTHER ->" in ui
-    assert "MaterialTheme.colorScheme.surfaceVariant" in ui
+    assert "MaterialTheme.colorScheme.surfaceContainerHighest" in ui
