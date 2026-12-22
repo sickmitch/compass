@@ -14,15 +14,18 @@ permissions:
 
 concurrency:
   # Full results come from pull requests (strictly up to date with main) and release
-  # tags; main pushes only rerun the secret scans. Grouping main by SHA keeps each
-  # commit's secret scan; tags are unique and immutable, so they never collide.
+  # tags; main pushes rerun the secret scans, plus the Android build when Android
+  # changed so main holds a warm Gradle cache for later pull requests and tags.
+  # Grouping main by SHA keeps each commit's run; tags are unique and immutable.
   group: security-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
   # Decide which gates a change can affect. Any doubt (no usable base, git error,
-  # schedule, dispatch, release tag, gate infrastructure change) selects every gate.
-  # Branch pushes to main skip the heavy gates regardless of this output.
+  # schedule, dispatch, gate infrastructure change) selects every gate. A release tag
+  # selects the gates of the component it releases: its commit is already a main
+  # commit validated by an up-to-date pull request, and the weekly schedule reruns all.
+  # Branch pushes to main run only the secret scans and, when selected, the Android build.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -55,7 +58,23 @@ jobs:
             for area in "${areas[@]}"; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
             exit 0
           }
-          [[ $REF == refs/tags/* ]] && select_all "release tag $REF"
+          select_only() {
+            echo "::notice::Running the gates for $1"
+            echo "full=false" >> "$GITHUB_OUTPUT"
+            local area value
+            for area in "${areas[@]}"; do
+              value=false
+              [[ " ${*:2} " == *" $area "* ]] && value=true
+              echo "$area=$value" >> "$GITHUB_OUTPUT"
+              echo "$area=$value"
+            done
+            exit 0
+          }
+          case "$REF" in
+            refs/tags/backend/v[0-9]*) select_only "backend release tag $REF" python postgis containers ;;
+            refs/tags/v[0-9]*) select_only "Android release tag $REF" android ;;
+            refs/tags/*) select_all "release tag $REF" ;;
+          esac
           case "$EVENT_NAME" in
             pull_request) base=$PR_BASE ;;
             push) base=$PUSH_BEFORE ;;
@@ -148,13 +167,11 @@ jobs:
   python:
     needs: changes
     # Skipped jobs report success to required checks; a failed classifier runs the gate.
-    # Never on branch pushes (covered by the up-to-date PR); always on release tags.
+    # Never on branch pushes (covered by the up-to-date PR); on release tags when selected.
     if: >-
-      ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/')
-      || (github.event_name != 'push' && (needs.changes.result != 'success'
-      || needs.changes.outputs.full == 'true'
-      || needs.changes.outputs.python == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) }}
+      ${{ !cancelled()
+      && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/'))
+      && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -185,13 +202,11 @@ jobs:
   postgis:
     needs: changes
     # Skipped jobs report success to required checks; a failed classifier runs the gate.
-    # Never on branch pushes (covered by the up-to-date PR); always on release tags.
+    # Never on branch pushes (covered by the up-to-date PR); on release tags when selected.
     if: >-
-      ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/')
-      || (github.event_name != 'push' && (needs.changes.result != 'success'
-      || needs.changes.outputs.full == 'true'
-      || needs.changes.outputs.postgis == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) }}
+      ${{ !cancelled()
+      && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/'))
+      && (needs.changes.result != 'success' || needs.changes.outputs.postgis == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -240,13 +255,12 @@ jobs:
   android:
     needs: changes
     # Skipped jobs report success to required checks; a failed classifier runs the gate.
-    # Never on branch pushes (covered by the up-to-date PR); always on release tags.
+    # Also on main pushes that change Android: the PR already validated the result, so
+    # this run is not a merge gate. It refreshes the main-scoped Gradle caches, which
+    # pull requests and release tags can restore (their own caches stay ref-scoped).
     if: >-
-      ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/')
-      || (github.event_name != 'push' && (needs.changes.result != 'success'
-      || needs.changes.outputs.full == 'true'
-      || needs.changes.outputs.android == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) }}
+      ${{ !cancelled()
+      && (needs.changes.result != 'success' || needs.changes.outputs.android == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -255,10 +269,12 @@ jobs:
           persist-credentials: false
       # Dependencies and the wrapper distribution change only with the build files.
       # Release bumps edit build.gradle.kts too, so fall back to the closest entry:
-      # Gradle verifies and downloads only what is missing. Pull request caches stay
-      # scoped to their own ref, so they never reach main.
+      # Gradle verifies and downloads only what is missing. Only main saves this large
+      # entry: copies scoped to pull requests or tags are never reused and would evict
+      # the shared main entry from the repository cache quota.
       - name: Restore Gradle dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.gradle/caches/modules-2
@@ -293,17 +309,23 @@ jobs:
             -PCOMPASS_API_BASE_URL=https://api.example.invalid/ \
             -PCOMPASS_OIDC_ISSUER=https://id.example.invalid/realms/compass \
             -PCOMPASS_OIDC_CLIENT_ID=compass-android
+      - name: Save Gradle dependencies from main
+        if: github.ref == 'refs/heads/main' && steps.gradle-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
 
   containers:
     needs: changes
     # Skipped jobs report success to required checks; a failed classifier runs the gate.
-    # Never on branch pushes (covered by the up-to-date PR); always on release tags.
+    # Never on branch pushes (covered by the up-to-date PR); on release tags when selected.
     if: >-
-      ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/')
-      || (github.event_name != 'push' && (needs.changes.result != 'success'
-      || needs.changes.outputs.full == 'true'
-      || needs.changes.outputs.containers == 'true'
-      || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'))) }}
+      ${{ !cancelled()
+      && (github.event_name != 'push' || startsWith(github.ref, 'refs/tags/'))
+      && (needs.changes.result != 'success' || needs.changes.outputs.containers == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
