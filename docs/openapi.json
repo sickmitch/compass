@@ -2272,7 +2272,7 @@
             "type": "string"
           },
           "version": {
-            "default": "0.5.1",
+            "default": "0.6.0",
             "title": "Version",
             "type": "string"
           }
@@ -7170,7 +7170,7 @@
   "info": {
     "description": "CNG-aware navigation API foundations for Italy.",
     "title": "Compass CNG API",
-    "version": "0.5.1"
+    "version": "0.6.0"
   },
   "openapi": "3.1.0",
   "paths": {

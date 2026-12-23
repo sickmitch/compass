@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - Offline street and locality index for Android packages
