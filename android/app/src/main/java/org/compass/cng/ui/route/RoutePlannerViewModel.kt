@@ -11,7 +11,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.compass.cng.BuildConfig
 import org.compass.cng.domain.RoutePreviewException
@@ -26,16 +29,20 @@ import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.fuel.RoutingFuel
 import org.compass.cng.domain.model.AlongRouteSearchRequest
 import org.compass.cng.domain.model.Coordinate
+import org.compass.cng.domain.model.DestinationKind
 import org.compass.cng.domain.model.DestinationSearchContext
 import org.compass.cng.domain.model.DestinationSearchIntent
 import org.compass.cng.domain.model.DestinationSuggestRequest
 import org.compass.cng.domain.model.DestinationSuggestion
+import org.compass.cng.domain.model.NavigationTarget
 import org.compass.cng.domain.model.NearbyFuelStation
+import org.compass.cng.domain.model.NormalizedAddress
 import org.compass.cng.domain.model.PlaceSearchResult
 import org.compass.cng.domain.model.PlaceSearchSource
 import org.compass.cng.domain.model.PredictiveSuggestionState
 import org.compass.cng.domain.model.RankedCngStation
 import org.compass.cng.domain.model.ResolvedDestination
+import org.compass.cng.domain.model.ResolvedDestinationSelection
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.withNavigationDetailsFrom
@@ -58,6 +65,7 @@ import org.compass.cng.navigation.NavigationSession
 import org.compass.cng.navigation.toNavigationRoute
 import org.compass.cng.offline.BackendAvailability
 import org.compass.cng.offline.OFFLINE_TIMEOUT_MESSAGE
+import org.compass.cng.offline.OfflinePlaceMatch
 import org.compass.cng.offline.OfflineRouteTimeout
 import org.compass.cng.offline.OfflineRoutingStatus
 import org.compass.cng.voice.FavoriteVoiceResolver
@@ -85,10 +93,26 @@ class RoutePlannerViewModel(
         BackendAvailability(),
     private val offlineRoutingStatus: StateFlow<OfflineRoutingStatus> =
         MutableStateFlow(OfflineRoutingStatus()),
+    private val offlinePlaceSearch: suspend (String, Coordinate?) -> List<OfflinePlaceMatch> =
+        { _, _ -> emptyList() },
 ) : ViewModel() {
     val cngAvailable = backendAvailability.available
     val offlinePackageStatus = offlineRoutingStatus
-    val placeSearchAvailable = backendAvailability.available
+    private val onlinePlaceSearch = backendAvailability.available
+
+    /** Online Places search, or the local street/locality index when the server is unreachable. */
+    val placeSearchAvailable: StateFlow<Boolean> = combine(onlinePlaceSearch, offlineRoutingStatus) {
+            online, offline -> online || offline.streetSearch
+        }.stateIn(viewModelScope, SharingStarted.Eagerly,
+            onlinePlaceSearch.value || offlineRoutingStatus.value.streetSearch)
+
+    /** True while search runs only on installed areas: streets and localities, no POIs. */
+    val offlinePlaceSearchActive: StateFlow<Boolean> = combine(onlinePlaceSearch, offlineRoutingStatus) {
+            online, offline -> !online && offline.streetSearch
+        }.stateIn(viewModelScope, SharingStarted.Eagerly,
+            !onlinePlaceSearch.value && offlineRoutingStatus.value.streetSearch)
+
+    private fun offlinePlaceSearchReady() = !onlinePlaceSearch.value && offlineRoutingStatus.value.streetSearch
     val navigationState = navigationSession.state
     val arrivalNotice = navigationSession.arrivalNotice
     private val restoredNavigation = navigationSession.state.value.let { restored ->
@@ -199,8 +223,9 @@ class RoutePlannerViewModel(
         scope = viewModelScope,
     )
 
-    private fun requirePlaceSearchServer(): Boolean {
-        if (placeSearchAvailable.value) return true
+    private fun requirePlaceSearchServer(allowOffline: Boolean = false): Boolean {
+        if (onlinePlaceSearch.value) return true
+        if (allowOffline && offlinePlaceSearchReady()) return true
         mutableUiState.value = mutableUiState.value.copy(message = PLACE_SEARCH_OFFLINE_MESSAGE)
         return false
     }
@@ -224,6 +249,7 @@ class RoutePlannerViewModel(
                 if (!available && searchingPlaces) {
                     destinationSearchJob?.cancel()
                     destinationSearchJob = null
+                    val localSearch = offlineRoutingStatus.value.streetSearch
                     mutableUiState.value = state.copy(
                         operation = null,
                         destinationSearchRevision = state.destinationSearchRevision + 1,
@@ -231,8 +257,12 @@ class RoutePlannerViewModel(
                         alongRouteSearchResults = null,
                         pendingDestinationSuggestion = null,
                         pendingResolvedDestination = null,
-                        message = PLACE_SEARCH_OFFLINE_MESSAGE,
+                        message = if (localSearch) null else PLACE_SEARCH_OFFLINE_MESSAGE,
                     )
+                    // Continue the same query on the installed street index.
+                    if (localSearch && state.stage == PlannerStage.DESTINATION_SEARCH &&
+                        state.placeSearchQuery.isNotBlank()
+                    ) scheduleDestinationSuggestions(immediate = true)
                 } else if (available && state.message == PLACE_SEARCH_OFFLINE_MESSAGE) {
                     mutableUiState.value = state.copy(message = null)
                 }
@@ -976,7 +1006,7 @@ class RoutePlannerViewModel(
     }
 
     fun openPlaceSearch(endpoint: RouteEndpoint) {
-        if (!requirePlaceSearchServer()) return
+        if (!requirePlaceSearchServer(allowOffline = true)) return
         if (!mutableUiState.value.isBusy) {
             val state = mutableUiState.value
             eventLogger(
@@ -1030,7 +1060,7 @@ class RoutePlannerViewModel(
     fun openDestinationSearch() = openPlaceSearch(RouteEndpoint.DESTINATION)
 
     fun acceptVoiceQuery(spoken: String) {
-        if (!requirePlaceSearchServer()) return
+        if (!requirePlaceSearchServer(allowOffline = true)) return
         val previous = mutableUiState.value
         if (previous.stage != PlannerStage.DESTINATION_SEARCH ||
             (previous.isBusy && previous.operation != PlannerOperation.PLACE_SEARCH)) return
@@ -1079,7 +1109,7 @@ class RoutePlannerViewModel(
     fun updatePlaceSearchQuery(value: String) = updatePlaceSearchQuery(value, refresh = false)
 
     private fun updatePlaceSearchQuery(value: String, refresh: Boolean) {
-        if (!requirePlaceSearchServer()) return
+        if (!requirePlaceSearchServer(allowOffline = true)) return
         if (value.length <= 200 && (refresh || value != mutableUiState.value.placeSearchQuery)) {
             val nextRevision = mutableUiState.value.destinationSearchRevision + 1
             mutableUiState.value = mutableUiState.value.copy(
@@ -1097,7 +1127,7 @@ class RoutePlannerViewModel(
     }
 
     fun searchDestinations() {
-        if (!requirePlaceSearchServer()) return
+        if (!requirePlaceSearchServer(allowOffline = true)) return
         val state = mutableUiState.value
         if (state.isBusy) return
         mutableUiState.value = state.copy(
@@ -1136,7 +1166,7 @@ class RoutePlannerViewModel(
                 )
                 val latest = mutableUiState.value
                 if (
-                    !placeSearchAvailable.value ||
+                    !onlinePlaceSearch.value ||
                     latest.destinationSearchSessionId != page.sessionId ||
                     latest.destinationSearchRevision != page.revision ||
                     latest.alongRouteContext()?.routeId != page.routeId
@@ -1165,7 +1195,7 @@ class RoutePlannerViewModel(
         fullSearch: Boolean = false,
     ) {
         destinationSearchJob?.cancel()
-        if (!requirePlaceSearchServer()) return
+        if (!requirePlaceSearchServer(allowOffline = true)) return
         val snapshot = mutableUiState.value
         val query = snapshot.placeSearchQuery.trim()
         if (query.count { !it.isWhitespace() } < BuildConfig.DESTINATION_SEARCH_MIN_CHARS) {
@@ -1184,7 +1214,7 @@ class RoutePlannerViewModel(
         val revision = snapshot.destinationSearchRevision
         destinationSearchJob = viewModelScope.launch {
             if (!immediate) delay(BuildConfig.DESTINATION_SEARCH_DEBOUNCE_MS)
-            if (!requirePlaceSearchServer()) return@launch
+            if (!requirePlaceSearchServer(allowOffline = true)) return@launch
             val current = mutableUiState.value
             if (
                 current.destinationSearchSessionId != sessionId ||
@@ -1199,6 +1229,10 @@ class RoutePlannerViewModel(
             try {
                 val alongRoute = current.placeSearchIntent ==
                     DestinationSearchIntent.ADD_STOP_ALONG_ROUTE
+                if (!onlinePlaceSearch.value) {
+                    showOfflinePlaceResults(current, query, sessionId, revision, alongRoute)
+                    return@launch
+                }
                 val routeContext = if (alongRoute) current.alongRouteContext() else null
                 if (alongRoute && routeContext == null) {
                     mutableUiState.value = current.copy(
@@ -1228,16 +1262,7 @@ class RoutePlannerViewModel(
                     null
                 }
                 val ordinaryResults = if (!alongRoute) {
-                    val recentGps = current.followLocation
-                        ?.takeIf { FollowLocationPolicy.canBiasSearch(it, clock.millis()) }
-                        ?.coordinate
-                    val searchOrigin = when (current.placeSearchTarget) {
-                        RouteEndpoint.ORIGIN -> recentGps
-                        RouteEndpoint.DESTINATION -> current.originCoordinateOrNull()
-                            .takeIf { current.originLocationMethod != null }
-                            ?: recentGps
-                        RouteEndpoint.INTERMEDIATE_STOP -> null
-                    }
+                    val searchOrigin = placeSearchOrigin(current)
                     routingRepository.suggestDestinations(
                         DestinationSuggestRequest(
                             query = query,
@@ -1261,7 +1286,7 @@ class RoutePlannerViewModel(
                 val resultItems = alongResults?.results ?: ordinaryResults!!.results
                 val latest = mutableUiState.value
                 if (
-                    !placeSearchAvailable.value ||
+                    !onlinePlaceSearch.value ||
                     latest.destinationSearchSessionId != resultSessionId ||
                     latest.destinationSearchRevision != resultRevision ||
                     (alongResults != null && latest.alongRouteContext()?.let {
@@ -1305,10 +1330,92 @@ class RoutePlannerViewModel(
         }
     }
 
+    private fun recentSearchGps(state: RoutePlannerUiState): Coordinate? = state.followLocation
+        ?.takeIf { FollowLocationPolicy.canBiasSearch(it, clock.millis()) }
+        ?.coordinate
+
+    private fun placeSearchOrigin(state: RoutePlannerUiState): Coordinate? = when (state.placeSearchTarget) {
+        RouteEndpoint.ORIGIN -> recentSearchGps(state)
+        RouteEndpoint.DESTINATION -> state.originCoordinateOrNull()
+            .takeIf { state.originLocationMethod != null }
+            ?: recentSearchGps(state)
+        RouteEndpoint.INTERMEDIATE_STOP -> null
+    }
+
+    /** Server unreachable: search only installed streets/localities; along-route needs the server. */
+    private suspend fun showOfflinePlaceResults(
+        current: RoutePlannerUiState,
+        query: String,
+        sessionId: String,
+        revision: Int,
+        alongRoute: Boolean,
+    ) {
+        if (alongRoute) {
+            mutableUiState.value = mutableUiState.value.copy(
+                operation = null,
+                message = OFFLINE_ALONG_ROUTE_SEARCH_MESSAGE,
+            )
+            return
+        }
+        val matches = offlinePlaceSearch(query, placeSearchOrigin(current) ?: recentSearchGps(current))
+        val latest = mutableUiState.value
+        if (
+            latest.destinationSearchSessionId != sessionId ||
+            latest.destinationSearchRevision != revision
+        ) return
+        eventLogger("place_search offline: revision=$revision results=${matches.size}")
+        val results = matches.mapIndexed { rank, match -> match.toDestinationSuggestion(rank) }
+        mutableUiState.value = latest.copy(
+            operation = null,
+            destinationSuggestions = results,
+            alongRouteSearchResults = null,
+            message = if (results.isEmpty()) OFFLINE_PLACE_SEARCH_EMPTY_MESSAGE else null,
+        )
+    }
+
+    /** Offline results already carry their coordinate: no provider resolution is needed. */
+    private fun selectOfflineSuggestion(snapshot: RoutePlannerUiState, suggestion: DestinationSuggestion) {
+        val location = suggestion.location ?: return
+        val sessionId = snapshot.destinationSearchSessionId ?: return
+        destinationSearchJob?.cancel()
+        val address = listOfNotNull(suggestion.title, suggestion.subtitle).joinToString(", ")
+        val resolved = ResolvedDestination(
+            sessionId = sessionId,
+            revision = snapshot.destinationSearchRevision,
+            selection = ResolvedDestinationSelection(
+                provider = OFFLINE_PLACE_PROVIDER,
+                providerRef = suggestion.providerRef,
+                formattedAddress = address,
+                addressComponents = emptyList(),
+                normalizedAddress = NormalizedAddress(
+                    street = suggestion.title.takeIf { suggestion.kind == DestinationKind.ADDRESS },
+                    streetNumber = null,
+                    locality = suggestion.subtitle,
+                    province = null,
+                    region = null,
+                    postalCode = null,
+                    country = "IT",
+                ),
+                location = location,
+                kind = suggestion.kind,
+                attribution = listOf(OFFLINE_PLACE_ATTRIBUTION),
+                fieldSources = emptyMap(),
+            ),
+            navigationTarget = NavigationTarget(location, providerRef = null, mapLabel = suggestion.title),
+        )
+        mutableUiState.value = snapshot.copy(pendingDestinationSuggestion = suggestion, message = null)
+        acceptResolvedDestination(resolved)
+    }
+
     fun selectDestinationSuggestion(suggestion: DestinationSuggestion) {
-        if (!requirePlaceSearchServer()) return
+        val offlineSuggestion = suggestion.provider == OFFLINE_PLACE_PROVIDER
+        if (!requirePlaceSearchServer(allowOffline = offlineSuggestion)) return
         val snapshot = mutableUiState.value
         if (snapshot.operation != null || suggestion !in snapshot.destinationSuggestions) return
+        if (offlineSuggestion) {
+            selectOfflineSuggestion(snapshot, suggestion)
+            return
+        }
         val sessionId = snapshot.destinationSearchSessionId ?: return
         val revision = snapshot.destinationSearchRevision
         destinationSearchJob?.cancel()
@@ -1338,7 +1445,7 @@ class RoutePlannerViewModel(
                 }
                 val latest = mutableUiState.value
                 if (
-                    !placeSearchAvailable.value ||
+                    !onlinePlaceSearch.value ||
                     latest.destinationSearchSessionId != resolved.sessionId ||
                     latest.destinationSearchRevision != resolved.revision ||
                     latest.pendingDestinationSuggestion?.id != suggestion.id ||
@@ -3940,6 +4047,8 @@ class RoutePlannerViewModel(
             BackendAvailability(),
         private val offlineRoutingStatus: StateFlow<OfflineRoutingStatus> =
             MutableStateFlow(OfflineRoutingStatus()),
+        private val offlinePlaceSearch: suspend (String, Coordinate?) -> List<OfflinePlaceMatch> =
+            { _, _ -> emptyList() },
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -3957,6 +4066,7 @@ class RoutePlannerViewModel(
                 startInFollowMode = true,
                 backendAvailability = backendAvailability,
                 offlineRoutingStatus = offlineRoutingStatus,
+                offlinePlaceSearch = offlinePlaceSearch,
                 eventLogger = eventLogger,
             ) as T
         }

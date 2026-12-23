@@ -62,6 +62,34 @@ For troubleshooting, capture the catalog HTTP status, client error text and
 `adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`. Remove private
 information before sharing logs. See [ADR 0029](adr/0029-offline-packages-git-lfs.md).
 
+## Offline street and locality search
+
+Packages published after [ADR 0037](adr/0037-offline-street-search.md) carry `streets.tsv`:
+named streets and localities (comuni, frazioni, quartieri) from the same OSM snapshot as the
+graph. When the server is unreachable, the search screen stays available with the notice
+*Ricerca offline: solo vie e località delle aree scaricate, nessun punto di interesse*.
+Every query word must start a word of the street, an alias or the comune (`via roma treviso`,
+`san bonifacio`); house numbers are ignored. A street resolves to its start, the end closest
+to the comune centre. Along-route search and POIs still need the server. Packages without the
+index (older publications or manual imports) keep working for routing only.
+
+Android before 0.37.0 rejects packages with a street index: update the app before the server
+publishes them. Installed areas remain usable meanwhile.
+
+### Street search device checks
+
+1. Install 0.37.0, update the subscribed areas from a publication that includes the index,
+   then enable airplane mode.
+2. Open Destinazione: the offline notice appears. Search a known street with and without the
+   comune (for example `via roma verona`) and a frazione; select a result and calculate the
+   route. The destination label shows street and comune; the map point is the street end.
+3. Search a POI category (`farmacia`): no result and no network request. Add-stop search along
+   the route explains that it needs the server.
+4. Re-enable the network: the next query uses online search again.
+
+Return the app version, publication date, the queries, result counts and any mismatch between
+the selected point and the expected street start.
+
 ## Debug logs on Android
 
 Open **Impostazioni → Debug**, then select **Copia log** next to the current or a

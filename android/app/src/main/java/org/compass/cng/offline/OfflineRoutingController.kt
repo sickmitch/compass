@@ -27,6 +27,7 @@ class OfflineRoutingController(
     private val scope = CoroutineScope(SupervisorJob() + io)
     private val fuelInventories = mutableMapOf<String, OfflineFuelInventory?>()
     private var installed: List<InstalledOfflineDataset> = emptyList()
+    @Volatile private var streetSearchFiles: List<File> = emptyList()
     private val mutableStatus = MutableStateFlow(OfflineRoutingStatus())
     val status = mutableStatus.asStateFlow()
     override val available: Boolean get() = status.value.ready
@@ -133,6 +134,15 @@ class OfflineRoutingController(
         }
     }
 
+    /**
+     * Local street/locality search. It deliberately skips the routing mutex: a long native
+     * route must not block typing, and a removed area only stops contributing results.
+     */
+    suspend fun searchPlaces(query: String, bias: Coordinate?): List<OfflinePlaceMatch> =
+        withContext(Dispatchers.IO) {
+            OfflineStreetIndex.search(streetSearchFiles, query, bias)
+        }
+
     internal suspend fun inventory(
         fuel: org.compass.cng.domain.fuel.FuelType,
         points: List<Coordinate>,
@@ -217,7 +227,9 @@ class OfflineRoutingController(
                     runCatching { store.readFuelInventory(dataset) }.getOrNull()
             }
         }
+        streetSearchFiles = runCatching { store.streetSearchFiles(installed) }.getOrDefault(emptyList())
         mutableStatus.value = OfflineRoutingStatus(
+            streetSearch = streetSearchFiles.isNotEmpty(),
             packages = installed.map { OfflineRoutingPackage(
                 it.directory.name, subscriptions.firstOrNull { sub -> sub.datasetId == it.directory.name }
                     ?.let { sub -> offlineAreaLabels[sub.area] } ?: offlineDisplayName(it.manifest.label), it.manifest.sourceDate, it.manifest.bytes,
@@ -240,6 +252,8 @@ data class OfflineRoutingStatus(
     val packages: List<OfflineRoutingPackage> = emptyList(),
     val busy: Boolean = false,
     val message: String? = null,
+    /** At least one installed area ships the offline street and locality index. */
+    val streetSearch: Boolean = false,
 ) {
     val ready: Boolean get() = packages.any { it.usable }
     val fuels get() = packages.flatMap { it.fuels }.toSet()

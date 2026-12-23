@@ -26,6 +26,7 @@ data class OfflineManifest(
     val graphFamily: String? = null,
     val tiles: List<OfflineTile> = emptyList(),
     val fuelInventory: OfflineFuelInventoryEntry? = null,
+    val streetIndex: OfflineStreetIndexEntry? = null,
 ) {
     fun validate() {
         require(schemaVersion in 1..2 && engineVersion == "3.9.0") { "Versione del pacchetto non compatibile" }
@@ -36,8 +37,9 @@ data class OfflineManifest(
         require(probe.size == 2 && probe.all { it.size == 2 && contains(Coordinate(it[0], it[1])) })
         require(attribution == "© OpenStreetMap contributors — ODbL 1.0")
         fuelInventory?.validate()
+        streetIndex?.validate()
         if (schemaVersion == 1) {
-            require(graphFamily == null && tiles.isEmpty() && fuelInventory == null)
+            require(graphFamily == null && tiles.isEmpty() && fuelInventory == null && streetIndex == null)
         } else {
             require(graphFamily?.matches(Regex("[0-9a-f]{64}")) == true)
             require(tiles.isNotEmpty() && tiles.map { it.path }.distinct().size == tiles.size)
@@ -113,6 +115,12 @@ class OfflineDatasetStore(private val root: File) {
             expected.sha256)
         return json.decodeFromString<OfflineFuelInventory>(raw.decodeToString()).validate(dataset.manifest)
     }
+
+    /** Search files of installed areas that ship a street index. */
+    fun streetSearchFiles(installed: List<InstalledOfflineDataset>): List<File> = installed
+        .filter { it.manifest.streetIndex != null }
+        .map { File(it.directory, OfflineStreetIndex.SEARCH) }
+        .filter(File::isFile)
 
     fun unavailableIds(installed: List<InstalledOfflineDataset> = all()): List<String> {
         val readable = installed.map { it.directory.name }.toSet()
@@ -202,12 +210,21 @@ class OfflineDatasetStore(private val root: File) {
                     copyVerified(zip, File(folder, entry.name), fuel.bytes, fuel.sha256, checkCancelled)
                     requireNotNull(readFuelInventory(InstalledOfflineDataset(folder, manifest)))
                 }
+                manifest.streetIndex?.let { streets ->
+                    val entry = zip.nextEntry
+                    require(entry?.name == OfflineStreetIndex.SOURCE && !entry.isDirectory) { "Indice vie mancante" }
+                    val source = File(folder, OfflineStreetIndex.SOURCE)
+                    copyVerified(zip, source, streets.bytes, streets.sha256, checkCancelled)
+                    checkCancelled()
+                    OfflineStreetIndex.prepare(source, File(folder, OfflineStreetIndex.SEARCH), manifest)
+                }
                 require(zip.nextEntry == null) { "File inattesi nel pacchetto" }
                 File(folder, "manifest.json").outputStream().use { it.write(header); it.fd.sync() }
                 val dataset = InstalledOfflineDataset(folder, manifest)
                 checkCancelled()
                 all().firstOrNull { it.manifest.sha256 == manifest.sha256 && it.manifest.graphFamily == manifest.graphFamily &&
                     it.manifest.fuelInventory == manifest.fuelInventory &&
+                    it.manifest.streetIndex == manifest.streetIndex &&
                     (manifest.schemaVersion == 1 || listOf(it.manifest.south, it.manifest.west, it.manifest.north, it.manifest.east) ==
                         listOf(manifest.south, manifest.west, manifest.north, manifest.east)) }?.let { return it }
                 // Same family must never overwrite a tile with different bytes.

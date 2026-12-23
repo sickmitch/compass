@@ -79,6 +79,7 @@ internal fun DestinationSearchContent(
     onSelect: (DestinationSuggestion) -> Unit,
     onLoadMore: () -> Unit,
     onConfirmCoordinateOnly: () -> Unit,
+    offlineSearch: Boolean = false,
 ) {
     var input by remember { mutableStateOf(TextFieldValue(query)) }
     val focusManager = LocalFocusManager.current
@@ -112,6 +113,8 @@ internal fun DestinationSearchContent(
         !message.startsWith("Digita almeno") &&
         message != emptyMessage &&
         message != "Calcola prima un percorso." &&
+        message != OFFLINE_PLACE_SEARCH_EMPTY_MESSAGE &&
+        message != OFFLINE_ALONG_ROUTE_SEARCH_MESSAGE &&
         pendingResolvedDestination == null
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -122,8 +125,15 @@ internal fun DestinationSearchContent(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!searchAvailable) {
                     CompassNotice(PLACE_SEARCH_OFFLINE_MESSAGE, icon = Icons.Rounded.CloudOff)
+                } else if (offlineSearch) {
+                    CompassNotice(OFFLINE_PLACE_SEARCH_NOTICE, icon = Icons.Rounded.CloudOff)
                 }
-                CompassTitleBlock(
+                if (offlineSearch) {
+                    CompassTitleBlock(
+                        "Via o località",
+                        "Scrivi la via e, se serve, il comune: Via Roma Treviso.",
+                    )
+                } else CompassTitleBlock(
                     if (target == RouteEndpoint.INTERMEDIATE_STOP) {
                         "Cerca lungo il percorso"
                     } else {
@@ -167,8 +177,11 @@ internal fun DestinationSearchContent(
                     },
                     placeholder = {
                         Text(
-                            if (target == RouteEndpoint.INTERMEDIATE_STOP) "es. farmacia"
-                            else "es. Via Cappafredda, 12, Roverchiara"
+                            when {
+                                offlineSearch -> "es. Via Roma Treviso"
+                                target == RouteEndpoint.INTERMEDIATE_STOP -> "es. farmacia"
+                                else -> "es. Via Cappafredda, 12, Roverchiara"
+                            }
                         )
                     },
                     shape = MaterialTheme.shapes.medium,
@@ -233,7 +246,14 @@ internal fun DestinationSearchContent(
                     }
                 }
                 if (results.isNotEmpty()) {
-                    CompassSectionHeader("Risultati", "Risultati forniti da Google Maps")
+                    CompassSectionHeader(
+                        "Risultati",
+                        if (results.all { it.provider == OFFLINE_PLACE_PROVIDER }) {
+                            "Dati offline $OFFLINE_PLACE_ATTRIBUTION"
+                        } else {
+                            "Risultati forniti da Google Maps"
+                        },
+                    )
                 }
             }
         }

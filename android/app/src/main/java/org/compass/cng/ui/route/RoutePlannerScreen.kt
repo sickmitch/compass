@@ -178,6 +178,7 @@ fun RoutePlannerScreen(
     }
     val cngAvailable by viewModel.cngAvailable.collectAsStateWithLifecycle()
     val searchAvailable by viewModel.placeSearchAvailable.collectAsStateWithLifecycle()
+    val offlineSearch by viewModel.offlinePlaceSearchActive.collectAsStateWithLifecycle()
     val navigationState by viewModel.navigationState.collectAsStateWithLifecycle()
     val offlineStatus by viewModel.offlinePackageStatus.collectAsStateWithLifecycle()
     val manualFuelAvailable = cngAvailable || offlineStatus.ready
@@ -396,7 +397,7 @@ fun RoutePlannerScreen(
                     },
                     settingsPage = settingsPage,
                     navigationPhase = navigationState.phase,
-                    offline = !searchAvailable,
+                    offline = !searchAvailable || offlineSearch,
                     onOpenOptions = openSettings,
                     onNavigateBack = onBack,
                     onClose = onClose,
@@ -465,6 +466,7 @@ fun RoutePlannerScreen(
                 }
                 visibleStage == PlannerStage.DESTINATION_SEARCH -> DestinationSearchContent(
                     searchAvailable = searchAvailable,
+                    offlineSearch = offlineSearch,
                     target = state.placeSearchTarget,
                     query = state.placeSearchQuery,
                     results = state.destinationSuggestions,

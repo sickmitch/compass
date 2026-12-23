@@ -54,6 +54,8 @@ data class DestinationSuggestion(
     val totalAddedDurationSeconds: Double? = null,
     val withinTimeBudget: Boolean? = null,
     val insertionLegIndex: Int? = null,
+    /** Set only for on-device results, which need no provider resolution. */
+    val location: Coordinate? = null,
 )
 
 data class DestinationSuggestions(

@@ -14,6 +14,9 @@ An imported regional graph enables native Valhalla rerouting for active car navi
 when the backend is unavailable; see [offline routing](offline-routing.md) for initial car planning and compatible coverage. Routing graphs do not guarantee downloaded visual map coverage.
 
 Automatic place search waits 800 ms after the last edit; explicit search remains immediate.
+Without a reachable server, installed areas that ship a street index keep search available
+for streets and localities only (no POIs, no house numbers); a street leads to its start.
+See [offline street search](offline-routing.md#offline-street-and-locality-search).
 The search microphone transcribes Italian locally with NVIDIA FastConformer INT8 and
 Sherpa-ONNX. Tap once to listen and again to finish early. The transcript fills the field
 and starts suggestions. The user selects the result, including exact local favorites.
