@@ -26,6 +26,7 @@ MAX_ZIP_BYTES = 2_000_000_000
 TOKEN = Path("/run/secrets/compass_offline_lfs_token")
 OUTPUT = Path("/offline_assets")
 FUEL_INVENTORY = Path("/osm-cache/fuel-stations.json")
+OSM_SNAPSHOT = Path("/osm-cache/latest")
 WORK = Path("/custom_files")
 TOOLS = Path(__file__).resolve().parent
 
@@ -218,9 +219,23 @@ def probe_graph(folder: Path, regions: list[dict]) -> None:
                 process.wait()
 
 
+def street_index(snapshot: Path) -> Path:
+    """Return the street index derived from the exact PBF the graph build will read."""
+    resolved = snapshot.resolve(strict=True)
+    path = resolved / "streets.tsv"
+    if not path.is_file():
+        raise RuntimeError("Run `etl offline-streets` before building offline packages")
+    expected = json.loads((resolved / "source.json").read_text())["sha256"]
+    with path.open(encoding="utf-8") as source:
+        fields = source.readline().rstrip("\n").split("\t")
+    if len(fields) != 5 or fields[:2] != ["#compass-street-index", "1"] or fields[4] != expected:
+        raise RuntimeError("Offline street index does not match the cached OSM snapshot")
+    return path
+
+
 def generate(
     folder: Path, staging: Path, regions: list[dict],
-    *, inventory_path: Path | None = None,
+    *, inventory_path: Path | None = None, streets: Path | None = None,
 ) -> str:
     spec = importlib.util.spec_from_file_location(
         "offline_split", TOOLS / "split-offline-routing.py"
@@ -238,6 +253,7 @@ def generate(
         folder / "valhalla_tiles.tar", staging, regions, f"snapshot-{now():%Y-%m-%d}",
         workers=int(os.environ.get("COMPASS_OFFLINE_ZIP_WORKERS", "4")),
         fuel_inventory=inventory,
+        street_index=streets,
     )
     families = {entry["graphFamily"] for entry in results}
     if len(families) != 1 or {entry["file"] for entry in results} != {f"{n}.zip" for n in NAMES}:
@@ -272,6 +288,16 @@ def probe_export(folder: Path, staging: Path, regions: list[dict], family: str) 
                     or hashlib.sha256(payload).hexdigest() != fuel["sha256"]
                 ):
                     raise ValueError("Offline fuel inventory integrity check failed")
+            streets = manifest.get("streetIndex")
+            if not streets:
+                raise ValueError(f"Offline street index missing: {path.name}")
+            expected.append("streets.tsv")
+            payload = archive.read("streets.tsv")
+            if (
+                len(payload) != streets["bytes"]
+                or hashlib.sha256(payload).hexdigest() != streets["sha256"]
+            ):
+                raise ValueError("Offline street index integrity check failed")
             if names != expected:
                 raise ValueError(f"Unexpected ZIP inventory: {path.name}")
             for tile in manifest["tiles"]:
@@ -330,13 +356,15 @@ def main(*, date: str | None = None) -> None:
         if existing is None:
             if not FUEL_INVENTORY.is_file():
                 raise RuntimeError("Run the MIMIT fuel refresh before building offline packages")
+            # Resolve the snapshot before the graph build pins its PBF.
+            streets = street_index(OSM_SNAPSHOT)
             folder = WORK / f"offline-build-{uuid.uuid4().hex}"
             staging = Path(tempfile.mkdtemp(prefix=".compass-offline-stage-", dir=OUTPUT))
             try:
                 regions = json.loads((TOOLS / "offline-regions.json").read_text())
                 print("Regional graph build started at", datetime.now(UTC).isoformat(), flush=True)
                 build_graph(folder)
-                family = generate(folder, staging, regions)
+                family = generate(folder, staging, regions, streets=streets)
                 probe_export(folder, staging, regions, family)
                 existing = publish(staging, OUTPUT, now(), family, date=date)
             finally:

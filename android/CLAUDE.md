@@ -7,7 +7,7 @@ Android-specific rules for Compass. The root `CLAUDE.md` (scope, authorization, 
 - `navigation/` navigation engine and session state (largest logic area; engine logic lives here, not in Compose).
 - `ui/` Compose screens, ViewModels and map components (`ui/route/`, `ui/map/`).
 - `domain/`, `data/` domain models, repositories and the API client (`data/api/CompassApiClient.kt`).
-- `offline/` offline routing packages and subscription updates.
+- `offline/` offline routing packages, subscription updates and the offline street/locality search index.
 - `enforcement/` enforcement inventory and warning eligibility.
 - `auth/` OIDC/PKCE and encrypted session storage.
 - `update/` signed-APK update client.

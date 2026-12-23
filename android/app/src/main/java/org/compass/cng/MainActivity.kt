@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
             eventLogger = application.container.plannerEventLogger,
             backendAvailability = application.container.backendAvailability,
             offlineRoutingStatus = application.container.offlineRouting.status,
+            offlinePlaceSearch = application.container.offlineRouting::searchPlaces,
         )
     }
 

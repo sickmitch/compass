@@ -115,6 +115,76 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun offlineStreetIndexSearchesAndSelectsLocallyWithoutServer() = runTest {
+        val availability = org.compass.cng.offline.BackendAvailability().apply { networkChanged(false) }
+        val status = kotlinx.coroutines.flow.MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus(
+            packages = listOf(org.compass.cng.offline.OfflineRoutingPackage("regional", "Nord-Est", "fixture", 1024)),
+            streetSearch = true,
+        ))
+        val queries = mutableListOf<String>()
+        val match = org.compass.cng.offline.OfflinePlaceMatch(
+            "w1", org.compass.cng.domain.model.DestinationKind.ADDRESS, "Via Roma", "Treviso (TV)",
+            Coordinate(45.66, 12.24), null,
+        )
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val vm = RoutePlannerViewModel(
+            repository, backendAvailability = availability, offlineRoutingStatus = status,
+            offlinePlaceSearch = { query, _ -> queries += query; listOf(match) },
+        )
+        runCurrent()
+        assertTrue(vm.placeSearchAvailable.value)
+        assertTrue(vm.offlinePlaceSearchActive.value)
+        vm.openRouteConfiguration()
+        vm.openDestinationSearch()
+        assertEquals(PlannerStage.DESTINATION_SEARCH, vm.uiState.value.stage)
+        vm.updatePlaceSearchQuery("Via Roma Treviso")
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(listOf("Via Roma Treviso"), queries)
+        assertEquals(0, repository.destinationSuggestCalls)
+        val suggestion = vm.uiState.value.destinationSuggestions.single()
+        assertEquals(OFFLINE_PLACE_PROVIDER, suggestion.provider)
+        vm.selectDestinationSuggestion(suggestion)
+        runCurrent()
+        assertEquals(0, repository.destinationResolveCalls)
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, vm.uiState.value.stage)
+        assertEquals("Via Roma, Treviso (TV)", vm.uiState.value.destinationDisplayName)
+        assertEquals(listOf(OFFLINE_PLACE_ATTRIBUTION), vm.uiState.value.destinationAttributions)
+    }
+
+    @Test
+    fun backendLossContinuesTheQueryOnTheOfflineStreetIndex() = runTest {
+        val availability = org.compass.cng.offline.BackendAvailability().apply {
+            networkChanged(true)
+            serverResponded(true)
+        }
+        val status = kotlinx.coroutines.flow.MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus(
+            packages = listOf(org.compass.cng.offline.OfflineRoutingPackage("regional", "Nord-Est", "fixture", 1024)),
+            streetSearch = true,
+        ))
+        val queries = mutableListOf<String>()
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val vm = RoutePlannerViewModel(
+            repository, backendAvailability = availability, offlineRoutingStatus = status,
+            offlinePlaceSearch = { query, _ -> queries += query; emptyList() },
+        )
+        runCurrent()
+        assertFalse(vm.offlinePlaceSearchActive.value)
+        vm.openRouteConfiguration()
+        vm.openDestinationSearch()
+        vm.updatePlaceSearchQuery("Verona")
+        advanceTimeBy(400)
+        availability.networkChanged(false)
+        runCurrent()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(vm.offlinePlaceSearchActive.value)
+        assertEquals(0, repository.destinationSuggestCalls)
+        assertEquals(listOf("Verona"), queries)
+        assertEquals(OFFLINE_PLACE_SEARCH_EMPTY_MESSAGE, vm.uiState.value.message)
+    }
+
+    @Test
     fun disconnectCancelsSearchDebounceAndRecoveryAllowsExplicitSearchAgain() = runTest {
         val availability = org.compass.cng.offline.BackendAvailability()
         val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))

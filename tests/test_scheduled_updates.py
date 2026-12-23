@@ -531,9 +531,10 @@ def test_offline_job_refreshes_source_and_records_only_success(tmp_path, monkeyp
     else:
         module.execute("offline-assets")
     assert calls[0] == ("run", "--rm", "--no-deps", "etl", "osm-cache")
-    assert calls[1][:-1] == ("run", "--rm", "--no-deps", "-T", "offline-assets", "--date")
-    datetime.strptime(calls[1][-1], "%d%m%Y")
-    assert len(calls) == 2
+    assert calls[1] == ("run", "--rm", "--no-deps", "etl", "offline-streets")
+    assert calls[2][:-1] == ("run", "--rm", "--no-deps", "-T", "offline-assets", "--date")
+    datetime.strptime(calls[2][-1], "%d%m%Y")
+    assert len(calls) == 3
     assert (tmp_path / "offline-assets.last-success").exists() is not fails
 
 

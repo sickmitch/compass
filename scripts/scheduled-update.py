@@ -185,6 +185,8 @@ def refresh_osm_for_graph() -> None:
 
 def update_offline_assets() -> datetime:
     refresh_osm_for_graph()
+    # Streets and localities come from the same snapshot as the graph; reused when current.
+    compose("run", "--rm", "--no-deps", "etl", "offline-streets")
     slot = offline_slot(datetime.now(UTC))
     compose("run", "--rm", "--no-deps", "-T", "offline-assets", "--date", slot.strftime("%d%m%Y"))
     return slot

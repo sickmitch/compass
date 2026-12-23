@@ -19,6 +19,8 @@ from pathlib import Path
 
 ATTRIBUTION = "© OpenStreetMap contributors — ODbL 1.0"
 TILE_PATH = re.compile(r"[0-2]/(?:[0-9]{3}/){1,2}[0-9]{3}\.gph")
+STREET_INDEX_HEADER = "#compass-street-index\t1\t"
+MAX_STREET_INDEX_BYTES = 64 * 1024**2
 
 
 def inventory_digest(tiles):
@@ -54,7 +56,43 @@ def intersects(path, bounds):
     return s < c + 0.25 and n > a - 0.25 and w < d + 0.25 and e > b - 0.25
 
 
-def write_region(archive, members, output, manifest, header, fuel_data):
+def regional_street_index(path: Path, bounds) -> bytes:
+    """Keep the localities/streets inside bounds and renumber only the comuni they use."""
+    s, w, n, e = bounds
+    comuni = {}
+    rows = []
+    with path.open(encoding="utf-8", newline="\n") as source:
+        header = source.readline()
+        if not header.startswith(STREET_INDEX_HEADER) or len(header.split("\t")) != 5:
+            raise ValueError("Unsupported offline street index")
+        for line in source:
+            fields = line.rstrip("\n").split("\t")
+            kind = fields[0]
+            if kind == "C" and len(fields) == 4:
+                comuni[fields[1]] = fields[2:]
+                continue
+            if kind not in {"L", "S"} or len(fields) != 7:
+                raise ValueError("Malformed offline street index record")
+            lat, lon = (float(fields[5]), float(fields[6])) if kind == "L" else (
+                float(fields[4]), float(fields[5]))
+            if s <= lat <= n and w <= lon <= e:
+                rows.append(fields)
+    used = sorted({int(r[4] if r[0] == "L" else r[3]) for r in rows} - {-1})
+    numbers = {old: new for new, old in enumerate(used)}
+    numbers[-1] = -1
+    lines = [header]
+    lines.extend(f"C\t{numbers[old]}\t" + "\t".join(comuni[str(old)]) + "\n" for old in used)
+    for fields in rows:
+        column = 4 if fields[0] == "L" else 3
+        fields[column] = str(numbers[int(fields[column])])
+        lines.append("\t".join(fields) + "\n")
+    data = "".join(lines).encode()
+    if len(data) > MAX_STREET_INDEX_BYTES:
+        raise ValueError("Offline street index exceeds the regional size limit")
+    return data
+
+
+def write_region(archive, members, output, manifest, header, extras):
     temporary = output.with_suffix(".zip.part")
     stream = temporary.open("xb")
     try:
@@ -71,8 +109,8 @@ def write_region(archive, members, output, manifest, header, fuel_data):
                         package.open(tile["path"], "w", force_zip64=True) as dst,
                     ):
                         shutil.copyfileobj(src, dst, 1024 * 1024)
-                if fuel_data is not None:
-                    package.writestr("fuel-stations.json", fuel_data)
+                for name, data in extras.items():
+                    package.writestr(name, data)
             stream.flush()
             os.fsync(stream.fileno())
         os.link(temporary, output)
@@ -84,7 +122,7 @@ def write_region(archive, members, output, manifest, header, fuel_data):
 
 def export_regions(
     archive: Path, output_dir: Path, regions: list[dict], source_date: str, *,
-    workers: int = 1, fuel_inventory: dict | None = None,
+    workers: int = 1, fuel_inventory: dict | None = None, street_index: Path | None = None,
 ) -> list[dict]:
     if not regions or not 1 <= len(source_date) <= 40:
         raise ValueError("Regions and source date are required")
@@ -162,7 +200,7 @@ def export_regions(
             graphFamily=family,
             tiles=tiles,
         )
-        fuel_data = None
+        extras = {}
         if fuel_inventory is not None:
             regional = [
                 station for station in fuel_inventory["stations"]
@@ -177,11 +215,18 @@ def export_regions(
             manifest["fuelInventory"] = dict(
                 bytes=len(fuel_data), sha256=hashlib.sha256(fuel_data).hexdigest(),
             )
+            extras["fuel-stations.json"] = fuel_data
+        if street_index is not None:
+            street_data = regional_street_index(street_index, (s, w, n, e))
+            manifest["streetIndex"] = dict(
+                bytes=len(street_data), sha256=hashlib.sha256(street_data).hexdigest(),
+            )
+            extras["streets.tsv"] = street_data
         header = json.dumps(manifest, ensure_ascii=False).encode()
         if len(header) > 4 * 1024**2:
             raise ValueError("Region inventory exceeds manifest limit")
         output = output_dir / f"{region['id']}.zip"
-        jobs.append((archive, members, output, manifest, header, fuel_data))
+        jobs.append((archive, members, output, manifest, header, extras))
     worker_count = min(workers, len(jobs))
     print(f"Compressing {len(jobs)} regions with {worker_count} ZIP workers", file=sys.stderr)
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
@@ -201,6 +246,9 @@ def main():
         "--regions", type=Path, required=True, help="JSON list of id/label/bounds/probe objects"
     )
     parser.add_argument("--workers", type=int, default=1, help="Concurrent regional ZIP writers")
+    parser.add_argument(
+        "--street-index", type=Path, help="Optional streets.tsv from `etl offline-streets`",
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     regions = json.loads(args.regions.read_text())
@@ -224,11 +272,12 @@ def main():
                     raise ValueError("Original graph checksum mismatch")
             result = export_regions(
                 archive, args.output_dir, regions, args.source_date or header["sourceDate"],
-                workers=args.workers,
+                workers=args.workers, street_index=args.street_index,
             )
     else:
         result = export_regions(
-            args.tiles, args.output_dir, regions, args.source_date or "", workers=args.workers
+            args.tiles, args.output_dir, regions, args.source_date or "", workers=args.workers,
+            street_index=args.street_index,
         )
     print(json.dumps(result, indent=2))
 

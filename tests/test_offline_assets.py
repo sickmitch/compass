@@ -98,6 +98,7 @@ def test_pipeline_failures_preserve_published_set_and_cleanup(tmp_path, monkeypa
     fuel_inventory = tmp_path / "fuel-stations.json"
     fuel_inventory.write_text('{"schemaVersion": 1, "fuels": ["cng", "lpg"], "stations": []}')
     monkeypatch.setattr(module, "FUEL_INVENTORY", fuel_inventory)
+    monkeypatch.setattr(module, "street_index", lambda snapshot: tmp_path / "streets.tsv")
     monkeypatch.setattr(module, "TOKEN", token_file)
     monkeypatch.setattr(module, "now", lambda: datetime.fromisoformat("2026-11-21T10:00:00+01:00"))
     calls = []
@@ -111,7 +112,8 @@ def test_pipeline_failures_preserve_published_set_and_cleanup(tmp_path, monkeypa
         folder.mkdir()
         action("build")
 
-    def export(folder, staging, regions):
+    def export(folder, staging, regions, *, streets):
+        assert streets == tmp_path / "streets.tsv"
         action("export")
         for name in module.NAMES:
             (staging / f"{name}.zip").write_bytes(b"new")
@@ -215,12 +217,35 @@ def test_four_real_zip_exports_share_the_same_graph(tmp_path):
         "fuels": ["cng", "lpg"],
         "stations": [{"id": "1001", "latitude": lat, "longitude": lon, "fuels": ["lpg"]}],
     }))
-    family = module.generate(tmp_path, tmp_path / "export", regions, inventory_path=inventory_path)
+    streets = tmp_path / "streets.tsv"
+    streets.write_text(
+        "#compass-street-index\t1\t2026-12-20T00:00:00+00:00\t2026-12-20T00:00:00Z\t"
+        + "a" * 64 + "\n"
+        "C\t0\tLontano\tXX\n"
+        f"C\t1\tVicino\tVV\n"
+        f"L\tn1\tVicino\tvillage\t1\t{lat:.6f}\t{lon:.6f}\n"
+        f"S\tw2\tVia Roma\t1\t{lat:.6f}\t{lon:.6f}\tVia Antica\n"
+        "S\tw3\tVia Fuori\t0\t-10.000000\t-10.000000\t\n"
+        f"S\tw4\tStrada Senza Comune\t-1\t{lat:.6f}\t{lon:.6f}\t\n"
+    )
+    family = module.generate(
+        tmp_path, tmp_path / "export", regions, inventory_path=inventory_path, streets=streets,
+    )
     with zipfile.ZipFile(tmp_path / "export" / f"{regions[0]['id']}.zip") as package:
         inventory = package.read("fuel-stations.json")
         manifest = json.loads(package.read("manifest.json"))
         assert json.loads(inventory)["stations"][0]["id"] == "1001"
         assert manifest["fuelInventory"]["sha256"] == hashlib.sha256(inventory).hexdigest()
+        regional = package.read("streets.tsv")
+        assert manifest["streetIndex"] == {
+            "bytes": len(regional), "sha256": hashlib.sha256(regional).hexdigest(),
+        }
+        assert regional.decode().splitlines()[1:] == [
+            "C\t0\tVicino\tVV",
+            f"L\tn1\tVicino\tvillage\t0\t{lat:.6f}\t{lon:.6f}",
+            f"S\tw2\tVia Roma\t0\t{lat:.6f}\t{lon:.6f}\tVia Antica",
+            f"S\tw4\tStrada Senza Comune\t-1\t{lat:.6f}\t{lon:.6f}\t",
+        ]
     for name in module.NAMES:
         with zipfile.ZipFile(tmp_path / "export" / f"{name}.zip") as package:
             manifest = json.loads(package.read("manifest.json"))
@@ -228,7 +253,7 @@ def test_four_real_zip_exports_share_the_same_graph(tmp_path):
             assert manifest["engineVersion"] == "3.9.0"
             assert package.testzip() is None
             assert set(package.namelist()) == {
-                "manifest.json", "fuel-stations.json",
+                "manifest.json", "fuel-stations.json", "streets.tsv",
                 *(tile["path"] for tile in manifest["tiles"]),
             }
             assert all(tile["path"] in paths for tile in manifest["tiles"])
@@ -286,3 +311,18 @@ def test_offline_router_redirect_is_rejected(monkeypatch):
     constructor.assert_called_once_with("127.0.0.1", 8002, timeout=2)
     conn.request.assert_called_once()
     conn.close.assert_called_once()
+
+
+def test_street_index_must_match_the_cached_pbf(tmp_path):
+    generation = tmp_path / "osm-abc-v2"
+    generation.mkdir()
+    (tmp_path / "latest").symlink_to(generation.name)
+    (generation / "source.json").write_text(json.dumps({"sha256": "b" * 64}))
+    with pytest.raises(RuntimeError, match="offline-streets"):
+        module.street_index(tmp_path / "latest")
+    index = generation / "streets.tsv"
+    index.write_text("#compass-street-index\t1\tg\to\t" + "a" * 64 + "\n")
+    with pytest.raises(RuntimeError, match="does not match"):
+        module.street_index(tmp_path / "latest")
+    index.write_text("#compass-street-index\t1\tg\to\t" + "b" * 64 + "\n")
+    assert module.street_index(tmp_path / "latest") == index
