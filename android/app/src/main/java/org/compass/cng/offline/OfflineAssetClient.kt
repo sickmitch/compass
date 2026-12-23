@@ -17,18 +17,20 @@ import org.compass.cng.domain.server.ServerConnection
 internal fun offlineOwner(connection: ServerConnection): String = MessageDigest.getInstance("SHA-256")
     .digest("${connection.baseUrl}\n${connection.accountKey}".toByteArray()).joinToString("") { "%02x".format(it) }
 
-class OfflineAssetClient internal constructor(client: OkHttpClient, private val manifest: HttpUrl,
-    private val mediaRoot: HttpUrl) {
+class OfflineAssetClient internal constructor(client: OkHttpClient, private val manifest: HttpUrl) {
     constructor() : this(
         OkHttpClient(),
         ("https://raw.githubusercontent.com/sickmitch/compass/refs/heads/" +
-            "offline-assets/offline_assets/latest.json").toHttpUrl(),
-        "https://media.githubusercontent.com/media/sickmitch/compass/offline-assets/offline_assets/".toHttpUrl(),
+            "offline-assets/offline_packages/latest.json").toHttpUrl(),
     )
 
     private val http = client.newBuilder().followRedirects(false).followSslRedirects(false)
         .callTimeout(0, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
-    private val json = Json { ignoreUnknownKeys = false }
+    // Storage hosts redirect to short-lived signed URLs. followSslRedirects(false) keeps every hop
+    // on HTTPS; OkHttp keeps Range on redirects and the client never sends credentials.
+    private val downloads = http.newBuilder().followRedirects(true).build()
+    // schema_version gates incompatible changes; additive fields must not break installed clients.
+    private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun catalog(): RemoteOfflineCatalog = try {
         val request = Request.Builder().url(manifest).build()
@@ -45,7 +47,7 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
                 }
             }.toByteArray()
             require(content.size <= 65536) { "Catalogo troppo grande" }
-            json.decodeFromString<LfsOfflineManifest>(content.decodeToString()).catalog()
+            json.decodeFromString<PublishedOfflineManifest>(content.decodeToString()).catalog()
         }
     } catch (error: UnknownHostException) {
         throw IOException(
@@ -54,12 +56,17 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
         )
     }
 
-    /** Partial data is keyed by SHA within the account’s local download directory; Range resumes across OS job interruptions. */
-    suspend fun download(item: RemoteOfflinePackage, directory: File,
+    /**
+     * Partial data is keyed by SHA within the account’s local download directory; Range resumes across
+     * OS job interruptions. Every attempt starts again from [baseUrl]: signed redirect targets expire
+     * and are never stored.
+     */
+    suspend fun download(item: RemoteOfflinePackage, baseUrl: String, directory: File,
         checkTransfer: () -> Unit = {},
         progress: (Long, Long) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
         item.validate()
+        val source = offlineBaseUrl(baseUrl).newBuilder().addPathSegment(item.filename).build()
         directory.mkdirs()
         val file = File(directory, item.sha256 + ".zip.part")
         if (file.length() > item.bytes) file.delete()
@@ -67,13 +74,13 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
         if (offset < item.bytes) {
             checkTransfer()
             check(directory.usableSpace > item.bytes - offset + 64L * 1024 * 1024) { "Spazio insufficiente per il download" }
-            val request = Request.Builder().url(mediaRoot.newBuilder().addPathSegment(item.filename).build())
+            val request = Request.Builder().url(source)
                 .header("Accept-Encoding", "identity").apply {
                     if (offset > 0) header("Range", "bytes=$offset-")
                 }.build()
             val job = currentCoroutineContext()
             coroutineScope {
-                val call = http.newCall(request)
+                val call = downloads.newCall(request)
                 val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
                     try { awaitCancellation() } finally { call.cancel() }
                 }
@@ -83,12 +90,13 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
                             if (response.code != 200 && response.code != 206) {
                                 throw IOException("Download non disponibile (HTTP ${response.code})")
                             }
+                            if (!response.request.url.isHttps) throw IOException("Download non HTTPS rifiutato")
                             val resumed = response.code == 206
                             if (resumed) require(response.header("Content-Range") == "bytes $offset-${item.bytes - 1}/${item.bytes}") {
                                 "Risposta parziale non valida"
                             }
                             if (!resumed && !response.body.source().rangeEquals(0, ZIP_HEADER)) {
-                                throw IOException("Risposta Git LFS priva del contenuto ZIP")
+                                throw IOException("Risposta priva del contenuto ZIP")
                             }
                             var count = if (resumed) offset else 0L
                             java.io.FileOutputStream(file, resumed).use { output ->

@@ -138,7 +138,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             check(offlineOwner(connection()) == owner) { "Server cambiato: riprova" }
             val label = offlineAreaLabels.getValue(item.area)
             mutableStatus.value = mutableStatus.value.copy(message = "Download $label…", downloadPercent = null)
-            files[item.area] = client.download(item, directory, checkTransfer = ::checkTransfer) { bytes, total ->
+            files[item.area] = client.download(item, requireNotNull(catalog.base_url), directory, checkTransfer = ::checkTransfer) { bytes, total ->
                 val percent = (bytes * 100 / total).toInt()
                 mutableStatus.value = mutableStatus.value.copy(message = "$label · $percent%", downloadPercent = percent)
             }
