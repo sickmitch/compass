@@ -110,6 +110,16 @@ share one graph family. The builder checks tile hashes, matching overlapping til
 native routes inside each region and across neighboring regions. It rejects ZIPs larger
 than 2,000,000,000 bytes. Graphs for the serving Valhalla instance remain separate.
 
+Before the build, the scheduler runs `etl offline-streets`, which writes the street and
+locality index (`streets.tsv`, [ADR 0037](adr/0037-offline-street-search.md)) into the active
+OSM snapshot once per PBF and holds the snapshot lock while it runs (hourly CNG jobs wait).
+It is expected to peak near 3 GiB, within the 4 GiB `ETL_MEMORY` default. The builder refuses
+an index for a different PBF and adds the regional subset to each ZIP. To run it manually:
+
+```bash
+docker compose --profile jobs run --rm --no-deps etl offline-streets
+```
+
 Every Sunday at 01:00 Europe/Rome opens a new build slot. After restarting, the scheduler
 runs the most recent unfinished slot. Failures are retried with at least 30 minutes between
 attempt starts. A slot completes after successful publication. An already prepared set

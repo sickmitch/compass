@@ -7,8 +7,8 @@ from compass.config import get_settings
 from compass.db import SessionLocal
 from compass.etl.acquisition import DownloadedPayload, download
 from compass.etl.offline_fuels import export_offline_fuels
+from compass.etl.osm_cache import PBF, snapshot
 from compass.etl.osm_cache import payload as osm_payload
-from compass.etl.osm_cache import snapshot
 from compass.etl.service import ingest_mimit, ingest_osm
 from compass.logging import configure_logging
 from compass.reconciliation.service import normalize_and_reconcile, set_match_override
@@ -84,6 +84,19 @@ def _osm_cache(_args: argparse.Namespace) -> dict[str, object]:
         return {"status": "ready", "snapshot": source.name}
 
 
+def _offline_streets(_args: argparse.Namespace) -> dict[str, object]:
+    """Index streets and localities of the active snapshot once per PBF for offline packages."""
+    from compass.etl.offline_streets import FILENAME, build, read_header
+
+    with snapshot(get_settings()) as source:
+        sha256 = json.loads((source / "source.json").read_text())["sha256"]
+        target = source / FILENAME
+        if target.is_file() and read_header(target).get("pbfSha256") == sha256:
+            return {"status": "current", "snapshot": source.name}
+        counts = build(source / PBF, target, pbf_sha256=sha256)
+        return {"status": "built", "snapshot": source.name, **counts}
+
+
 def _associate_enforcement(args: argparse.Namespace) -> dict[str, object]:
     import asyncio
 
@@ -152,6 +165,10 @@ def parser() -> argparse.ArgumentParser:
     enforcement.set_defaults(handler=_enforcement)
     cache = subcommands.add_parser("osm-cache", help="refresh shared Geofabrik snapshot")
     cache.set_defaults(handler=_osm_cache)
+    streets = subcommands.add_parser(
+        "offline-streets", help="index streets and localities for offline Android packages",
+    )
+    streets.set_defaults(handler=_offline_streets)
     association = subcommands.add_parser("enforcement-associate")
     association.add_argument("--limit", type=int, default=100)
     association.add_argument("--all", action="store_true",

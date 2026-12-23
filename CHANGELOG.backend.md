@@ -7,6 +7,16 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Offline street and locality index for Android packages
+  ([ADR 0037](docs/adr/0037-offline-street-search.md)). The new `etl offline-streets`
+  command derives named streets, localities, comuni and province codes from the cached
+  Geofabrik snapshot; the weekly offline job runs it before the build and adds a regional
+  `streets.tsv` with a `streetIndex` manifest entry to each ZIP. Android clients before
+  0.37.0 reject packages with the index, so release Android 0.37.0 before deploying this
+  backend. No API contract or database change.
+
 ## [0.5.1] - 2026-12-20
 
 ### Fixed
