@@ -61,7 +61,8 @@ explicit file list. Use `.env` for overrides that must apply to scheduler jobs.
 ## Automatic updates
 
 Weekly offline Android packages are generated on Sunday at 01:00 in the deployment
-project's `./offline_assets` directory and published to GitHub LFS on `offline-assets`.
+project's `./offline_assets` directory and published as assets of the `offline-packages` GitHub prerelease, with the public catalog on
+the `offline-assets` branch.
 See [token provisioning and verification](scheduled-updates.md#enable-and-validate-on-the-server).
 
 The [container scheduler](scheduled-updates.md) runs map rebuilds at 03:00, followed by autovelox/Tutor

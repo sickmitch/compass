@@ -11,10 +11,48 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_offline_valhalla_rebuilds_git_lfs_with_patched_go_modules():
+def test_valhalla_images_use_a_pinned_ca_bundle_without_git_tooling():
     dockerfile = (ROOT / "deploy/valhalla/Dockerfile").read_text()
-    assert "golang.org/x/net@v0.64.0" in dockerfile
-    assert "github.com/klauspost/compress@v1.20.2" in dockerfile
+    stages = [line.split()[1] for line in dockerfile.splitlines() if line.startswith("FROM ")]
+    assert stages[0].startswith("alpine:") and "@sha256:" in stages[0]
+    assert "COPY --from=ca-certificates /etc/ssl/certs/ca-certificates.crt" in dockerfile
+    assert "install -y --no-install-recommends ca-certificates" in dockerfile
+    for retired in ("git-lfs", "golang", "OFFLINE_LFS", " git "):
+        assert retired not in dockerfile
+
+
+def compose_config(env):
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("Docker Compose CLI is not installed")
+    environment = {k: v for k, v in os.environ.items() if not k.startswith("COMPASS_OFFLINE")}
+    result = subprocess.run(
+        [docker, "compose", "--env-file", str(ROOT / ".env.example"), "-f",
+         str(ROOT / "compose.yaml"), "--profile", "*", "config", "--format", "json"],
+        cwd=ROOT, check=True, capture_output=True, text=True, timeout=30,
+        env=environment | env,
+    )
+    return json.loads(result.stdout)["services"]["offline-assets"]
+
+
+@pytest.mark.parametrize(
+    ("env", "source"),
+    [
+        ({}, "/dev/null"),
+        ({"COMPASS_OFFLINE_LFS_TOKEN_FILE": "/srv/legacy-token"}, "/srv/legacy-token"),
+        ({"COMPASS_OFFLINE_LFS_TOKEN_FILE": "/srv/legacy-token",
+          "COMPASS_OFFLINE_PUBLISH_TOKEN_FILE": "/srv/publish-token"}, "/srv/publish-token"),
+    ],
+)
+def test_publication_token_mount_prefers_neutral_name_with_legacy_fallback(env, source):
+    worker = compose_config(env)
+    token, = [m for m in worker["volumes"]
+              if m["target"] == "/run/secrets/compass_offline_publish_token"]
+    assert token["source"] == source and token["read_only"]
+    assert "args" not in worker["build"] or "OFFLINE_LFS" not in worker["build"]["args"]
+    assert "COMPASS_OFFLINE_LFS_BUDGET_BYTES" not in worker["environment"]
+    assert any(m["target"] == "/opt/compass/publish-offline-packages.py"
+               for m in worker["volumes"])
 
 
 @pytest.mark.parametrize("sibling_job", [False, True])

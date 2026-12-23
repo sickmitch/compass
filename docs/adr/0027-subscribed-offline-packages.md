@@ -1,6 +1,6 @@
 # ADR 0027: subscribed offline routing packages
 
-Status: superseded by [ADR 0029](0029-offline-packages-git-lfs.md) for distribution and startup checks. The subscription and installation rules remain applicable.
+Status: superseded by [ADR 0029](0029-offline-packages-git-lfs.md) and [ADR 0038](0038-offline-packages-release-assets.md) for distribution and startup checks. The subscription and installation rules remain applicable.
 
 ## Decision
 

@@ -1,6 +1,7 @@
 # ADR 0029: Git LFS distribution for offline packages
 
-Status: implemented. Production publication and Android device acceptance pending.
+Status: superseded by [ADR 0038](0038-offline-packages-release-assets.md). The frozen
+`offline_assets/` catalog and its LFS objects remain for Android 0.37.0 and older.
 
 ## Decision
 

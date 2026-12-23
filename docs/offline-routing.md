@@ -31,13 +31,19 @@ be removed manually after the regional set is active.
 
 ### Catalog and device acceptance
 
-The manifest is ordinary JSON. The ZIP URL uses GitHub's media host to retrieve LFS bytes.
+The server publishes the catalog as ordinary JSON (schema 2) and the ZIPs as assets of the
+`offline-packages` prerelease ([ADR 0038](adr/0038-offline-packages-release-assets.md)).
+Download URLs are `base_url` followed by the file name; GitHub redirects them to temporary
+signed URLs.
 
 ```bash
-curl -fsS --max-time 30 https://raw.githubusercontent.com/sickmitch/compass/refs/heads/offline-assets/offline_assets/latest.json
-curl -fsS --max-time 30 --range 0-3 \
-  "https://media.githubusercontent.com/media/sickmitch/compass/offline-assets/offline_assets/$ZIP" | od -An -tx1
+curl -fsS --max-time 30 https://raw.githubusercontent.com/sickmitch/compass/refs/heads/offline-assets/offline_packages/latest.json
+curl -fsSL --proto '=https' --proto-redir '=https' --max-time 30 --range 0-3 \
+  "https://github.com/sickmitch/compass/releases/download/offline-packages/$ZIP" | od -An -tx1
 ```
+
+Android 0.37.0 and older read the frozen schema 1 catalog in `offline_assets/latest.json`
+and its LFS objects on `media.githubusercontent.com`; the publisher no longer updates them.
 
 Set `ZIP` to a filename from the manifest. Expect four areas in one graph family, with
 lengths and hashes, and the ZIP signature `50 4b 03 04`. A catalog DNS error

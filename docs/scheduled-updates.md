@@ -9,7 +9,7 @@ no cron, systemd units or host Python installation are required.
 | Map | Daily at 03:00 | Fresh PBF and isolated graph generation in the stable volume, health/routing probes, activation |
 | Velox/Tutor | Daily, after the 03:00 map job finishes (including failure) | OSM inventory import and all pending Valhalla associations, in batches of 500 |
 | CNG | Hourly, 07:00 through 20:00 inclusive | One `etl cng` container: MIMIT station/prices, OSM enrichment, normalization |
-| Offline Android ZIPs | Sunday at 01:00 | Four compatible regional ZIPs in `./offline_assets`, published through Git LFS |
+| Offline Android ZIPs | Sunday at 01:00 | Four compatible regional ZIPs in `./offline_assets`, published as GitHub release assets |
 
 The scheduler polls every 15 seconds and follows Italian daylight saving time.
 Map and CNG jobs start in their scheduled minute. Enforcement follows the map job.
@@ -126,21 +126,32 @@ attempt starts. A slot completes after successful publication. An already prepar
 can be republished without rebuilding, and a lock serializes generation and publication.
 
 The server writes dated archives and a complete-set manifest to `./offline_assets`.
-A temporary checkout publishes the four ZIPs as LFS objects and `latest.json` as ordinary
-Git on `offline-assets`. The branch is created on the first successful push. Each successful
-commit replaces the current file set. The previous local set remains available until the Git
-push succeeds and the local catalog is switched. The same lock covers local cleanup.
-Allow space for the full input graph, extracted regional tiles, new ZIPs, temporary LFS
-objects and the previous local set.
+`tools/publish-offline-packages.py` publishes the set with the GitHub REST API only
+([ADR 0038](adr/0038-offline-packages-release-assets.md)). It requires the fixed prerelease
+`offline-packages` (never Latest, never immutable), streams the four ZIPs to it as assets,
+checks the `state`, `size` and `digest` reported by GitHub and fetches the first bytes of
+every ZIP anonymously. Only then does it write `offline_packages/latest.json` (schema 2,
+with `base_url`) on the `offline-assets` branch through the Contents API, using the blob
+`sha` against concurrent writers. Finally it deletes assets older than the two newest sets,
+never the set cited by the catalog; a cleanup failure is only logged as a warning.
+Verified assets are skipped on retry; incomplete or mismatched uncited ones are replaced.
+The previous local set remains available until the remote catalog is updated and the local
+catalog is switched. The same lock covers local cleanup. Allow space for the full input
+graph, extracted regional tiles, new ZIPs and the previous local set.
+
+`offline_assets/` on the `offline-assets` branch is frozen: Android 0.37.0 and older read
+its `latest.json` and LFS objects. The publisher never modifies it.
 
 ### Enable and validate on the server
 
 From `~/docker/compass`, synchronize the release source. Provision a fine-grained GitHub
-token scoped to `sickmitch/compass` with repository **Contents: Read and write**. The account
-must be allowed to push to `offline-assets`. Store the token in a file outside the checkout
-with mode `0600` and set `COMPASS_OFFLINE_LFS_TOKEN_FILE` in the existing `.env` to its
-absolute path. Compose mounts the file read-only. Keep the GitHub repository public so
-Android can fetch the catalog and LFS bytes anonymously.
+token scoped to `sickmitch/compass` with repository **Contents: Read and write** (this covers
+release assets and the catalog file). The account must be allowed to push to `offline-assets`.
+Store the token in a file outside the checkout with mode `0600` and set
+`COMPASS_OFFLINE_PUBLISH_TOKEN_FILE` in the existing `.env` to its absolute path; the former
+`COMPASS_OFFLINE_LFS_TOKEN_FILE` name is still honored. Compose mounts the file read-only.
+The publisher sends it only to `api.github.com` and `uploads.github.com`. Keep the GitHub
+repository public so Android can fetch the catalog and assets anonymously.
 
 ```bash
 docker compose --profile offline-build build offline-assets
@@ -153,28 +164,23 @@ The scheduler catches up automatically. For a manual execution if no job is runn
 
 ```bash
 docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py offline-assets
-docker compose exec -T scheduled-updates cat /state/offline-lfs.last-success
+docker compose exec -T scheduled-updates cat /state/offline-packages.last-success
 ```
 
 Verify the [public catalog and ZIP bytes](offline-routing.md#catalog-and-device-acceptance)
 before releasing an Android build that uses this channel. For failures, inspect the scheduler
 logs and available space with `df -h ./offline_assets`. The completion marker identifies the
-Rome scheduling slot in UTC. No database migration or production graph activation is needed.
+Rome scheduling slot in UTC. It was renamed from `offline-lfs.last-success` without a
+fallback, so after upgrading the scheduler republishes the current slot's existing local
+set once, without rebuilding it. No database migration or production graph activation is needed.
 
-### Git LFS storage and rotation
+### Release asset storage and rotation
 
-GitHub Free includes 10 GiB of LFS storage and 10 GiB of LFS download bandwidth per billing
-cycle for the account. Each distinct uploaded ZIP consumes its full size in storage, including
-earlier commits, and public downloads consume the owner's bandwidth. Set a GitHub billing
-budget and monitor actual usage. [GitHub LFS billing](https://docs.github.com/en/billing/concepts/product-billing/git-lfs).
-
-`COMPASS_OFFLINE_LFS_BUDGET_BYTES` defaults to 10 GiB. Publication stops before exceeding
-that total for distinct ZIP objects reachable in the branch history plus the candidate.
-The guard cannot see abandoned uploads or other repositories on the account. A budget
-failure leaves the previous catalog active and preserves the candidate. To sustain weekly
-rotation, plan storage and bandwidth for the projected lifetime, or arrange an operator-led
-migration and reclamation with GitHub. Removing files from the current branch does not free
-their historical storage. [GitHub LFS removal](https://docs.github.com/en/repositories/working-with-files/managing-large-files/removing-files-from-git-large-file-storage).
+Release assets are stored without the Git LFS storage and bandwidth quotas. The release keeps
+the two newest complete sets plus the set cited by the catalog, so a client that read the
+previous catalog can still finish its download. Asset names are `<area>_DDMMYYYY.zip`; other
+release assets are never deleted. The 2 GiB per-asset limit of GitHub releases is enforced
+before publication. The frozen LFS objects of `offline_assets/` keep their existing storage.
 
 ## Nightly autovelox and Tutor
 
