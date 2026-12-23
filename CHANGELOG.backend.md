@@ -7,6 +7,21 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- Weekly offline packages are published as assets of the fixed `offline-packages` GitHub
+  prerelease instead of Git LFS objects
+  ([ADR 0038](docs/adr/0038-offline-packages-release-assets.md)). The new public catalog
+  `offline_packages/latest.json` on the `offline-assets` branch has `schema_version: 2` and
+  a `base_url`. The frozen `offline_assets/` catalog keeps serving Android 0.37.0 and older.
+  The publisher uses only the GitHub REST API; git, git-lfs and the LFS budget
+  (`COMPASS_OFFLINE_LFS_BUDGET_BYTES`) are removed from the offline image. Set
+  `COMPASS_OFFLINE_PUBLISH_TOKEN_FILE`; `COMPASS_OFFLINE_LFS_TOKEN_FILE` remains a fallback
+  and the existing token scope (Contents: read and write) is sufficient. The scheduler
+  marker becomes `offline-packages.last-success`, so the first run after deployment
+  republishes the current local set without rebuilding it. Rebuild the `offline-assets`
+  and `valhalla` images. No API contract or database change.
+
 ## [0.6.0] - 2026-12-23
 
 ### Added

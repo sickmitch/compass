@@ -290,11 +290,11 @@ def test_prune_removes_legacy_national_package_after_success(tmp_path):
     assert len(list(tmp_path.glob("*_*.zip"))) == 4
 
 
-def test_rejects_archive_above_lfs_limit_before_linking(tmp_path):
+def test_rejects_archive_above_release_asset_limit_before_linking(tmp_path):
     candidate = stage(tmp_path)
     with (candidate / "centro.zip").open("wb") as stream:
         stream.truncate(module.MAX_ZIP_BYTES + 1)
-    with pytest.raises(ValueError, match="Git LFS limit"):
+    with pytest.raises(ValueError, match="release asset limit"):
         module.publish(candidate, tmp_path, datetime.now(module.UTC), "family", date="13122026")
     assert not list(tmp_path.glob("set-*.json"))
 

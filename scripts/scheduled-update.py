@@ -400,7 +400,7 @@ def execute(job: str, source_volume: str | None = None) -> None:
                 write_state(f"{current}.last-success", timestamp)
                 if current == "offline-assets":
                     slot = completed_slot.astimezone(UTC).isoformat()
-                    write_state("offline-lfs.last-success", slot + "\n")
+                    write_state("offline-packages.last-success", slot + "\n")
             except ShutdownRequested:
                 raise
             except Exception as error:
@@ -421,7 +421,8 @@ def offline_slot(now: datetime) -> datetime:
 def offline_due(now: datetime) -> bool:
     slot = offline_slot(now).astimezone(UTC)
     try:
-        success = datetime.fromisoformat((STATE / "offline-lfs.last-success").read_text().strip())
+        recorded = (STATE / "offline-packages.last-success").read_text().strip()
+        success = datetime.fromisoformat(recorded)
         if success >= slot:
             return False
     except (OSError, ValueError, TypeError):

@@ -197,7 +197,6 @@ services:
       context: ./deploy/valhalla
       args:
         BASE_IMAGE: ghcr.io/valhalla/valhalla-scripted:3.9.0@sha256:89daaf61547167893cf58c03defd43c6eba0071dc965988c16a629260f8ac683
-        OFFLINE_LFS: "true"
     <<: *valhalla-build
     entrypoint: ["sh", "/etc/compass/with-build-lock.sh", "python3", "/opt/compass/build-offline-assets.py"]
     command: []
@@ -218,10 +217,11 @@ services:
       - ./tools/build-offline-assets.py:/opt/compass/build-offline-assets.py:ro
       - ./tools/split-offline-routing.py:/opt/compass/split-offline-routing.py:ro
       - ./tools/offline-regions.json:/opt/compass/offline-regions.json:ro
-      - ./tools/publish-offline-lfs.py:/opt/compass/publish-offline-lfs.py:ro
+      - ./tools/publish-offline-packages.py:/opt/compass/publish-offline-packages.py:ro
       - type: bind
-        source: ${COMPASS_OFFLINE_LFS_TOKEN_FILE:-/dev/null}
-        target: /run/secrets/compass_offline_lfs_token
+        # COMPASS_OFFLINE_LFS_TOKEN_FILE is the deprecated name kept for existing .env files.
+        source: ${COMPASS_OFFLINE_PUBLISH_TOKEN_FILE:-${COMPASS_OFFLINE_LFS_TOKEN_FILE:-/dev/null}}
+        target: /run/secrets/compass_offline_publish_token
         read_only: true
         bind:
           create_host_path: false

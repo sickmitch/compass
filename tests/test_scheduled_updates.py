@@ -226,7 +226,7 @@ def test_scheduler_restart_does_not_repeat_attempt_in_same_slot(tmp_path, monkey
             fromisoformat=datetime.fromisoformat,
         ),
     )
-    (tmp_path / "offline-lfs.last-success").write_text("2026-10-25T01:00:00+02:00")
+    (tmp_path / "offline-packages.last-success").write_text("2026-10-25T01:00:00+02:00")
     calls = []
     monkeypatch.setattr(module, "execute", calls.append)
 
@@ -509,9 +509,28 @@ def test_offline_schedule_recovers_missed_and_failed_attempt(tmp_path, monkeypat
     os.utime(marker, (now.timestamp(), now.timestamp()))
     assert not module.offline_due(now)
     assert module.offline_due(now + timedelta(minutes=31))
-    (tmp_path / "offline-lfs.last-success").write_text(slot.isoformat())
+    (tmp_path / "offline-packages.last-success").write_text(slot.isoformat())
     assert not module.offline_due(now + timedelta(minutes=31))
     assert module.offline_due(now + timedelta(weeks=1))
+
+
+def test_legacy_lfs_marker_does_not_suppress_republication(tmp_path, monkeypatch):
+    """After the release-asset migration the current slot must be published again."""
+    monkeypatch.setattr(module, "STATE", tmp_path)
+    now = datetime.fromisoformat("2026-12-23T12:00:00+01:00")
+    slot = module.offline_slot(now)
+    (tmp_path / "offline-lfs.last-success").write_text(slot.isoformat())
+    assert module.offline_due(now)
+    calls = []
+    monkeypatch.setattr(module, "compose", lambda *args: calls.append(args))
+    monkeypatch.setattr(module, "offline_slot", lambda instant: slot)
+    module.execute("offline-assets")
+    # The worker receives the same slot date, so build-offline-assets reuses set-20122026.
+    assert calls[-1][-2:] == ("--date", "20122026")
+    assert (tmp_path / "offline-packages.last-success").read_text().strip() == (
+        slot.astimezone(module.UTC).isoformat()
+    )
+    assert not module.offline_due(now)
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -690,7 +709,7 @@ module["main"]()
                 os.kill(int((tmp_path / "job-pid").read_text()), signal.SIGTERM)
     assert not (tmp_path / "heartbeat").exists()
     assert (tmp_path / "map.last-success").read_text() == "last successful graph\n"
-    assert not (tmp_path / "offline-lfs.last-success").exists()
+    assert not (tmp_path / "offline-packages.last-success").exists()
     assert not (tmp_path / "enforcement.last-success").exists()
     if scenario == "active":
         assert (tmp_path / "job-stopped").exists()

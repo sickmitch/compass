@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot weekly Android graph build, export and recoverable four-region LFS publication."""
+"""One-shot weekly Android graph build, export and recoverable four-region release publication."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 
 NAMES = ("nord-ovest", "nord-est", "centro", "sud-isole")
 MAX_ZIP_BYTES = 2_000_000_000
-TOKEN = Path("/run/secrets/compass_offline_lfs_token")
+TOKEN = Path("/run/secrets/compass_offline_publish_token")
 OUTPUT = Path("/offline_assets")
 FUEL_INVENTORY = Path("/osm-cache/fuel-stations.json")
 OSM_SNAPSHOT = Path("/osm-cache/latest")
@@ -85,7 +85,7 @@ def publish(staging: Path, output: Path, created: datetime, family: str, *, date
         source = staging / f"{name}.zip"
         size = source.stat().st_size
         if not 0 < size <= MAX_ZIP_BYTES:
-            raise ValueError(f"{name} ZIP is {size} bytes, above Git LFS limit or empty")
+            raise ValueError(f"{name} ZIP is {size} bytes, above the release asset limit or empty")
         with source.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
             os.fsync(stream.fileno())
@@ -270,7 +270,7 @@ def probe_export(folder: Path, staging: Path, regions: list[dict], family: str) 
     for region in regions:
         path = staging / f"{region['id']}.zip"
         if not 0 < path.stat().st_size <= MAX_ZIP_BYTES:
-            raise ValueError(f"Git LFS limit exceeded or empty ZIP: {path.name}")
+            raise ValueError(f"Release asset limit exceeded or empty ZIP: {path.name}")
         with zipfile.ZipFile(path) as archive:
             manifest = json.loads(archive.read("manifest.json"))
             if (
@@ -329,7 +329,7 @@ def probe_export(folder: Path, staging: Path, regions: list[dict], family: str) 
 
 def publish_remote(marker: Path) -> None:
     subprocess.run(
-        ["python3", str(TOOLS / "publish-offline-lfs.py"), str(marker)],
+        ["python3", str(TOOLS / "publish-offline-packages.py"), str(marker)],
         check=True,
         timeout=3 * 60 * 60,
     )
@@ -341,12 +341,13 @@ def main(*, date: str | None = None) -> None:
     with (OUTPUT / ".compass-offline.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not TOKEN.is_file() or TOKEN.stat().st_size == 0:
-            raise RuntimeError("Provision COMPASS_OFFLINE_LFS_TOKEN_FILE before building")
+            raise RuntimeError("Provision COMPASS_OFFLINE_PUBLISH_TOKEN_FILE before building")
         date = date or now().strftime("%d%m%Y")
         existing = read_set(OUTPUT, date)
         marker = OUTPUT / f"set-{date}.json"
         for root, pattern in (
             (OUTPUT, ".compass-offline-stage-*"),
+            # Leftover checkouts of the retired Git-based publisher.
             (OUTPUT, ".compass-lfs-*"),
             (WORK, "offline-build-*"),
         ):

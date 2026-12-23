@@ -89,11 +89,12 @@ piano di ripristino. Dopo aver verificato il refresh ETL:
 ```bash
 docker compose --profile offline-build build offline-assets
 docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py offline-assets
-docker compose exec -T scheduled-updates cat /state/offline-lfs.last-success
+docker compose exec -T scheduled-updates cat /state/offline-packages.last-success
 ```
 
-L'ultimo comando di generazione pubblica sul branch `offline-assets` attraverso
-il processo esistente e richiede il file token LFS. Se lo slot settimanale ha
+L'ultimo comando di generazione pubblica gli ZIP come asset della prerelease
+`offline-packages` e il catalogo sul branch `offline-assets`, e richiede il file
+token di pubblicazione. Se lo slot settimanale ha
 già un set locale, il job lo riutilizza. Per ottenere un nuovo set senza
 toccare quello esistente, attendi il prossimo slot settimanale oppure, in una
 finestra libera da altri job, esegui il servizio offline con la data corrente:

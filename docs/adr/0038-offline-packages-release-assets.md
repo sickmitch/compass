@@ -1,0 +1,47 @@
+# ADR 0038: GitHub release assets for offline packages
+
+Status: accepted. Supersedes [ADR 0029](0029-offline-packages-git-lfs.md) for distribution.
+Production publication and Android device acceptance pending.
+
+## Context
+
+ADR 0029 published each weekly set of four regional ZIPs (about 2 GB) as Git LFS objects.
+LFS keeps every snapshot reachable from history, and public downloads consume the account's
+10 GiB monthly LFS bandwidth. With the current budget, publication would stop in January 2027.
+
+## Decision
+
+Publish the ZIPs, under their existing `<area>_DDMMYYYY.zip` names, as assets of one fixed
+GitHub release tagged `offline-packages`. It is a prerelease, never marked Latest, because the
+Android updater reads `releases/latest`; it must not be immutable, since assets rotate.
+The tag name differs from the `offline-assets` branch to keep refs unambiguous.
+
+The public catalog is `offline_packages/latest.json` on the `offline-assets` branch. It carries
+the same data as before plus `schema_version: 2` and `base_url`
+(`https://github.com/sickmitch/compass/releases/download/offline-packages/`). Clients join
+`base_url` and the file name, so storage can move without a new APK. `offline_assets/` on that
+branch, its catalog and LFS objects stay frozen for installed clients with a fixed URL and a
+strict schema 1 parser. The local `./offline_assets` files (schema 1), the authenticated
+`/api/v1/offline-routing` API, the schedule and the graph build are unchanged.
+
+`tools/publish-offline-packages.py` uses only the Python standard library and the GitHub REST
+API, in this order: verify the release; stream uploads with bounded timeouts and retries;
+check the reported `state`, `size` and `digest`; probe each ZIP with an anonymous Range
+request; update the catalog through the Contents API with the read blob `sha`; delete old
+assets. Verified assets are skipped, incomplete or mismatched ones are replaced unless the
+public catalog cites them. The release keeps the two newest sets and always the cited one,
+and only names matching the ZIP pattern are deleted; cleanup failures are warnings. The token
+is sent only to `api.github.com` and `uploads.github.com`.
+
+The scheduler success marker is renamed to `offline-packages.last-success` without fallback,
+so the first run after deployment republishes the current slot's local set without rebuilding.
+The offline image no longer contains git or git-lfs; the shared Valhalla Dockerfile takes its
+bootstrap CA bundle from a digest-pinned Alpine stage.
+
+## Consequences
+
+Release assets have no Git LFS storage or bandwidth quota and no history accumulation.
+GitHub redirects downloads to short-lived signed URLs, so Android must follow HTTPS redirects
+and restart every resumed transfer from `base_url`. Until the updated Android client ships,
+installed apps keep reading the frozen LFS catalog. Rolling back the server restores the Git
+LFS publisher, which rewrites `offline_assets/` and is subject to the old budget.
