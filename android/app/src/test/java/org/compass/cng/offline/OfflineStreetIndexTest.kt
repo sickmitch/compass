@@ -37,6 +37,9 @@ class OfflineStreetIndexTest {
         "S\tw3\tViale della Repubblica\t0\t45.670000\t12.250000\t",
         "S\tw4\tPiazza Sant'Àngelo\t1\t45.441000\t10.991000\t",
         "S\tw5\tStrada Romana Nord\t-1\t45.500000\t11.500000\t",
+        "S\tw7\tCalata Roma\t0\t45.665000\t12.241000\tVia Calata Roma",
+        // A second piece of the Treviso Via Roma, 1 km away, shown once.
+        "S\tw8\tVia Roma\t0\t45.669000\t12.240000\t",
         // Odd names are skipped without rejecting the area.
         "S\tw6\t \t0\t45.600000\t12.200000\t",
     ).joinToString("\n", postfix = "\n")
@@ -85,14 +88,14 @@ class OfflineStreetIndexTest {
     @Test fun wordPrefixesMatchNameAliasesAndComune() {
         val file = prepared()
         val roma = OfflineStreetIndex.search(listOf(file), "via roma treviso", bias = null)
-        assertEquals(listOf("w1"), roma.map { it.id })
-        assertEquals("Treviso (TV)", roma.single().subtitle)
-        assertEquals(DestinationKind.ADDRESS, roma.single().kind)
-        assertEquals(Coordinate(45.66, 12.24), roma.single().location)
+        assertEquals(listOf("w1", "w7"), roma.map { it.id })
+        assertEquals("Treviso (TV)", roma.first().subtitle)
+        assertEquals(DestinationKind.ADDRESS, roma.first().kind)
+        assertEquals(Coordinate(45.66, 12.24), roma.first().location)
         assertEquals(listOf("w2"), OfflineStreetIndex.search(listOf(file), "antica rom", null).map { it.id })
         assertEquals(listOf("w4"), OfflineStreetIndex.search(listOf(file), "piazza s angelo", null).map { it.id })
         // House numbers are not indexed and must not hide the street.
-        assertEquals(listOf("w1"), OfflineStreetIndex.search(listOf(file), "Via Roma, 12, Treviso", null).map { it.id })
+        assertEquals(listOf("w1", "w7"), OfflineStreetIndex.search(listOf(file), "Via Roma, 12, Treviso", null).map { it.id })
         assertTrue(OfflineStreetIndex.search(listOf(file), "farmacia", null).isEmpty())
         assertTrue(OfflineStreetIndex.search(listOf(file), "12", null).isEmpty())
     }
@@ -101,7 +104,7 @@ class OfflineStreetIndexTest {
         val file = prepared()
         val nearVerona = Coordinate(45.43, 10.99)
         assertEquals(
-            listOf("w2", "w1", "w5"),
+            listOf("w2", "w1", "w7", "w5"),
             OfflineStreetIndex.search(listOf(file), "roma", nearVerona).map { it.id },
         )
         val treviso = OfflineStreetIndex.search(listOf(file), "treviso", null)
@@ -113,12 +116,21 @@ class OfflineStreetIndexTest {
         assertEquals(1, OfflineStreetIndex.search(listOf(file), "roma", null, limit = 1).size)
     }
 
+    @Test fun moreQueryWordsInTheNameWinAndRepeatedLabelsCollapse() {
+        val file = prepared()
+        val treviso = Coordinate(45.665, 12.241)
+        val results = OfflineStreetIndex.search(listOf(file), "via roma treviso", treviso)
+        // Via Roma (two words of the query in the name) beats the nearer Calata Roma (one word).
+        assertEquals(listOf("w8", "w7"), results.map { it.id }.take(2))
+        assertEquals(1, results.count { it.title == "Via Roma" && it.subtitle == "Treviso (TV)" })
+    }
+
     @Test fun overlappingAreasAreDeduplicatedAndMissingFilesIgnored() {
         val first = prepared()
         val second = prepared()
         val missing = File(folder.root, "removed/${OfflineStreetIndex.SEARCH}")
         val results = OfflineStreetIndex.search(listOf(first, missing, second), "via roma", null)
-        assertEquals(listOf("w1", "w2"), results.map { it.id }.sorted())
+        assertEquals(listOf("w1", "w2", "w7"), results.map { it.id }.sorted())
     }
 
     @Test fun malformedOrOutOfAreaRowsAreRejected() {
@@ -145,7 +157,7 @@ class OfflineStreetIndexTest {
         val dataset = store.install(pack(bytes)) {}
         val files = OfflineDatasetStore(root).let { it.streetSearchFiles(it.recover()) }
         assertEquals(listOf(File(dataset.directory, OfflineStreetIndex.SEARCH)), files)
-        assertEquals(listOf("w1"), OfflineStreetIndex.search(files, "via roma treviso", null).map { it.id })
+        assertEquals(listOf("w1", "w7"), OfflineStreetIndex.search(files, "via roma treviso", null).map { it.id })
         try {
             store.install(pack(ByteArray(bytes.size), bytes)) { fail("corrupt index reached graph probe") }
             fail("corrupt index accepted")
