@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "created_at": "2026-12-20T03:27:57.840778+01:00",
+  "graph_family": "6c2683d5a96eacefcd78a5f4f654e113069bd6e96c066b2154e3fe35ab3f696e",
+  "base_url": "https://github.com/sickmitch/compass/releases/download/offline-packages/",
+  "files": {
+    "nord-ovest_20122026.zip": {
+      "bytes": 527564845,
+      "sha256": "af7da56d3784650cf69e630d1e1988b67657ce7e13d7a01bc4458e1df6037fbf"
+    },
+    "nord-est_20122026.zip": {
+      "bytes": 469969592,
+      "sha256": "cdf7c9c9526755d019c04acbeb482e46d4bc68f1307947d08a654e1faeae8270"
+    },
+    "centro_20122026.zip": {
+      "bytes": 489990927,
+      "sha256": "f20d99492facf1267d4c6480bde24205b8481b5936e635d6b9b817dc7bd2e6d7"
+    },
+    "sud-isole_20122026.zip": {
+      "bytes": 499639127,
+      "sha256": "9e941ac06acc0a798d23cebed4e7cec57cd9d34c5fafae04cea5efb160583db9"
+    }
+  }
+}
