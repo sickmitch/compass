@@ -27,6 +27,10 @@ package, and search it on the device only while the backend is unreachable.
   Comune and province (admin level 6 `ref`) are assigned by point-in-polygon over the
   boundary segments (even-odd rule, no ring assembly, no new dependency). No house numbers,
   no POIs.
+  Same-name pieces of one comune whose ends lie within 250 m are one street (dual
+  carriageways, roundabouts, squares drawn as several ways); a piece that still starts within
+  250 m of a written street is dropped. `name:it` is the displayed name when present, and the
+  local (for example bilingual) `name` stays searchable as an alias.
 - **Street point.** A street resolves to its start: the end of the merged chain closest
   to the comune centre (label node, same-named place node, or boundary box centre). This
   follows the usual Italian house-numbering origin and is an approximation, not an address.
@@ -40,8 +44,9 @@ package, and search it on the device only while the backend is unreachable.
   the files of the installed areas line by line (constant memory, no SQLite, no new
   dependency): every non-numeric query word must start a word of the name, an alias or the
   comune; results rank exact name, name prefix, whole words, prefixes, then alias/comune
-  matches, localities first, then distance to the existing search bias. Overlapping areas
-  are deduplicated by OSM id. A selected result carries its coordinate and needs no provider
+  matches; within a tier more query words in the name win, then localities, then distance to
+  the existing search bias. Overlapping areas are deduplicated by OSM id, and equal labels
+  within 3 km are shown once. A selected result carries its coordinate and needs no provider
   resolution. Along-route search, Google pagination and coordinate-only confirmation still
   require the server. The search screen states that the search is local, covers only streets
   and localities of the downloaded areas, has no POIs and that streets lead to their start.

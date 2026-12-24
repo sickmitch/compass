@@ -15,6 +15,7 @@ house-numbering origin. ``comuneIndex`` is ``-1`` outside every known municipali
 
 from __future__ import annotations
 
+import math
 import os
 import unicodedata
 from array import array
@@ -39,6 +40,9 @@ MAX_NAME = 120
 MAX_ALIASES = 4
 MAX_BYTES = 512 * 1024**2
 CELL = 500_000  # 0.05 degrees in osmium's 1e-7 fixed-point coordinates.
+# Same-name pieces of one comune closer than this are one street: dual carriageways,
+# roundabouts, squares drawn as several ways, or chains broken at another way's node.
+JOIN_METRES = 250.0
 
 
 def normalize(text: str) -> str:
@@ -180,7 +184,7 @@ class _Streets:
         self.last.append(ends[1])
         self.middle.append(ends[2])
 
-    def components(self, members: list[int]) -> list[list[int]]:
+    def components(self, members: list[int], locations=None) -> list[list[int]]:
         parent = {member: member for member in members}
 
         def root(i: int) -> int:
@@ -196,6 +200,23 @@ class _Streets:
                     parent[root(member)] = root(by_end[end])
                 else:
                     by_end[end] = member
+        if locations is not None and len(members) > 1:
+            # Join pieces whose end points are close, through a grid of JOIN_METRES cells.
+            # Cells must span JOIN_METRES of longitude up to 53N, which covers Italy.
+            size = int(JOIN_METRES / 111_320 * 1e7 / 0.6) + 1
+            cells: dict[tuple[int, int], list[tuple[int, int, int]]] = defaultdict(list)
+            for member in members:
+                for end in (self.first[member], self.last[member]):
+                    xy = _xy(locations, end)
+                    if xy is None:
+                        continue
+                    cx, cy = xy[0] // size, xy[1] // size
+                    for dx in (-1, 0, 1):
+                        for dy in (-1, 0, 1):
+                            for other, ox, oy in cells.get((cx + dx, cy + dy), ()):
+                                if _metres(xy, (ox, oy)) <= JOIN_METRES:
+                                    parent[root(member)] = root(other)
+                    cells[cx, cy].append((member, *xy))
         groups: dict[int, list[int]] = defaultdict(list)
         for member in members:
             groups[root(member)].append(member)
@@ -226,6 +247,13 @@ class _Streets:
         return min(self.ids[member] for member in component), display, aliases
 
 
+def _metres(a: tuple[int, int], b: tuple[int, int]) -> float:
+    lat = math.radians((a[1] + b[1]) / 2e7)
+    dx = math.radians((a[0] - b[0]) / 1e7) * math.cos(lat)
+    dy = math.radians((a[1] - b[1]) / 1e7)
+    return 6_371_000.0 * math.hypot(dx, dy)
+
+
 def _coordinate(value: int) -> str:
     return f"{value / 1e7:.6f}"
 
@@ -244,7 +272,8 @@ def build(pbf: Path, output: Path, *, pbf_sha256: str) -> dict[str, int]:
         osmium.filter.TagFilter(("boundary", "administrative"))
     ):
         level = obj.tags.get("admin_level")
-        name = _clean(obj.tags.get("name"))
+        # Bilingual areas tag e.g. "Casteddu/Cagliari"; the Italian name reads better as context.
+        name = _clean(obj.tags.get("name:it")) or _clean(obj.tags.get("name"))
         if level not in {"6", "8"} or not name:
             continue
         members = sorted({m.ref for m in obj.members if m.type == "w"
@@ -277,11 +306,13 @@ def build(pbf: Path, output: Path, *, pbf_sha256: str) -> dict[str, int]:
     ):
         if obj.tags.get("highway") not in STREET_HIGHWAYS or len(obj.nodes) < 2:
             continue
-        name = _clean(obj.tags.get("name"))
+        local = _clean(obj.tags.get("name"))
+        name = _clean(obj.tags.get("name:it")) or local
         if not name or obj.tags.get("area") == "yes":
             continue
+        # The full local name (e.g. "Via Roma - Romstraße") stays searchable as an alias.
         aliases = tuple(dict.fromkeys(
-            alias for key in ALIAS_KEYS for part in (obj.tags.get(key) or "").split(";")
+            alias for key in ("name", *ALIAS_KEYS) for part in (obj.tags.get(key) or "").split(";")
             if (alias := _clean(part)) and alias != name
         ))[:MAX_ALIASES]
         nodes = obj.nodes
@@ -298,9 +329,10 @@ def build(pbf: Path, output: Path, *, pbf_sha256: str) -> dict[str, int]:
         osmium.filter.KeyFilter("place")
     ):
         kind = obj.tags.get("place")
-        name = _clean(obj.tags.get("name"))
+        local = _clean(obj.tags.get("name"))
+        name = _clean(obj.tags.get("name:it")) or local
         if kind in PLACE_KINDS and name and obj.location.valid():
-            places.append((obj.id, name, kind, obj.location.x, obj.location.y))
+            places.append((obj.id, name, local or name, kind, obj.location.x, obj.location.y))
 
     comune_index = _Index(_boundaries(comuni, way_refs, locations))
     province_index = _Index(_boundaries(provinces, way_refs, locations))
@@ -308,10 +340,12 @@ def build(pbf: Path, output: Path, *, pbf_sha256: str) -> dict[str, int]:
 
     place_rows = []
     named_places: dict[tuple[int, str], tuple[int, int]] = {}
-    for node_id, name, kind, x, y in places:
+    for node_id, name, local, kind, x, y in places:
         number = comune_index.find(x, y)
         place_rows.append((f"n{node_id}", name, kind, number, x, y))
-        named_places.setdefault((number, normalize(name)), (x, y))
+        # Match the comune by Italian or local name so it does not get a second row.
+        for label in {name, local}:
+            named_places.setdefault((number, normalize(label)), (x, y))
 
     centres: list[tuple[int, int]] = []
     comune_rows = []
@@ -352,10 +386,13 @@ def build(pbf: Path, output: Path, *, pbf_sha256: str) -> dict[str, int]:
                            f"{_coordinate(y)}\t{_coordinate(x)}\n")
             for (_, number), members in sorted(grouped.items()):
                 centre = centres[number] if number >= 0 else None
-                for component in streets.components(members):
+                written: list[tuple[int, int]] = []
+                for component in streets.components(members, locations):
                     start = streets.start(component, centre, locations)
-                    if start is None:
+                    # Pieces that still start next to a written street duplicate it.
+                    if start is None or any(_metres(start, p) <= JOIN_METRES for p in written):
                         continue
+                    written.append(start)
                     way_id, display, aliases = streets.row(component)
                     file.write(f"S\tw{way_id}\t{display}\t{number}\t{_coordinate(start[1])}\t"
                                f"{_coordinate(start[0])}\t{'|'.join(aliases)}\n")
