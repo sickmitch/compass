@@ -7,6 +7,14 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- Offline street index: same-name pieces of one comune within 250 m are merged, removing
+  the near-duplicate rows (about 20% of the first national index, for example a square
+  listed three times). The Italian name (`name:it`) is displayed when present and the local
+  or bilingual name stays searchable. Takes effect with the next offline package build; no
+  format, API or database change.
+
 ## [0.7.0] - 2026-12-23
 
 ### Changed

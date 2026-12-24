@@ -126,8 +126,9 @@ object OfflineStreetIndex {
     /**
      * Every non-numeric query word must start a word of the name, an alias or the comune.
      * Ranking: exact name, name prefix, whole words in the name, word prefixes in the name,
-     * then matches through aliases or the comune; localities first
-     * within a rank, then distance to [bias]. Results from overlapping areas are deduplicated.
+     * then matches through aliases or the comune; within a tier more query words in the name win,
+     * then localities, then distance to [bias]. Results from overlapping areas are deduplicated, and
+     * equal labels close together are shown once.
      */
     fun search(files: List<File>, query: String, bias: Coordinate?, limit: Int = 20): List<OfflinePlaceMatch> {
         val normalized = normalize(query)
@@ -136,8 +137,13 @@ object OfflineStreetIndex {
         if (required.isEmpty()) return emptyList()
         val phrase = required.joinToString(" ")
         val needles = required.map { " $it" }
-        val comparator = compareBy<Candidate>({ it.rank }, { it.distance }, { it.match.title.length }, { it.match.id })
-        val best = PriorityQueue(limit + 1, comparator.reversed())
+        val comparator = compareBy<Candidate>(
+            { it.rank }, { -it.wholeHits }, { -it.prefixHits }, { if (it.locality) 0 else 1 },
+            { it.distance }, { it.match.title.length }, { it.match.id },
+        )
+        // Keep spare candidates: pieces of one long street can share a label and are merged below.
+        val capacity = limit * 3
+        val best = PriorityQueue(capacity + 1, comparator.reversed())
         val seen = HashSet<String>()
         for (file in files) {
             // An area removed during a query simply stops contributing results.
@@ -168,7 +174,10 @@ object OfflineStreetIndex {
                         val location = Coordinate(fields[6].toDouble(), fields[7].toDouble())
                         val distance = bias?.let { distanceMeters(it, location) }
                         val candidate = Candidate(
-                            rank = textRank * 2 + if (locality) 0 else 1,
+                            rank = textRank,
+                            wholeHits = required.count { nameWords.contains(" $it ") },
+                            prefixHits = needles.count { nameWords.contains(it) },
+                            locality = locality,
                             distance = distance ?: 0.0,
                             match = OfflinePlaceMatch(
                                 id = fields[3],
@@ -180,15 +189,35 @@ object OfflineStreetIndex {
                             ),
                         )
                         best.add(candidate)
-                        if (best.size > limit) best.poll()
+                        if (best.size > capacity) best.poll()
                     }
                 }
             }
         }
-        return best.sortedWith(comparator).map { it.match }
+        val results = mutableListOf<OfflinePlaceMatch>()
+        for (candidate in best.sortedWith(comparator)) {
+            val match = candidate.match
+            val repeated = results.any {
+                it.title == match.title && it.subtitle == match.subtitle &&
+                    distanceMeters(it.location, match.location) <= SAME_LABEL_METERS
+            }
+            if (!repeated) results += match
+            if (results.size == limit) break
+        }
+        return results
     }
 
-    private data class Candidate(val rank: Int, val distance: Double, val match: OfflinePlaceMatch)
+    /** Same label within this distance reads as one place (e.g. two pieces of one long street). */
+    private const val SAME_LABEL_METERS = 3_000.0
+
+    private data class Candidate(
+        val rank: Int,
+        val wholeHits: Int,
+        val prefixHits: Int,
+        val locality: Boolean,
+        val distance: Double,
+        val match: OfflinePlaceMatch,
+    )
 
     private fun distanceMeters(a: Coordinate, b: Coordinate): Double {
         val lat = Math.toRadians((a.latitude + b.latitude) / 2)
