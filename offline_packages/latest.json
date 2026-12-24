@@ -1,24 +1,24 @@
 {
   "schema_version": 2,
-  "created_at": "2026-12-20T03:27:57.840778+01:00",
-  "graph_family": "6c2683d5a96eacefcd78a5f4f654e113069bd6e96c066b2154e3fe35ab3f696e",
+  "created_at": "2026-12-24T08:17:36.119989+01:00",
+  "graph_family": "3417b1d7b3deda7fec2c41c7bdb91bd7800bf6ca90f24fa59c93c7e9ec349217",
   "base_url": "https://github.com/sickmitch/compass/releases/download/offline-packages/",
   "files": {
-    "nord-ovest_20122026.zip": {
-      "bytes": 527564845,
-      "sha256": "af7da56d3784650cf69e630d1e1988b67657ce7e13d7a01bc4458e1df6037fbf"
+    "nord-ovest_23122026.zip": {
+      "bytes": 536194591,
+      "sha256": "c50b2fa1f9ef7937a92077a6e23ca51dab5faaff86336f060bbe179f33fbacc2"
     },
-    "nord-est_20122026.zip": {
-      "bytes": 469969592,
-      "sha256": "cdf7c9c9526755d019c04acbeb482e46d4bc68f1307947d08a654e1faeae8270"
+    "nord-est_23122026.zip": {
+      "bytes": 477295042,
+      "sha256": "ba9c39c34c26e65c282cc5309ca1fbb7df78041570b39de8f3055a4611c33674"
     },
-    "centro_20122026.zip": {
-      "bytes": 489990927,
-      "sha256": "f20d99492facf1267d4c6480bde24205b8481b5936e635d6b9b817dc7bd2e6d7"
+    "centro_23122026.zip": {
+      "bytes": 496843909,
+      "sha256": "6bb3064a34509b144531b02a38b117fa50fc11b6976e09c0d86ce0e12d4578ad"
     },
-    "sud-isole_20122026.zip": {
-      "bytes": 499639127,
-      "sha256": "9e941ac06acc0a798d23cebed4e7cec57cd9d34c5fafae04cea5efb160583db9"
+    "sud-isole_23122026.zip": {
+      "bytes": 509558570,
+      "sha256": "91ca4119393d768aeb4d030a5c7b670075fb95f20a2f0af82158355dc99eac50"
     }
   }
 }
