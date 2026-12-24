@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
 ### Fixed
 
 - Offline street index: same-name pieces of one comune within 250 m are merged, removing
