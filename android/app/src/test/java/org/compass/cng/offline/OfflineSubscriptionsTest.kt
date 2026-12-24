@@ -28,7 +28,8 @@ class OfflineSubscriptionsTest {
     }
     private fun catalog(family: String, files: Map<String, File>) = RemoteOfflineCatalog(family, "2026-11-22T04:00:00+01:00",
         offlineAreaLabels.map { (area, label) -> RemoteOfflinePackage(area, label, "${area}_22112026.zip",
-            files[area]?.length() ?: 1, files[area]?.readBytes()?.let(::hash) ?: "0".repeat(64)) })
+            files[area]?.length() ?: 1, files[area]?.readBytes()?.let(::hash) ?: "0".repeat(64)) },
+        "https://downloads.example/offline/")
 
     @Test fun replacementOfAllSubscribedAreasIsAtomicAndSurvivesRestart() = kotlinx.coroutines.runBlocking<Unit> {
         val root = temporary.newFolder()

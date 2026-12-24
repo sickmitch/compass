@@ -3,6 +3,8 @@ package org.compass.cng.offline
 import java.time.*
 import java.time.temporal.TemporalAdjusters
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 val offlineAreaLabels = linkedMapOf("nord-ovest" to "Nord-Ovest", "nord-est" to "Nord-Est",
     "centro" to "Centro", "sud-isole" to "Sud e isole")
@@ -22,34 +24,52 @@ data class RemoteOfflinePackage(val area: String, val label: String, val filenam
 
 @Serializable
 data class RemoteOfflineCatalog(val graph_family: String? = null, val created_at: String? = null,
-    val packages: List<RemoteOfflinePackage> = emptyList()) {
+    val packages: List<RemoteOfflinePackage> = emptyList(), val base_url: String? = null) {
     fun validate() {
-        if (packages.isEmpty()) { require(graph_family == null && created_at == null); return }
+        if (packages.isEmpty()) { require(graph_family == null && created_at == null && base_url == null); return }
         require(packages.size == offlineAreaLabels.size && packages.map { it.area }.toSet() == offlineAreaLabels.keys)
         require(graph_family?.matches(Regex("[a-f0-9]{64}")) == true)
         OffsetDateTime.parse(requireNotNull(created_at))
+        offlineBaseUrl(requireNotNull(base_url))
         packages.forEach { it.validate() }
         require(packages.map { it.filename.substringAfterLast('_') }.distinct().size == 1)
     }
 }
 
-@Serializable
-internal data class LfsOfflineFile(val bytes: Long, val sha256: String)
+/**
+ * Package storage is chosen by the published catalog, so it can move without a new APK.
+ * Any HTTPS host is accepted; credentials, query and fragment are rejected.
+ */
+internal fun offlineBaseUrl(value: String): HttpUrl {
+    val url = requireNotNull(value.toHttpUrlOrNull()) { "base_url non valido" }
+    require(url.isHttps && value.startsWith("https://", ignoreCase = true)) { "base_url deve usare HTTPS" }
+    require(url.username.isEmpty() && url.password.isEmpty() && '@' !in value) { "base_url con credenziali" }
+    require(url.query == null && url.fragment == null && '?' !in value && '#' !in value) {
+        "base_url con query o fragment"
+    }
+    require(url.encodedPath.endsWith("/")) { "base_url deve terminare con /" }
+    return url
+}
 
 @Serializable
-internal data class LfsOfflineManifest(
+internal data class PublishedOfflineFile(val bytes: Long, val sha256: String)
+
+/** Public catalog schema 2: the server's set plus the download base for its four ZIPs. */
+@Serializable
+internal data class PublishedOfflineManifest(
     val schema_version: Int,
     val graph_family: String,
     val created_at: String,
-    val files: Map<String, LfsOfflineFile>,
+    val base_url: String,
+    val files: Map<String, PublishedOfflineFile>,
 ) {
     fun catalog(): RemoteOfflineCatalog {
-        require(schema_version == 1 && files.size == offlineAreaLabels.size) { "Manifest Git LFS non valido" }
+        require(schema_version == 2 && files.size == offlineAreaLabels.size) { "Catalogo offline non valido" }
         val packages = offlineAreaLabels.map { (area, label) ->
             val (filename, asset) = files.entries.single { it.key.startsWith("${area}_") }
             RemoteOfflinePackage(area, label, filename, asset.bytes, asset.sha256)
         }
-        return RemoteOfflineCatalog(graph_family, created_at, packages).also { it.validate() }
+        return RemoteOfflineCatalog(graph_family, created_at, packages, base_url).also { it.validate() }
     }
 }
 
