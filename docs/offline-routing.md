@@ -20,7 +20,13 @@ including metered Wi-Fi. Automatic updates remain restricted to unmetered networ
 from Wi-Fi to mobile during an unapproved large transfer pauses it and asks for confirmation.
 The displayed size is the full changed-package total (a resumed download may transfer less).
 
-ZIP transfers use anonymous HTTPS Range requests to GitHub LFS and verify size and SHA-256. The client keeps the old
+The client reads the schema 2 catalog `offline_packages/latest.json` and downloads each ZIP from
+the catalog's `base_url` plus its file name. Any HTTPS host is accepted, so package storage can
+move without a new APK; a `base_url` with credentials, query or fragment is rejected. Transfers
+are anonymous HTTPS Range requests that follow HTTPS redirects only (never to HTTP) and keep
+the Range header. GitHub redirects to a temporary signed URL, which is never stored: every
+retry starts again from `base_url`. The client checks Content-Range, the ZIP signature, size
+and SHA-256. The client keeps the old
 subscription set until all new areas have been downloaded, verified and locally route-probed;
 then it swaps the catalog once and removes obsolete graphs. Subscribed areas are updated
 together to preserve cross-region routing. Storage must accommodate old graphs, downloaded
@@ -42,8 +48,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --max-time 30 --range 0-3 \
   "https://github.com/sickmitch/compass/releases/download/offline-packages/$ZIP" | od -An -tx1
 ```
 
-Android 0.37.0 and older read the frozen schema 1 catalog in `offline_assets/latest.json`
-and its LFS objects on `media.githubusercontent.com`; the publisher no longer updates them.
+Android 0.38.0 and newer read this catalog. Android 0.37.0 and older read the frozen schema 1
+catalog in `offline_assets/latest.json` and its LFS objects on `media.githubusercontent.com`;
+the publisher no longer updates them.
 
 Set `ZIP` to a filename from the manifest. Expect four areas in one graph family, with
 lengths and hashes, and the ZIP signature `50 4b 03 04`. A catalog DNS error
@@ -66,7 +73,7 @@ coverage using coordinates, favorites or a map point.
 
 For troubleshooting, capture the catalog HTTP status, client error text and
 `adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`. Remove private
-information before sharing logs. See [ADR 0029](adr/0029-offline-packages-git-lfs.md).
+information before sharing logs. See [ADR 0038](adr/0038-offline-packages-release-assets.md).
 
 ## Offline street and locality search
 

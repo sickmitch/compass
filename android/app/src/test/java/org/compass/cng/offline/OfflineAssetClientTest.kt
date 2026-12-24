@@ -7,6 +7,9 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Rule
@@ -15,81 +18,175 @@ import org.junit.rules.TemporaryFolder
 
 class OfflineAssetClientTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    private val certificate = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+    private val serverTls = HandshakeCertificates.Builder().heldCertificate(certificate).build()
+    private val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
+
+    private fun https() = MockWebServer().apply { useHttps(serverTls.sslSocketFactory(), false) }
     private fun item(data: ByteArray) = RemoteOfflinePackage("nord-est", "Nord-Est", "nord-est_22112026.zip", data.size.toLong(),
         MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) })
-    private fun client(server: MockWebServer) = OfflineAssetClient(
-        OkHttpClient(), server.url("/raw/latest.json"), server.url("/media/"),
+    private fun client(catalog: MockWebServer) = OfflineAssetClient(
+        OkHttpClient.Builder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build(),
+        catalog.url("/offline_packages/latest.json"),
     )
-
+    private fun base(server: MockWebServer) = server.url("/releases/download/offline-packages/").toString()
     private fun zipBytes(text: String) = byteArrayOf(0x50, 0x4b, 3, 4) + text.toByteArray()
+    private fun redirect(target: MockWebServer) = MockResponse().setResponseCode(302)
+        .setHeader("Location", target.url("/signed/nord-est.zip?sig=temporary"))
 
-    @Test fun resumesPartialFileFromLfsMediaWithoutCredentials() = runBlocking {
-        MockWebServer().use { server ->
+    @Test fun resumeFollowsHttpsRedirectKeepingRangeWithoutCredentials() = runBlocking<Unit> {
+        https().use { origin -> https().use { storage ->
             val data = zipBytes("verified package bytes")
             val item = item(data)
             val folder = temporary.newFolder()
             File(folder, item.sha256 + ".zip.part").writeBytes(data.take(5).toByteArray())
-            server.enqueue(MockResponse().setResponseCode(206)
+            origin.enqueue(redirect(storage))
+            storage.enqueue(MockResponse().setResponseCode(206)
                 .setHeader("Content-Range", "bytes 5-${data.size - 1}/${data.size}")
                 .setBody(Buffer().write(data.copyOfRange(5, data.size))))
-            val result = client(server).download( item, folder)
+            val result = client(origin).download(item, base(origin), folder)
             assertArrayEquals(data, result.readBytes())
-            val request = server.takeRequest(5, TimeUnit.SECONDS)!!
-            assertEquals("bytes=5-", request.getHeader("Range"))
-            assertNull(request.getHeader("Authorization"))
-            assertEquals("/media/nord-est_22112026.zip", request.path)
-        }
+            val first = origin.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/releases/download/offline-packages/nord-est_22112026.zip", first.path)
+            assertEquals("bytes=5-", first.getHeader("Range"))
+            val signed = storage.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/signed/nord-est.zip?sig=temporary", signed.path)
+            assertEquals("bytes=5-", signed.getHeader("Range"))
+            for (request in listOf(first, signed)) {
+                assertNull(request.getHeader("Authorization"))
+                assertNull(request.getHeader("Cookie"))
+            }
+        } }
     }
 
-    @Test fun corruptDownloadIsDiscardedAndRedirectsNeverForwardCredentials() = runBlocking {
-        MockWebServer().use { server ->
+    @Test fun everyResumeRestartsFromBaseUrlNotTheSignedTarget() = runBlocking<Unit> {
+        https().use { origin -> https().use { storage ->
+            val data = zipBytes("x".repeat(4096))
+            val item = item(data)
+            val folder = temporary.newFolder()
+            val client = client(origin)
+            origin.enqueue(redirect(storage))
+            storage.enqueue(MockResponse().setBody(Buffer().write(data))
+                .setHeader("Content-Length", data.size)
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+            try { client.download(item, base(origin), folder); fail() } catch (_: Exception) { }
+            val partial = File(folder, item.sha256 + ".zip.part").length()
+            assertTrue(partial < data.size)
+            origin.enqueue(redirect(storage))
+            storage.enqueue(MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes $partial-${data.size - 1}/${data.size}")
+                .setBody(Buffer().write(data.copyOfRange(partial.toInt(), data.size))))
+            assertArrayEquals(data, client.download(item, base(origin), folder).readBytes())
+            assertEquals(2, origin.requestCount)
+            origin.takeRequest(); val resumed = origin.takeRequest()
+            assertEquals("/releases/download/offline-packages/nord-est_22112026.zip", resumed.path)
+            assertEquals(if (partial > 0) "bytes=$partial-" else null, resumed.getHeader("Range"))
+        } }
+    }
+
+    @Test fun redirectToPlainHttpIsRefusedBeforeContactingIt() = runBlocking<Unit> {
+        https().use { origin -> MockWebServer().use { cleartext ->
+            val item = item(zipBytes("good"))
+            origin.enqueue(MockResponse().setResponseCode(302)
+                .setHeader("Location", cleartext.url("/nord-est.zip")))
+            try { client(origin).download(item, base(origin), temporary.newFolder()); fail() }
+            catch (_: java.io.IOException) { }
+            assertEquals(0, cleartext.requestCount)
+        } }
+    }
+
+    @Test fun corruptDownloadIsDiscarded() = runBlocking<Unit> {
+        https().use { origin ->
             val item = item(zipBytes("good"))
             val folder = temporary.newFolder()
-            val client = client(server)
-            server.enqueue(MockResponse().setBody(Buffer().write(zipBytes("evil"))))
-            try { client.download( item, folder); fail() }
+            origin.enqueue(MockResponse().setBody(Buffer().write(zipBytes("evil"))))
+            try { client(origin).download(item, base(origin), folder); fail() }
             catch (_: IllegalStateException) { }
             assertFalse(File(folder, item.sha256 + ".zip.part").exists())
-            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://elsewhere.invalid/file"))
-            try { client.download( item, folder); fail() }
-            catch (_: java.io.IOException) { }
-            assertEquals(2, server.requestCount)
         }
     }
 
-    @Test fun policyCanPreventTheRequestBeforeAnyPackageBytesAreFetched() = runBlocking {
-        MockWebServer().use { server ->
+    @Test fun invalidContentRangeIsRejected() = runBlocking<Unit> {
+        https().use { origin ->
+            val data = zipBytes("verified package bytes")
+            val item = item(data)
+            val folder = temporary.newFolder()
+            File(folder, item.sha256 + ".zip.part").writeBytes(data.take(5).toByteArray())
+            origin.enqueue(MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes 0-${data.size - 1}/${data.size}")
+                .setBody(Buffer().write(data)))
+            try { client(origin).download(item, base(origin), folder); fail() }
+            catch (_: IllegalArgumentException) { }
+        }
+    }
+
+    @Test fun invalidBaseUrlsAreRejectedWithoutRequests() = runBlocking<Unit> {
+        https().use { origin ->
+            val host = origin.url("/").let { "${it.host}:${it.port}" }
+            for (value in listOf("http://$host/assets/", "https://user:secret@$host/assets/",
+                "https://user@$host/assets/", "https://$host/assets/?token=x", "https://$host/assets/#frag",
+                "https://$host/assets", "ftp://$host/assets/", "not a url")) {
+                try {
+                    client(origin).download(item(zipBytes("data")), value, temporary.newFolder())
+                    fail("accepted $value")
+                } catch (_: IllegalArgumentException) { }
+            }
+            assertEquals(0, origin.requestCount)
+            offlineBaseUrl("https://cdn.example.org/compass/offline/")
+        }
+    }
+
+    @Test fun policyCanPreventTheRequestBeforeAnyPackageBytesAreFetched() = runBlocking<Unit> {
+        https().use { origin ->
             try {
-                client(server).download( item("data".toByteArray()),
+                client(origin).download(item("data".toByteArray()), base(origin),
                     temporary.newFolder(), checkTransfer = { error("mobile approval required") })
                 fail()
             } catch (_: IllegalStateException) { }
-            assertEquals(0, server.requestCount)
+            assertEquals(0, origin.requestCount)
         }
     }
-    @Test fun readsFourFileManifestAndRejectsAnLfsPointerResponse() = runBlocking {
-        MockWebServer().use { server ->
-            val client = client(server)
+
+    private fun manifest(item: RemoteOfflinePackage, schema: Int = 2, baseUrl: String, extra: String = "") =
+        offlineAreaLabels.keys.joinToString(",") { area ->
+            """"${area}_22112026.zip":{"bytes":${item.bytes},"sha256":"${item.sha256}"}"""
+        }.let { files ->
+            """{"schema_version":$schema,"graph_family":"${"a".repeat(64)}",
+               "created_at":"2026-11-22T01:00:00+01:00","base_url":"$baseUrl",$extra"files":{$files}}"""
+        }
+
+    @Test fun readsSchemaTwoCatalogAndRejectsNonZipResponse() = runBlocking<Unit> {
+        https().use { origin ->
+            val client = client(origin)
             val item = item(zipBytes("data"))
-            val files = offlineAreaLabels.keys.joinToString(",") { area ->
-                """"${area}_22112026.zip":{"bytes":${item.bytes},"sha256":"${item.sha256}"}"""
-            }
-            server.enqueue(MockResponse().setBody(
-                """{"schema_version":1,"graph_family":"${"a".repeat(64)}",
-                   "created_at":"2026-11-22T01:00:00+01:00","files":{$files}}""",
-            ))
-            assertEquals(offlineAreaLabels.keys, client.catalog().packages.map { it.area }.toSet())
-            val manifestRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
-            assertEquals("/raw/latest.json", manifestRequest.path)
+            origin.enqueue(MockResponse().setBody(manifest(item, baseUrl = base(origin), extra = "\"future\":1,")))
+            val catalog = client.catalog()
+            assertEquals(offlineAreaLabels.keys, catalog.packages.map { it.area }.toSet())
+            assertEquals(base(origin), catalog.base_url)
+            val manifestRequest = origin.takeRequest(5, TimeUnit.SECONDS)!!
+            assertEquals("/offline_packages/latest.json", manifestRequest.path)
             assertNull(manifestRequest.getHeader("Authorization"))
 
             val directory = temporary.newFolder()
-            server.enqueue(MockResponse().setBody("version https://git-lfs.github.com/spec/v1\n"))
+            origin.enqueue(MockResponse().setBody("<html>not a package</html>"))
             try {
-                client.download(item, directory)
-                fail("Git LFS pointers are not package bytes")
+                client.download(item, catalog.base_url!!, directory)
+                fail("Only ZIP bytes are package bytes")
             } catch (_: java.io.IOException) { }
             assertTrue(directory.listFiles()!!.isEmpty())
+        }
+    }
+
+    @Test fun rejectsSchemaOneAndInvalidBaseUrlInCatalog() = runBlocking<Unit> {
+        https().use { origin ->
+            val item = item(zipBytes("data"))
+            for (body in listOf(manifest(item, schema = 1, baseUrl = base(origin)),
+                manifest(item, baseUrl = "http://downloads.example/"),
+                manifest(item, baseUrl = "https://downloads.example/?x=1"))) {
+                origin.enqueue(MockResponse().setBody(body))
+                try { client(origin).catalog(); fail("accepted $body") } catch (_: IllegalArgumentException) { }
+            }
         }
     }
 }

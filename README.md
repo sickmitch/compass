@@ -35,7 +35,7 @@ Install the production APK from [GitHub Releases](https://github.com/sickmitch/c
 | [API](docs/api.md) / [OpenAPI](docs/openapi.json) | Requests, responses, units and errors |
 | [Android](docs/android.md) | Toolchain, configuration and device diagnostics |
 | [Backend releases](docs/backend-release.md) | SemVer, compatibility, publication, deployment and rollback |
-| [Offline routing](docs/offline-routing.md) | Android offline routing, regional subscriptions and Git LFS downloads |
+| [Offline routing](docs/offline-routing.md) | Android offline routing, regional subscriptions and release-asset downloads |
 | [Client updates](docs/client-updates.md) | APK publishing, signing and installation |
 | [Enforcement snapshots](docs/enforcement.md#snapshots) | Backend association evidence and client-integration limits |
 | [Data sources](docs/data-sources.md) | Provenance, attribution and licensing |
