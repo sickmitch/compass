@@ -10,7 +10,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- AppAuth enumerates browsers using an HTTP VIEW intent before launching HTTPS. -->
     <queries>
@@ -54,6 +57,10 @@
             android:exported="false" android:process=":offline_router" />
         <service android:name=".offline.OfflineUpdateJobService"
             android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <!-- User-initiated job on Android 14+, dataSync foreground service on older versions. -->
+        <service android:name=".offline.OfflineTransferService"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"
+            android:foregroundServiceType="dataSync" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.updates"

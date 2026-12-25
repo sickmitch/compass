@@ -30,7 +30,10 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
     private val preferences = context.getSharedPreferences("offline-download-schedule", Context.MODE_PRIVATE)
 
     fun checkOnStartup() {
-        scope.launch { automaticUpdate(refreshUnsubscribed = true) }
+        // The transfer itself belongs to a job, so closing the app does not discard it.
+        scope.launch { automaticUpdate(refreshUnsubscribed = true) {
+            OfflineUpdateJobService.schedule(context, this@OfflineAssetManager, immediate = true, replace = true)
+        } }
     }
 
     fun refresh() { scope.launch { guarded { refreshLocked(connection()) } } }
@@ -86,8 +89,55 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
                 return@guarded
             }
             if (newArea != null) routing.subscribe(owner, newArea, true)
-            syncLocked(server, catalog, approved)
+            mutableStatus.value = mutableStatus.value.copy(
+                subscribed = routing.subscriptions().filter { it.owner == owner }.map { it.area }.toSet())
+            val approvedBytes = approved?.bytes ?: 0
+            if (bytes > 0 && OfflineTransferService.start(context, owner, approvedBytes,
+                    offlineTransferNetwork(onWifi(), bytes, approvedBytes))) {
+                mutableStatus.value = mutableStatus.value.copy(message = "Download in avvio…")
+            } else syncLocked(server, catalog, approved)
         } }
+    }
+
+    private fun onWifi(): Boolean {
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        return network.getNetworkCapabilities(network.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    /** Body of [OfflineTransferService]. Restartable: verified and partial files are reused. */
+    suspend fun transfer(owner: String, approvedBytes: Long): OfflineTransferResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            mutableStatus.value = mutableStatus.value.copy(busy = true, message = null, confirmation = null)
+            log("offline_transfer_started")
+            val result = try {
+                val server = connection()
+                check(offlineOwner(server) == owner) { "Server cambiato: riprova" }
+                val approval = OfflineMobileConfirmation(owner, approvedBytes).takeIf { approvedBytes > 0 }
+                syncLocked(server, refreshLocked(server), approval)
+                OfflineTransferResult.DONE
+            } catch (error: Throwable) {
+                // Cancelling a blocked read can surface as an IOException.
+                if (!isActive || error is CancellationException) {
+                    mutableStatus.value = mutableStatus.value.copy(
+                        message = "Download interrotto. Le parti già scaricate sono conservate.")
+                    log("offline_transfer_stopped")
+                    throw error as? CancellationException ?: CancellationException("transfer stopped", error)
+                }
+                if (error is Error && error !is LinkageError) throw error
+                val reason = if (error is LinkageError) "Motore offline non disponibile"
+                    else error.message?.take(180) ?: "Aggiornamento non riuscito"
+                offlineTransferFailure(error).also {
+                    log("offline_transfer_failed kind=${error.javaClass.simpleName} result=$it")
+                    mutableStatus.value = mutableStatus.value.copy(message =
+                        if (it == OfflineTransferResult.RETRY) "$reason\nNuovo tentativo automatico." else reason)
+                }
+            } finally {
+                mutableStatus.value = mutableStatus.value.copy(busy = false, downloadPercent = null)
+            }
+            if (result == OfflineTransferResult.DONE) log("offline_transfer_completed")
+            result
+        }
     }
     fun clearSubscriptionForRemovedPackage() { refresh() }
 
@@ -140,7 +190,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
                 check(!network.isActiveNetworkMetered && !mobileConfirmationRequired(Long.MAX_VALUE)) { "In attesa di rete Wi-Fi o non mobile" }
             } else if (mobileConfirmationRequired(transferBytes) && (approval?.owner != owner || approval.bytes < transferBytes)) {
                 mutableStatus.value = mutableStatus.value.copy(confirmation = OfflineMobileConfirmation(owner, transferBytes))
-                error("Download in pausa: conferma l’uso dei dati mobili")
+                throw OfflineTransferPaused("Download in pausa: conferma l’uso dei dati mobili")
             }
         }
         val filenames = wanted.map { it.sha256 + ".zip.part" }.toSet()
@@ -158,7 +208,12 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         }
         if (files.isNotEmpty()) {
             mutableStatus.value = mutableStatus.value.copy(message = "Verifica e importazione delle aree…", downloadPercent = null)
-            routing.replaceSubscribed(owner, subscriptions, catalog, files) { offlineOwner(connection()) == owner }
+            try {
+                routing.replaceSubscribed(owner, subscriptions, catalog, files) { offlineOwner(connection()) == owner }
+            } catch (error: java.io.IOException) {
+                // Not a network problem: retrying unattended would import the same files again.
+                throw IllegalStateException(error.message ?: "Importazione non riuscita", error)
+            }
         }
         preferences.edit().putString("$owner-asset-generation", created.toString()).apply()
         directory.listFiles()?.forEach { it.delete() }
@@ -176,14 +231,21 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             week.atZone(java.time.ZoneId.of("Europe/Rome")).plusWeeks(1).toInstant() else now
     }
 
-    suspend fun automaticUpdate(refreshUnsubscribed: Boolean = false): Boolean = withContext(Dispatchers.IO) { mutex.withLock {
+    /** With [deferTransfer], a needed transfer is handed over instead of running in the caller. */
+    suspend fun automaticUpdate(refreshUnsubscribed: Boolean = false, deferTransfer: (() -> Unit)? = null): Boolean = withContext(Dispatchers.IO) { mutex.withLock {
         Log.i("CompassOfflineAssets", "automatic_check_started")
         val server = connection()
         mutableStatus.value = mutableStatus.value.copy(busy = true, message = null)
         try {
             val subscribed = routing.subscriptions().any { it.owner == offlineOwner(server) }
             val catalog = if (subscribed || refreshUnsubscribed) refreshLocked(server) else RemoteOfflineCatalog()
-            if (!subscribed || syncLocked(server, catalog, automatic = true)) {
+            val subscriptions = routing.subscriptions().filter { it.owner == offlineOwner(server) }
+            if (deferTransfer != null && catalog.packages.any { item ->
+                subscriptions.any { it.area == item.area } && !isInstalled(item, subscriptions)
+            }) {
+                deferTransfer()
+                false
+            } else if (!subscribed || syncLocked(server, catalog, automatic = true)) {
                 check(preferences.edit().putString(offlineOwner(server), offlineUpdateWeek(Instant.now()).toString()).commit())
                 Log.i("CompassOfflineAssets", "automatic_check_completed")
                 true
