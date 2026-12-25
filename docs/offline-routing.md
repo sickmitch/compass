@@ -17,6 +17,13 @@ to subscribed areas on unmetered networks. The persisted job also checks from Mo
 Force-stopping the app suspends Android jobs until the app is reopened. These are flexible
 OS-managed jobs, not exact-time alarms. Device acceptance is pending.
 
+Requested downloads and updates continue when the app is in the background, removed from recents or
+killed by the system, up to and including the import ([ADR 0039](adr/0039-durable-offline-transfers.md)).
+A notification shows progress and **Interrompi**, which stops the transfer but keeps the partial
+files and the subscription: the next automatic check on an unmetered network resumes it. A lost
+connection pauses the transfer. A force stop requires reopening the app. Manual ZIP import still
+needs the settings page to stay open.
+
 For manual initial downloads and updates totaling at least **100 MiB**, a mobile or metered non-Wi-Fi
 connection requires confirmation showing the total size. On Wi-Fi no confirmation appears,
 including metered Wi-Fi. Automatic updates remain restricted to unmetered networks. Moving

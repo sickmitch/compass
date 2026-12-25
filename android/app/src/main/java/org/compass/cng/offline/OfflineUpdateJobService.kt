@@ -29,10 +29,12 @@ class OfflineUpdateJobService : JobService() {
 
     companion object {
         const val JOB_ID = 42063
-        fun schedule(context: Context, manager: OfflineAssetManager, retry: Boolean = false, replace: Boolean = false) {
+        fun schedule(context: Context, manager: OfflineAssetManager, retry: Boolean = false, replace: Boolean = false,
+            immediate: Boolean = false,
+        ) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
             if (!replace && scheduler.getPendingJob(JOB_ID) != null) return
-            val delay = if (retry) Duration.ofHours(6).toMillis() else
+            val delay = if (immediate) 0L else if (retry) Duration.ofHours(6).toMillis() else
                 Duration.between(Instant.now(), manager.nextAutomaticCheck()).toMillis().coerceAtLeast(1000)
             scheduler.schedule(JobInfo.Builder(JOB_ID, ComponentName(context, OfflineUpdateJobService::class.java))
                 .setMinimumLatency(delay).setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
