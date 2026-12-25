@@ -158,4 +158,21 @@ class OfflineDatasetStoreTest {
         store.remove(original.directory.name)
         assertEquals(0, store.unavailableIds().size)
     }
+
+    @Test fun importReportsWrittenPercentageThenUnmeasurableProbe() = kotlinx.coroutines.runBlocking<Unit> {
+        val data = ByteArray(300_000) { (it % 251).toByte() }
+        val seen = mutableListOf<Int?>()
+        OfflineDatasetStore(temporary.newFolder()).install(pack(manifest(data), data), progress = { seen += it }) {
+            assertNull(seen.last())
+        }
+        val measured = seen.dropLast(1).map { requireNotNull(it) }
+        assertTrue(measured.size > 1)
+        assertEquals(measured.distinct().sorted(), measured)
+        assertEquals(100, measured.last())
+    }
+
+    @Test fun importMessageNamesThePositionOnlyForSeveralPackages() {
+        assertEquals("Importazione Centro · 42%", offlineImportMessage("Centro", 1, 1, 42))
+        assertEquals("Verifica Nord-Est (2/3)…", offlineImportMessage("Nord-Est", 2, 3, null))
+    }
 }

@@ -1,6 +1,7 @@
 package org.compass.cng.offline
 
 import java.time.*
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl
@@ -49,6 +50,20 @@ internal fun offlineBaseUrl(value: String): HttpUrl {
     }
     require(url.encodedPath.endsWith("/")) { "base_url deve terminare con /" }
     return url
+}
+
+internal fun offlineCatalogMessage(catalog: RemoteOfflineCatalog, subscribed: Int, pending: Int, checkedAt: LocalTime): String {
+    val published = OffsetDateTime.parse(requireNotNull(catalog.created_at)).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+    val areas = when {
+        subscribed == 0 -> null
+        pending == 0 -> "Le tue aree sono aggiornate."
+        pending == 1 -> "1 area da aggiornare."
+        else -> "$pending aree da aggiornare."
+    }
+    return listOfNotNull(
+        "Catalogo aggiornato alle ${checkedAt.format(DateTimeFormatter.ofPattern("HH:mm"))} · mappe del $published.",
+        areas,
+    ).joinToString("\n")
 }
 
 @Serializable

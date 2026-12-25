@@ -118,4 +118,24 @@ class OfflineSubscriptionsTest {
         assertFalse(needsOfflineMobileConfirmation(wifi = true, metered = false, bytes = large))
         assertFalse(needsOfflineMobileConfirmation(wifi = false, metered = true, bytes = 1024))
     }
+
+    @Test fun subscriptionImportReportsProgressForEachArea() = kotlinx.coroutines.runBlocking<Unit> {
+        val store = OfflineDatasetStore(temporary.newFolder())
+        val files = listOf("nord-est", "nord-ovest").associateWith { pack("a".repeat(64), "same") }
+        files.keys.forEach { store.subscribe("server", it, true) }
+        val seen = mutableListOf<Pair<String, Int?>>()
+        store.replaceSubscribed("server", store.subscriptions(), catalog("a".repeat(64), files), files,
+            progress = { area, percent -> seen += area to percent }) { }
+        files.keys.forEach { assertTrue(it to 100 in seen) }
+    }
+
+    @Test fun explicitCatalogRefreshAlwaysHasAVisibleOutcome() {
+        val catalog = catalog("a".repeat(64), emptyMap())
+        val time = java.time.LocalTime.of(9, 5)
+        val base = "Catalogo aggiornato alle 09:05 · mappe del 22/11/2026."
+        assertEquals(base, offlineCatalogMessage(catalog, 0, 0, time))
+        assertEquals("$base\nLe tue aree sono aggiornate.", offlineCatalogMessage(catalog, 2, 0, time))
+        assertEquals("$base\n1 area da aggiornare.", offlineCatalogMessage(catalog, 2, 1, time))
+        assertEquals("$base\n2 aree da aggiornare.", offlineCatalogMessage(catalog, 2, 2, time))
+    }
 }

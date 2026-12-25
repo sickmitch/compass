@@ -163,10 +163,15 @@ class OfflineDatasetStore(private val root: File) {
         File(root, "active.txt").delete()
     }
 
+    /**
+     * [progress] receives the percentage of verified bytes written, then null for the steps whose
+     * duration is unknown (street search preparation and native probe).
+     */
     suspend fun install(
         input: InputStream,
         checkCancelled: () -> Unit = {},
         register: Boolean = true,
+        progress: (Int?) -> Unit = {},
         probe: suspend (InstalledOfflineDataset) -> Unit,
     ): InstalledOfflineDataset {
         val previous = readNames()
@@ -191,9 +196,20 @@ class OfflineDatasetStore(private val root: File) {
                 val manifest = json.decodeFromString<OfflineManifest>(header.decodeToString())
                 manifest.validate()
                 check(folder.usableSpace > manifest.bytes + 64L * 1024 * 1024) { "Spazio insufficiente" }
+                val total = manifest.bytes + (manifest.fuelInventory?.bytes ?: 0) + (manifest.streetIndex?.bytes ?: 0)
+                var written = 0L
+                var reported = -1
+                val onBytes = { count: Int ->
+                    written += count
+                    val percent = (written * 100 / total).toInt()
+                    if (percent != reported) {
+                        reported = percent
+                        progress(percent)
+                    }
+                }
                 if (manifest.schemaVersion == 1) {
                     require(zip.nextEntry?.name == "tiles.tar") { "Grafo del pacchetto mancante" }
-                    copyVerified(zip, File(folder, "tiles.tar"), manifest.bytes, manifest.sha256, checkCancelled)
+                    copyVerified(zip, File(folder, "tiles.tar"), manifest.bytes, manifest.sha256, checkCancelled, onBytes)
                 } else {
                     val remaining = manifest.tiles.associateBy { it.path }.toMutableMap()
                     repeat(manifest.tiles.size) {
@@ -201,21 +217,22 @@ class OfflineDatasetStore(private val root: File) {
                         val entry = requireNotNull(zip.nextEntry) { "Tile mancante" }
                         val tile = requireNotNull(remaining.remove(entry.name)) { "Tile inattesa o duplicata" }
                         require(!entry.isDirectory)
-                        copyVerified(zip, File(folder, "tiles/${tile.path}"), tile.bytes, tile.sha256, checkCancelled)
+                        copyVerified(zip, File(folder, "tiles/${tile.path}"), tile.bytes, tile.sha256, checkCancelled, onBytes)
                     }
                 }
                 manifest.fuelInventory?.let { fuel ->
                     val entry = zip.nextEntry
                     require(entry?.name == "fuel-stations.json" && !entry.isDirectory)
-                    copyVerified(zip, File(folder, entry.name), fuel.bytes, fuel.sha256, checkCancelled)
+                    copyVerified(zip, File(folder, entry.name), fuel.bytes, fuel.sha256, checkCancelled, onBytes)
                     requireNotNull(readFuelInventory(InstalledOfflineDataset(folder, manifest)))
                 }
                 manifest.streetIndex?.let { streets ->
                     val entry = zip.nextEntry
                     require(entry?.name == OfflineStreetIndex.SOURCE && !entry.isDirectory) { "Indice vie mancante" }
                     val source = File(folder, OfflineStreetIndex.SOURCE)
-                    copyVerified(zip, source, streets.bytes, streets.sha256, checkCancelled)
+                    copyVerified(zip, source, streets.bytes, streets.sha256, checkCancelled, onBytes)
                     checkCancelled()
+                    progress(null)
                     OfflineStreetIndex.prepare(source, File(folder, OfflineStreetIndex.SEARCH), manifest)
                 }
                 require(zip.nextEntry == null) { "File inattesi nel pacchetto" }
@@ -236,6 +253,7 @@ class OfflineDatasetStore(private val root: File) {
                         }
                     }
                 }
+                progress(null)
                 probe(dataset) // Native route verification before registering the package.
                 checkCancelled()
                 if (register) publish(previous + folder.name)
@@ -263,6 +281,7 @@ class OfflineDatasetStore(private val root: File) {
     /** One catalog commit for the complete subscription set. Old packages survive any failure. */
     suspend fun replaceSubscribed(owner: String, expected: List<OfflineSubscription>, catalog: RemoteOfflineCatalog,
         files: Map<String, File>, checkCancelled: () -> Unit = {},
+        progress: (area: String, percent: Int?) -> Unit = { _, _ -> },
         probe: suspend (InstalledOfflineDataset) -> Unit,
     ) {
         require(subscriptions().filter { it.owner == owner } == expected) { "Aree sottoscritte cambiate: riprova" }
@@ -279,7 +298,8 @@ class OfflineDatasetStore(private val root: File) {
                     subscription
                 } else {
                     val candidate = file.inputStream().use { input ->
-                        install(input, checkCancelled, register = false) { candidate ->
+                        install(input, checkCancelled, register = false,
+                            progress = { progress(subscription.area, it) }) { candidate ->
                             require(candidate.manifest.graphFamily == catalog.graph_family) { "Set offline non coerente" }
                             probe(candidate)
                         }
@@ -307,7 +327,9 @@ class OfflineDatasetStore(private val root: File) {
         }
     }
 
-    private fun copyVerified(input: InputStream, file: File, bytes: Long, digest: String, checkCancelled: () -> Unit) {
+    private fun copyVerified(input: InputStream, file: File, bytes: Long, digest: String, checkCancelled: () -> Unit,
+        onBytes: (Int) -> Unit,
+    ) {
         file.parentFile!!.mkdirs()
         val hash = MessageDigest.getInstance("SHA-256")
         var count = 0L
@@ -321,6 +343,7 @@ class OfflineDatasetStore(private val root: File) {
                 require(count <= bytes) { "Dimensione del grafo non valida" }
                 output.write(buffer, 0, n)
                 hash.update(buffer, 0, n)
+                onBytes(n)
             }
             output.fd.sync()
         }
