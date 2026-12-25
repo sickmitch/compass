@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import java.io.File
 import java.time.Instant
+import java.time.LocalTime
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,24 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
     }
 
     fun refresh() { scope.launch { guarded { refreshLocked(connection()) } } }
+
+    /** Explicit refresh: unlike the silent one on screen entry, success is reported too. */
+    fun refreshCatalog() { scope.launch { guarded {
+        val server = connection()
+        val catalog = refreshLocked(server)
+        val subscriptions = routing.subscriptions().filter { it.owner == offlineOwner(server) }
+        val pending = catalog.packages.count { item ->
+            subscriptions.any { it.area == item.area } && !isInstalled(item, subscriptions)
+        }
+        mutableStatus.value = mutableStatus.value.copy(
+            message = offlineCatalogMessage(catalog, subscriptions.size, pending, LocalTime.now()))
+    } } }
+
+    private fun isInstalled(item: RemoteOfflinePackage, subscriptions: List<OfflineSubscription>) = subscriptions.any { sub ->
+        sub.area == item.area && sub.sha256 == item.sha256 &&
+            routing.status.value.packages.any { it.id == sub.datasetId && it.usable }
+    }
+
     fun subscribe(area: String, enabled: Boolean) {
         if (enabled) manualUpdate(area) else scope.launch { guarded {
             routing.subscribe(offlineOwner(connection()), area, false)
@@ -60,9 +79,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             val catalog = refreshLocked(server)
             val subscriptions = routing.subscriptions().filter { it.owner == owner }
             val selected = subscriptions.map { it.area }.toSet() + listOfNotNull(newArea)
-            val bytes = catalog.packages.filter { item -> item.area in selected && subscriptions.none {
-                it.area == item.area && it.sha256 == item.sha256 && routing.status.value.packages.any { p -> p.id == it.datasetId && p.usable }
-            } }.sumOf { it.bytes }
+            val bytes = catalog.packages.filter { item -> item.area in selected && !isInstalled(item, subscriptions) }.sumOf { it.bytes }
             val approved = approval?.takeIf { it.owner == owner && it.bytes >= bytes }
             if (mobileConfirmationRequired(bytes) && approved == null) {
                 mutableStatus.value = mutableStatus.value.copy(confirmation = OfflineMobileConfirmation(owner, bytes, newArea))
@@ -115,9 +132,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         check(mostRecent == null || created >= mostRecent) { "Catalogo precedente alla versione installata" }
         val directory = File(context.noBackupFilesDir, "offline-downloads/$owner").apply { mkdirs() }
         val wanted = subscriptions.map { sub -> catalog.packages.single { it.area == sub.area } }
-        val transferBytes = wanted.filter { item -> subscriptions.none { sub ->
-            sub.area == item.area && sub.sha256 == item.sha256 && routing.status.value.packages.any { it.id == sub.datasetId && it.usable }
-        } }.sumOf { it.bytes }
+        val transferBytes = wanted.filterNot { isInstalled(it, subscriptions) }.sumOf { it.bytes }
         fun checkTransfer() {
             check(offlineOwner(connection()) == owner) { "Server cambiato: riprova" }
             if (automatic) {
@@ -132,9 +147,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         directory.listFiles()?.filter { it.name !in filenames }?.forEach { it.delete() }
         val files = linkedMapOf<String, File>()
         for (item in wanted) {
-            val sub = subscriptions.single { it.area == item.area }
-            val installed = routing.status.value.packages.any { it.id == sub.datasetId && it.usable }
-            if (sub.sha256 == item.sha256 && installed) continue
+            if (isInstalled(item, subscriptions)) continue
             check(offlineOwner(connection()) == owner) { "Server cambiato: riprova" }
             val label = offlineAreaLabels.getValue(item.area)
             mutableStatus.value = mutableStatus.value.copy(message = "Download $label…", downloadPercent = null)

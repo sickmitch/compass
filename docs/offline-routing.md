@@ -7,6 +7,9 @@ the public Compass catalog. Names contain only the geographic area; archive date
 **Scarica e sottoscrivi** to download, verify, import and subscribe. **Aggiorna aree** checks
 subscribed areas immediately. **Disattiva aggiornamenti** retains the installed area;
 **Rimuovi** deletes it and its subscription. Manual ZIP import remains available.
+**Aggiorna catalogo** rereads the public catalog and reports the check time, the publication date and
+how many subscribed areas are outdated; it transfers no packages. Downloads and imports share one
+indicator: a percentage bar while bytes are measurable, a spinner during the final verification.
 
 Opening the app asynchronously checks the public catalog. Automatic transfers are limited
 to subscribed areas on unmetered networks. The persisted job also checks from Monday at

@@ -3,13 +3,17 @@ package org.compass.cng.offline
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -19,8 +23,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -88,14 +94,15 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                 SettingsRow("Catalogo da caricare")
             }
             SettingsDivider()
-            CompassTextButton(enabled = !busy, onClick = downloads::refresh) { Text("Aggiorna catalogo") }
+            CompassTextButton(enabled = !busy, onClick = downloads::refreshCatalog) { Text("Aggiorna catalogo") }
         }
         if (remote.busy) {
-            val progress = remote.downloadPercent
-            if (progress == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            // A subscription update also makes the controller busy: show its import here, once.
+            if (state.busy) OfflineProgress(state.message, state.importPercent)
+            else OfflineProgress(remote.message, remote.downloadPercent)
+        } else {
+            remote.message?.let { SettingsNote(it) }
         }
-        remote.message?.let { SettingsNote(it) }
         if (remote.subscribed.isNotEmpty()) {
             CompassButton(enabled = !busy, onClick = downloads::updateNow, modifier = Modifier.fillMaxWidth()) {
                 Text("Aggiorna aree")
@@ -131,10 +138,24 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                 }
             }
         }
-        if (state.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        state.message?.let { SettingsNote(it) }
+        if (!state.busy) state.message?.let { SettingsNote(it) }
+        else if (!remote.busy) OfflineProgress(state.message, state.importPercent)
         SettingsNote("Combina le aree dello stesso set. Offline usa preferiti, coordinate o punti sulla mappa. Ricerca indirizzi, piano CNG e mappe richiedono dati separati.")
         if (state.ready) { SettingsNote("© OpenStreetMap contributors — ODbL 1.0") }
+    }
+}
+
+/** A bar when progress is measurable, otherwise a spinner. */
+@Composable
+private fun OfflineProgress(message: String?, percent: Int?) {
+    if (percent != null) {
+        LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+        message?.let { SettingsNote(it) }
+    } else {
+        Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            SettingsNote(message ?: "Attendi…")
+        }
     }
 }
 

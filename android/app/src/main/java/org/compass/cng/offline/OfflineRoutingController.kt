@@ -60,7 +60,9 @@ class OfflineRoutingController(
                         val job = currentCoroutineContext()
                         val input = requireNotNull(context.contentResolver.openInputStream(uri))
                         val dataset = input.use {
-                            store.install(it, checkCancelled = { job.ensureActive() }) { candidate ->
+                            store.install(it, checkCancelled = { job.ensureActive() }, progress = { percent ->
+                                reportImport("pacchetto", index + 1, uris.size, percent)
+                            }) { candidate ->
                                 calculate(listOf(candidate), candidate.manifest.probePoints(), true, null) { job.ensureActive() }
                             }
                         }
@@ -107,6 +109,8 @@ class OfflineRoutingController(
                 store.replaceSubscribed(owner, expected, catalog, files, checkCancelled = {
                     job.ensureActive()
                     check(stillCurrent()) { "Connessione al server cambiata: riprova" }
+                }, progress = { area, percent ->
+                    reportImport(offlineAreaLabels.getValue(area), files.keys.indexOf(area) + 1, files.size, percent)
                 }) { candidate ->
                     calculate(listOf(candidate), candidate.manifest.probePoints(), true, null) { job.ensureActive() }
                 }
@@ -217,6 +221,14 @@ class OfflineRoutingController(
 
     private fun elapsed(start: Long) = (System.nanoTime() - start) / 1_000_000
 
+    /** Progress only: [publish] rereads the installed packages and is too heavy for every update. */
+    private fun reportImport(label: String, position: Int, count: Int, percent: Int?) {
+        mutableStatus.value = mutableStatus.value.copy(
+            message = offlineImportMessage(label, position, count, percent),
+            importPercent = percent,
+        )
+    }
+
     private fun publish(message: String? = null, busy: Boolean = false) {
         val subscriptions = store.subscriptions()
         val unavailable = runCatching { store.unavailableIds(installed) }.getOrDefault(emptyList())
@@ -252,9 +264,16 @@ data class OfflineRoutingStatus(
     val packages: List<OfflineRoutingPackage> = emptyList(),
     val busy: Boolean = false,
     val message: String? = null,
+    /** Null while busy means that the current step has no measurable progress. */
+    val importPercent: Int? = null,
     /** At least one installed area ships the offline street and locality index. */
     val streetSearch: Boolean = false,
 ) {
     val ready: Boolean get() = packages.any { it.usable }
     val fuels get() = packages.flatMap { it.fuels }.toSet()
+}
+
+internal fun offlineImportMessage(label: String, position: Int, count: Int, percent: Int?): String {
+    val item = if (count > 1) "$label ($position/$count)" else label
+    return if (percent == null) "Verifica $item…" else "Importazione $item · $percent%"
 }
