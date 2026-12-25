@@ -2787,6 +2787,53 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun mapPointReplacesCurrentLocationForEitherEndpoint() = runTest {
+        val viewModel = RoutePlannerViewModel(
+            FakeRoutingRepository(baseResult = Result.success(sampleRoute())),
+        )
+        viewModel.openRouteConfiguration()
+
+        listOf(RouteEndpoint.ORIGIN, RouteEndpoint.DESTINATION).forEach { endpoint ->
+            viewModel.currentLocationRequested(endpoint)
+            viewModel.useCurrentLocation(Coordinate(45.5, 9.2))
+            viewModel.openMapPointPicker(endpoint)
+            viewModel.updateMapPickerCoordinate(Coordinate(45.4, 11.0))
+            viewModel.confirmMapPointPicker()
+        }
+
+        val state = viewModel.uiState.value
+        assertEquals(RouteLocationMethod.COORDINATES, state.originLocationMethod)
+        assertEquals(CurrentLocationAcquisitionStatus.IDLE, state.originCurrentLocationStatus)
+        assertEquals(RouteLocationMethod.COORDINATES, state.destinationLocationMethod)
+        assertEquals(CurrentLocationAcquisitionStatus.IDLE, state.destinationCurrentLocationStatus)
+    }
+
+    @Test
+    fun resolvedSearchResultReplacesCurrentLocation() = runTest {
+        val suggestion = destinationSuggestion()
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val viewModel = RoutePlannerViewModel(repository)
+        viewModel.openRouteConfiguration()
+        viewModel.currentLocationRequested(RouteEndpoint.DESTINATION)
+        viewModel.useCurrentLocation(Coordinate(45.5, 9.2))
+        viewModel.openDestinationSearch()
+        val session = requireNotNull(viewModel.uiState.value.destinationSearchSessionId)
+        repository.destinationSuggestionsResult = Result.success(
+            DestinationSuggestions(session, 2, listOf(suggestion)),
+        )
+        repository.resolvedDestinationResult = Result.success(
+            resolvedDestination(suggestion).copy(sessionId = session, revision = 2),
+        )
+        viewModel.updatePlaceSearchQuery("Duomo di Milano")
+        viewModel.searchDestinations()
+        viewModel.selectDestinationSuggestion(suggestion)
+
+        val state = viewModel.uiState.value
+        assertEquals(RouteLocationMethod.SEARCH, state.destinationLocationMethod)
+        assertEquals(CurrentLocationAcquisitionStatus.IDLE, state.destinationCurrentLocationStatus)
+    }
+
+    @Test
     fun currentLocationFailureIsScopedToTheSelectedEndpointWithoutErrorMessage() = runTest {
         val viewModel = RoutePlannerViewModel(
             FakeRoutingRepository(baseResult = Result.success(sampleRoute())),

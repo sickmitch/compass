@@ -312,16 +312,15 @@ internal fun CurrentLocationChoiceButton(
     onClick: () -> Unit,
 ) {
     val semanticColors = MaterialTheme.compassSemanticColors
-    val active = selected || status != CurrentLocationAcquisitionStatus.IDLE
     val containerColor = when {
-        !active -> MaterialTheme.colorScheme.surfaceContainerHigh
+        !selected -> MaterialTheme.colorScheme.surfaceContainerHigh
         status == CurrentLocationAcquisitionStatus.SUCCESS -> semanticColors.successContainer
         status == CurrentLocationAcquisitionStatus.FAILURE -> MaterialTheme.colorScheme.errorContainer
         status == CurrentLocationAcquisitionStatus.ACQUIRING -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.primaryContainer
     }
     val contentColor = when {
-        !active -> MaterialTheme.colorScheme.onSurface
+        !selected -> MaterialTheme.colorScheme.onSurface
         status == CurrentLocationAcquisitionStatus.SUCCESS -> semanticColors.onSuccessContainer
         status == CurrentLocationAcquisitionStatus.FAILURE -> MaterialTheme.colorScheme.onErrorContainer
         status == CurrentLocationAcquisitionStatus.ACQUIRING -> MaterialTheme.colorScheme.onSecondaryContainer
@@ -332,10 +331,10 @@ internal fun CurrentLocationChoiceButton(
         icon = Icons.Rounded.MyLocation,
         onClick = onClick,
         modifier = modifier,
-        selected = active,
+        selected = selected,
         container = containerColor,
         contentColor = contentColor,
-        trailing = when (status.takeIf { active }) {
+        trailing = when (status.takeIf { selected }) {
             CurrentLocationAcquisitionStatus.ACQUIRING -> {
                 {
                     CircularProgressIndicator(
