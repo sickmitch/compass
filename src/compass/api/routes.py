@@ -1,4 +1,3 @@
-from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -36,7 +35,7 @@ from compass.routing.domain import (
     RouteRequest,
     RoutingError,
     RoutingProvider,
-    WaypointRouteRequest,
+    with_waypoints,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["routing"])
@@ -143,22 +142,6 @@ def to_route_request(request: BaseRouteRequest, settings: Settings) -> RouteRequ
         departure_at=request.departure_at,
         origin_direction=route_origin_direction(request),
         allow_highways=request.allow_highways,
-    )
-
-
-def with_waypoints(
-    route_request: RouteRequest, waypoints: Iterable[Coordinate]
-) -> WaypointRouteRequest:
-    """Keep every routing option while routing through ordered waypoints."""
-    return WaypointRouteRequest(
-        origin=route_request.origin,
-        destination=route_request.destination,
-        waypoints=tuple(waypoints),
-        costing=route_request.costing,
-        language=route_request.language,
-        departure_at=route_request.departure_at,
-        origin_direction=route_request.origin_direction,
-        allow_highways=route_request.allow_highways,
     )
 
 

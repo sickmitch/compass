@@ -4,7 +4,10 @@ from math import isclose, isfinite
 from typing import Literal
 
 from compass.candidates.domain import SpatialCandidate
+from compass.fuels import GAS_FUELS
 from compass.navigation.domain import DEFAULT_CNG_REFUEL_DWELL_SECONDS
+from compass.predictive.limits import MAX_CNG_ITINERARY_STOPS
+from compass.predictive.mixed_domain import MixedFuelPlan, ReserveFuel
 from compass.ranking.domain import (
     EvaluatedCngPrice,
     OpeningHoursEvaluation,
@@ -17,13 +20,12 @@ PredictiveSuggestionState = Literal[
     "not_needed",
     "suggested",
     "gasoline_fallback",
+    "mixed_fuel",
     "no_reachable_station",
     "no_eligible_station",
     "no_complete_itinerary",
     "search_incomplete",
 ]
-
-MAX_CNG_ITINERARY_STOPS = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +35,7 @@ class PredictiveCandidatesRequest:
     reserve_cng_range_km: float
     estimated_remaining_gasoline_range_km: float | None = None
     reserve_gasoline_range_km: float | None = None
+    reserve_fuel: ReserveFuel | None = None
 
     def __post_init__(self) -> None:
         effective_range = (
@@ -40,17 +43,28 @@ class PredictiveCandidatesRequest:
         )
         if (
             not isfinite(self.estimated_remaining_cng_range_km)
-            or self.estimated_remaining_cng_range_km <= 0
+            or self.estimated_remaining_cng_range_km < 0
         ):
-            raise ValueError("estimated_remaining_cng_range_km must be greater than zero")
+            raise ValueError("estimated_remaining_cng_range_km must not be negative")
         if self.estimated_remaining_cng_range_km > effective_range:
             raise ValueError(
                 "estimated_remaining_cng_range_km must not exceed effective_cng_range_km"
             )
         if not isfinite(self.reserve_cng_range_km) or self.reserve_cng_range_km < 0:
             raise ValueError("reserve_cng_range_km must not be negative")
-        if self.reserve_cng_range_km >= self.estimated_remaining_cng_range_km:
+        # Only a vehicle with a reserve fuel can leave without usable gas.
+        if self.reserve_cng_range_km > self.estimated_remaining_cng_range_km or (
+            self.reserve_fuel is None
+            and self.reserve_cng_range_km == self.estimated_remaining_cng_range_km
+        ):
             raise ValueError("reserve_cng_range_km must be lower than estimated remaining range")
+        if self.reserve_cng_range_km >= effective_range:
+            raise ValueError("reserve_cng_range_km must be lower than effective_cng_range_km")
+        if self.reserve_fuel is not None:
+            if self.ranked_request.network_request.corridor_request.fuel_type not in GAS_FUELS:
+                raise ValueError("a reserve fuel applies only to cng and lpg vehicles")
+            if self.estimated_remaining_gasoline_range_km is not None:
+                raise ValueError("a reserve fuel replaces the gasoline fallback")
         gasoline_values = (
             self.estimated_remaining_gasoline_range_km,
             self.reserve_gasoline_range_km,
@@ -259,6 +273,8 @@ class PredictiveItinerary:
     total_duration_seconds: float
     total_refueling_dwell_seconds: float
     total_trip_duration_seconds: float
+    # Reserve-fuel stops that the driver placed on mandatory waypoints.
+    waypoint_dwell_seconds: float = 0.0
     refuel_assumption: Literal["full_effective_range_after_each_stop"] = (
         "full_effective_range_after_each_stop"
     )
@@ -287,7 +303,9 @@ class PredictiveItinerary:
             raise ValueError("itinerary distance must equal its leg sum")
         if not isclose(self.total_duration_seconds, expected_duration, abs_tol=1e-6):
             raise ValueError("itinerary duration must equal its leg sum")
-        expected_dwell = sum(stop.dwell_time_seconds for stop in self.stops)
+        expected_dwell = self.waypoint_dwell_seconds + sum(
+            stop.dwell_time_seconds for stop in self.stops
+        )
         if not isclose(self.total_refueling_dwell_seconds, expected_dwell, abs_tol=1e-6):
             raise ValueError("itinerary dwell must equal its stop dwell sum")
         if not isclose(
@@ -307,6 +325,7 @@ class PredictiveCandidatesResult:
     candidates: tuple[PredictiveRankedCandidate, ...]
     itinerary: PredictiveItinerary | None = None
     gasoline_fallback: GasolineFallback | None = None
+    mixed_fuel_plan: MixedFuelPlan | None = None
 
     def __post_init__(self) -> None:
         has_candidates = bool(self.candidates)
@@ -320,6 +339,8 @@ class PredictiveCandidatesResult:
             self.gasoline_fallback is not None
         ):
             raise ValueError("only a gasoline fallback result may contain fallback metrics")
+        if (self.suggestion_state == "mixed_fuel") != (self.mixed_fuel_plan is not None):
+            raise ValueError("only a mixed-fuel result may contain a mixed-fuel plan")
         if self.itinerary is not None:
             if len(self.candidates) != 1:
                 raise ValueError("a complete itinerary must expose its selected first stop")

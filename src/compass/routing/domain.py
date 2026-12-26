@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -62,6 +63,22 @@ class WaypointRouteRequest:
             self.departure_at.tzinfo is None or self.departure_at.utcoffset() is None
         ):
             raise ValueError("departure_at must include a UTC offset")
+
+
+def with_waypoints(
+    route_request: RouteRequest, waypoints: Iterable[Coordinate]
+) -> WaypointRouteRequest:
+    """Keep every routing option while routing through ordered waypoints."""
+    return WaypointRouteRequest(
+        origin=route_request.origin,
+        destination=route_request.destination,
+        waypoints=tuple(waypoints),
+        costing=route_request.costing,
+        language=route_request.language,
+        departure_at=route_request.departure_at,
+        origin_direction=route_request.origin_direction,
+        allow_highways=route_request.allow_highways,
+    )
 
 
 @dataclass(frozen=True, slots=True)

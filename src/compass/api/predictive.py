@@ -35,7 +35,6 @@ from compass.api.routes import (
     _base_route_response,
     corridor_policy_for,
     to_route_request,
-    with_waypoints,
 )
 from compass.candidates.domain import CorridorCandidateRequest
 from compass.candidates.geometry import waypoint_route_as_base_route
@@ -51,6 +50,8 @@ from compass.predictive.domain import (
     PredictiveRankedCandidate,
 )
 from compass.predictive.itinerary_search import ItinerarySearchLimits
+from compass.predictive.mixed_domain import MixedFuelPlan, MixedFuelStop, ReserveFuel
+from compass.predictive.mixed_fuel import MixedFuelPolicy
 from compass.predictive.service import evaluate_predictive_cng_candidates
 from compass.ranking.domain import RankedCandidatesRequest
 from compass.routing.dependencies import get_routing_provider
@@ -58,9 +59,58 @@ from compass.routing.domain import (
     Coordinate,
     RoutingError,
     RoutingProvider,
+    with_waypoints,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["predictive-refuelling"])
+
+
+class MixedFuelApiRequest(StrictModel):
+    """The liquid fuel that a CNG or LPG vehicle burns after its gas."""
+
+    fuel_type: Literal[FuelType.GASOLINE, FuelType.DIESEL]
+    estimated_remaining_range_km: float = Field(
+        ge=0,
+        le=2000,
+        description=(
+            "Driver-estimated range left in the reserve fuel tank at the request origin. Zero is "
+            "valid. A value within the reserve counts as no usable range."
+        ),
+    )
+    reserve_range_km: float = Field(
+        ge=0, lt=2000, description="Range that must remain in the reserve fuel tank.",
+    )
+    full_range_km: float | None = Field(
+        default=None,
+        gt=0,
+        le=2000,
+        description=(
+            "Range of a full reserve fuel tank. Without it no reserve fuel stop is proposed."
+        ),
+    )
+    refuel_intermediate_stop_indexes: list[int] = Field(
+        default_factory=list,
+        max_length=8,
+        description=(
+            "Zero-based intermediate_stops where the driver fills the reserve fuel tank. Requires "
+            "full_range_km. These stops also add refuelling time to later arrivals. Do not list a "
+            "stop for a fuel that this vehicle does not use."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def validate_reserve_fuel(self) -> "MixedFuelApiRequest":
+        if self.full_range_km is not None:
+            if self.reserve_range_km >= self.full_range_km:
+                raise ValueError("mixed_fuel reserve must be lower than full_range_km")
+            if self.estimated_remaining_range_km > self.full_range_km:
+                raise ValueError("mixed_fuel remaining range must not exceed full_range_km")
+        elif self.refuel_intermediate_stop_indexes:
+            raise ValueError("refuel_intermediate_stop_indexes requires full_range_km")
+        indexes = self.refuel_intermediate_stop_indexes
+        if len(set(indexes)) != len(indexes) or any(index < 0 for index in indexes):
+            raise ValueError("refuel_intermediate_stop_indexes must be distinct and not negative")
+        return self
 
 
 class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
@@ -70,9 +120,12 @@ class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
         description="Full usable range of the requested fuel. It also controls corridor width.",
     )
     estimated_remaining_cng_range_km: float = Field(
-        gt=0,
+        ge=0,
         le=2000,
-        description="Caller-estimated CNG range remaining at the request origin.",
+        description=(
+            "Caller-estimated range of the requested fuel at the request origin. It must exceed "
+            "the reserve; with mixed_fuel it may also equal it, when no usable gas is left."
+        ),
     )
     reserve_cng_range_km: float = Field(
         ge=0,
@@ -95,6 +148,14 @@ class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
         lt=2000,
         description="Gasoline safety range that must remain at the destination.",
     )
+    mixed_fuel: MixedFuelApiRequest | None = Field(
+        default=None,
+        description=(
+            "Reserve fuel of a CNG or LPG vehicle. If gas alone cannot complete the trip, the "
+            "response may propose a trip that uses gas first and then this fuel. It replaces the "
+            "gasoline fallback fields."
+        ),
+    )
     excluded_mimit_station_ids: list[str] = Field(
         default_factory=list,
         max_length=32,
@@ -107,8 +168,26 @@ class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
     def validate_predictive_ranges(self) -> "PredictiveCandidatesApiRequest":
         if self.estimated_remaining_cng_range_km > self.effective_cng_range_km:
             raise ValueError("estimated remaining range must not exceed effective vehicle range")
-        if self.reserve_cng_range_km >= self.estimated_remaining_cng_range_km:
+        if self.reserve_cng_range_km > self.estimated_remaining_cng_range_km or (
+            self.mixed_fuel is None
+            and self.reserve_cng_range_km == self.estimated_remaining_cng_range_km
+        ):
             raise ValueError("reserve range must be lower than estimated remaining range")
+        if self.mixed_fuel is not None:
+            if self.reserve_cng_range_km >= self.effective_cng_range_km:
+                raise ValueError("reserve range must be lower than effective vehicle range")
+            if self.fuel_type not in GAS_FUELS:
+                raise ValueError("mixed_fuel applies only to cng and lpg")
+            if (
+                self.estimated_remaining_gasoline_range_km is not None
+                or self.reserve_gasoline_range_km is not None
+            ):
+                raise ValueError("mixed_fuel replaces the gasoline fallback fields")
+            if any(
+                index >= len(self.intermediate_stops)
+                for index in self.mixed_fuel.refuel_intermediate_stop_indexes
+            ):
+                raise ValueError("refuel_intermediate_stop_indexes must refer to existing stops")
         if (
             self.fuel_type not in GAS_FUELS
             and self.estimated_remaining_gasoline_range_km is not None
@@ -136,9 +215,9 @@ class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
 
 class PredictiveRangeBasisResponse(StrictModel):
     effective_cng_range_km: float = Field(gt=0)
-    estimated_remaining_cng_range_km: float = Field(gt=0)
+    estimated_remaining_cng_range_km: float = Field(ge=0)
     reserve_cng_range_km: float = Field(ge=0)
-    usable_range_before_reserve_km: float = Field(gt=0)
+    usable_range_before_reserve_km: float = Field(ge=0)
     remaining_route_distance_km: float = Field(ge=0)
     range_shortfall_to_destination_km: float = Field(ge=0)
     destination_reachable_with_reserve: bool
@@ -259,9 +338,98 @@ class PredictiveCandidatesResponse(StrictModel):
     gasoline_fallback: GasolineFallbackResponse | None
 
 
+class MixedFuelLegResponse(StrictModel):
+    """Travel since the previous proposed stop. Ranges include each tank's reserve.
+
+    A leg can cross mandatory waypoints. If the driver fills the reserve fuel tank at one of them,
+    its range at arrival can exceed its range at departure.
+    """
+
+    distance_meters: float = Field(ge=0)
+    duration_seconds: float = Field(ge=0)
+    reserve_fuel_distance_meters: float = Field(
+        ge=0, description="Part of the leg driven on the reserve fuel, after the gas.",
+    )
+    primary_range_at_departure_km: float = Field(ge=0)
+    primary_range_at_arrival_km: float = Field(ge=0)
+    reserve_fuel_range_at_departure_km: float = Field(ge=0)
+    reserve_fuel_range_at_arrival_km: float = Field(ge=0)
+
+
+class MixedFuelStopResponse(StrictModel):
+    sequence: int = Field(gt=0)
+    fuel_type: FuelType
+    station_id: int = Field(gt=0)
+    mimit_station_id: str
+    name: str | None
+    municipality: str | None
+    province: str | None
+    location: CoordinateRequest
+    arrival_at: datetime
+    leg: MixedFuelLegResponse
+    opening: OpeningHoursEvaluationResponse
+    phone: str | None
+    brand: str | None
+    operator: str | None
+    osm_match_confidence: float | None = Field(default=None, ge=0, le=1)
+    price: CurrentCngPriceResponse | None
+    dwell_time_seconds: int = Field(ge=0)
+    insertion_leg_index: int = Field(
+        ge=0,
+        description="Zero-based leg of the intermediate_stops itinerary that holds this stop.",
+    )
+
+
+class MixedFuelPlanResponse(StrictModel):
+    """A proposal that the driver accepts or refuses, checked leg by leg on the routed trip.
+
+    Two consecutive stops with the same station buy both fuels there.
+    """
+
+    reserve_fuel_type: FuelType
+    stops: list[MixedFuelStopResponse] = Field(
+        description="Empty when the residual reserve fuel alone completes the trip.",
+    )
+    destination_leg: MixedFuelLegResponse
+    destination_eta: datetime
+    reserve_fuel_stop_count: int = Field(ge=0)
+    reserve_fuel_distance_meters: float = Field(ge=0)
+    total_distance_meters: float = Field(ge=0)
+    total_duration_seconds: float = Field(ge=0)
+    total_refueling_dwell_seconds: float = Field(
+        ge=0,
+        description="Includes the listed intermediate stops where the driver refuels.",
+    )
+    total_trip_duration_seconds: float = Field(ge=0)
+    refuel_assumption: Literal["full_range_after_each_stop"] = "full_range_after_each_stop"
+    consumption_order: Literal["primary_then_reserve"] = "primary_then_reserve"
+    distance_model: Literal["road_network"] = "road_network"
+
+
+class MixedFuelCandidatesResponse(PredictiveCandidatesResponse):
+    """Returned only when the request contains mixed_fuel."""
+
+    suggestion_state: Literal[
+        "not_needed",
+        "suggested",
+        "mixed_fuel",
+        "no_reachable_station",
+        "no_eligible_station",
+        "no_complete_itinerary",
+        "search_incomplete",
+    ] = Field(
+        description=(
+            "mixed_fuel means that gas alone is not enough and mixed_fuel_plan holds a proposal. "
+            "The other failures cover both fuels. search_incomplete means that no plan was found, "
+            "but the search was bounded and cannot exclude one."
+        ),
+    )
+    mixed_fuel_plan: MixedFuelPlanResponse | None
+
+
 @router.post(
     "/cng/predictive-candidates",
-    response_model=PredictiveCandidatesResponse,
+    response_model=PredictiveCandidatesResponse | MixedFuelCandidatesResponse,
     responses={
         422: {"model": ErrorResponse, "description": "Invalid range request or no route."},
         502: {"model": ErrorResponse, "description": "Invalid routing provider response."},
@@ -273,7 +441,7 @@ async def predictive_candidates(
     session: Annotated[Session, Depends(get_session)],
     provider: Annotated[RoutingProvider, Depends(get_routing_provider)],
     settings: Annotated[Settings, Depends(get_api_settings)],
-) -> PredictiveCandidatesResponse | JSONResponse:
+) -> PredictiveCandidatesResponse | MixedFuelCandidatesResponse | JSONResponse:
     route_request = to_route_request(request, settings)
     predictive_request = PredictiveCandidatesRequest(
         ranked_request=RankedCandidatesRequest(
@@ -296,6 +464,19 @@ async def predictive_candidates(
         reserve_cng_range_km=request.reserve_cng_range_km,
         estimated_remaining_gasoline_range_km=(request.estimated_remaining_gasoline_range_km),
         reserve_gasoline_range_km=request.reserve_gasoline_range_km,
+        reserve_fuel=(
+            ReserveFuel(
+                fuel_type=request.mixed_fuel.fuel_type,
+                estimated_remaining_range_km=request.mixed_fuel.estimated_remaining_range_km,
+                reserve_range_km=request.mixed_fuel.reserve_range_km,
+                full_range_km=request.mixed_fuel.full_range_km,
+                refuel_waypoint_indexes=tuple(
+                    request.mixed_fuel.refuel_intermediate_stop_indexes
+                ),
+            )
+            if request.mixed_fuel is not None
+            else None
+        ),
     )
     corridor_policy = corridor_policy_for(settings, request.fuel_type)
     ranking_policy = _ranking_policy(
@@ -338,6 +519,16 @@ async def predictive_candidates(
                 labels=settings.itinerary_search_label_limit,
                 matrix_calls=settings.liquid_itinerary_matrix_call_limit,
             ),
+            mixed_fuel_policy=(
+                MixedFuelPolicy(
+                    corridor=corridor_policy_for(settings, request.mixed_fuel.fuel_type),
+                    ranking=_ranking_policy(settings, request.mixed_fuel.fuel_type),
+                    label_limit=settings.itinerary_search_label_limit,
+                    matrix_call_limit=settings.mixed_itinerary_matrix_call_limit,
+                )
+                if request.mixed_fuel is not None
+                else None
+            ),
         )
     except RoutingError as error:
         return routing_error_response(error)
@@ -347,7 +538,7 @@ async def predictive_candidates(
     ranking = result.ranking_result
     network = ranking.network_result
     spatial = network.spatial_result
-    return PredictiveCandidatesResponse(
+    fields = dict(
         suggestion_state=result.suggestion_state,
         departure_at=network.departure_at,
         maximum_detour_minutes=network.maximum_detour_seconds / 60,
@@ -378,6 +569,41 @@ async def predictive_candidates(
             _gasoline_fallback_response(result.gasoline_fallback)
             if result.gasoline_fallback is not None
             else None
+        ),
+    )
+    if request.mixed_fuel is None:
+        # Released clients reject unknown fields, so the mixed-fuel ones stay out.
+        return PredictiveCandidatesResponse(**fields)
+    return MixedFuelCandidatesResponse(
+        **fields,
+        mixed_fuel_plan=(
+            _mixed_fuel_plan_response(result.mixed_fuel_plan)
+            if result.mixed_fuel_plan is not None
+            else None
+        ),
+    )
+
+
+def _mixed_fuel_plan_response(plan: MixedFuelPlan) -> MixedFuelPlanResponse:
+    return MixedFuelPlanResponse(
+        reserve_fuel_type=plan.reserve_fuel_type,
+        stops=[
+            MixedFuelStopResponse.model_validate({
+                **_stop_fields(stop),
+                "fuel_type": stop.fuel_type,
+                "leg": asdict(stop.leg),
+            })
+            for stop in plan.stops
+        ],
+        destination_leg=MixedFuelLegResponse.model_validate(asdict(plan.destination_leg)),
+        destination_eta=plan.destination_eta,
+        reserve_fuel_stop_count=plan.reserve_fuel_stop_count,
+        reserve_fuel_distance_meters=plan.reserve_fuel_distance_meters,
+        total_distance_meters=plan.total_distance_meters,
+        total_duration_seconds=plan.total_duration_seconds,
+        total_refueling_dwell_seconds=plan.total_refueling_dwell_seconds,
+        total_trip_duration_seconds=(
+            plan.total_duration_seconds + plan.total_refueling_dwell_seconds
         ),
     )
 
@@ -422,20 +648,9 @@ def _predictive_itinerary_response(
 def _predictive_itinerary_stop_response(
     stop: PredictiveItineraryStop,
 ) -> PredictiveItineraryStopResponse:
-    price = stop.price
     return PredictiveItineraryStopResponse.model_validate(
         {
-            "sequence": stop.sequence,
-            "station_id": stop.station.station_id,
-            "mimit_station_id": stop.station.mimit_station_id,
-            "name": stop.station.name,
-            "municipality": stop.station.municipality,
-            "province": stop.station.province,
-            "location": {
-                "latitude": stop.station.latitude,
-                "longitude": stop.station.longitude,
-            },
-            "arrival_at": stop.arrival_at,
+            **_stop_fields(stop),
             "leg_distance_meters": stop.leg_distance_meters,
             "leg_duration_seconds": stop.leg_duration_seconds,
             "available_range_at_departure_km": stop.available_range_at_departure_km,
@@ -443,17 +658,34 @@ def _predictive_itinerary_stop_response(
                 stop.estimated_remaining_range_at_arrival_km
             ),
             "reserve_margin_at_arrival_km": stop.reserve_margin_at_arrival_km,
-            "opening": asdict(stop.opening),
-            "phone": stop.phone,
-            "brand": stop.brand,
-            "operator": stop.operator,
-            "osm_match_confidence": stop.osm_match_confidence,
-            "price": (
-                {**asdict(price), "unit_price": float(price.unit_price)}
-                if price is not None
-                else None
-            ),
-            "dwell_time_seconds": stop.dwell_time_seconds,
-            "insertion_leg_index": stop.insertion_leg_index,
         }
     )
+
+
+def _stop_fields(stop: PredictiveItineraryStop | MixedFuelStop) -> dict:
+    price = stop.price
+    return {
+        "sequence": stop.sequence,
+        "station_id": stop.station.station_id,
+        "mimit_station_id": stop.station.mimit_station_id,
+        "name": stop.station.name,
+        "municipality": stop.station.municipality,
+        "province": stop.station.province,
+        "location": {
+            "latitude": stop.station.latitude,
+            "longitude": stop.station.longitude,
+        },
+        "arrival_at": stop.arrival_at,
+        "opening": asdict(stop.opening),
+        "phone": stop.phone,
+        "brand": stop.brand,
+        "operator": stop.operator,
+        "osm_match_confidence": stop.osm_match_confidence,
+        "price": (
+            {**asdict(price), "unit_price": float(price.unit_price)}
+            if price is not None
+            else None
+        ),
+        "dwell_time_seconds": stop.dwell_time_seconds,
+        "insertion_leg_index": stop.insertion_leg_index,
+    }

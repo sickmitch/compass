@@ -113,6 +113,8 @@ class Settings(BaseSettings):
     # Bounds the multi-stop search of every fuel.
     itinerary_search_label_limit: int = Field(default=20_000, gt=0, le=1_000_000)
     liquid_itinerary_matrix_call_limit: int = Field(default=40, gt=0, le=500)
+    # Two fuels double the stations of a trip, so their joint search has its own allowance.
+    mixed_itinerary_matrix_call_limit: int = Field(default=60, gt=0, le=500)
     route_geometry_max_points: int = Field(default=200_000, ge=2)
     opening_hours_timezone: str = "Europe/Rome"
     cng_ranking_detour_weight: float = Field(default=0.50, ge=0, le=1)

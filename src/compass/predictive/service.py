@@ -31,11 +31,22 @@ from compass.predictive.domain import (
     PredictiveReachabilityMetrics,
     PredictiveSuggestionState,
 )
-from compass.predictive.itinerary_search import ItinerarySearchLimits, search_itinerary
+from compass.predictive.itinerary_search import (
+    ItinerarySearchLimits,
+    LegCosts,
+    search_itinerary,
+)
 from compass.predictive.legs import (
     ItineraryPath,
     MatrixStats,
     station_is_allowed,
+)
+from compass.predictive.mixed_domain import ReserveFuel
+from compass.predictive.mixed_fuel import (
+    MixedFuelOutcome,
+    MixedFuelPolicy,
+    PrimaryFuel,
+    plan_mixed_fuel_trip,
 )
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
 from compass.ranking.opening_hours import evaluate_opening_hours
@@ -68,9 +79,13 @@ async def evaluate_predictive_cng_candidates(
     waypoint_route: WaypointRoute | None = None,
     mandatory_waypoints: tuple[Coordinate, ...] = (),
     search_limits: ItinerarySearchLimits | None = None,
+    mixed_fuel_policy: MixedFuelPolicy | None = None,
 ) -> PredictiveCandidatesResult:
     if dwell_seconds_per_refueling_stop < 0:
         raise ValueError("refuelling dwell must not be negative")
+    reserve_fuel = request.reserve_fuel
+    if reserve_fuel is not None and mixed_fuel_policy is None:
+        raise ValueError("a reserve fuel requires its policy")
     remaining_range_km = request.estimated_remaining_cng_range_km
     reserve_range_km = request.reserve_cng_range_km
     effective_range_km = (
@@ -108,13 +123,21 @@ async def evaluate_predictive_cng_candidates(
             mandatory_waypoints=mandatory_waypoints,
         )
         enrichments = {}
+    waypoint_dwell: tuple[float, ...] = ()
+    if reserve_fuel is not None and reserve_fuel.refuel_waypoint_indexes:
+        network, waypoint_dwell = _with_waypoint_dwell(
+            network, reserve_fuel, len(mandatory_waypoints), dwell_seconds_per_refueling_stop
+        )
 
     first_reachable = tuple(
         candidate
         for candidate in network.candidates
         if candidate.distance_from_previous_waypoint_meters <= first_usable_range_km * 1_000
     )
-    if first_reachable:
+    needs_enrichments = bool(first_reachable) or (
+        reserve_fuel is not None and bool(network.candidates)
+    )
+    if needs_enrichments:
         enrichments = await run_in_threadpool(
             load_candidate_enrichments,
             session,
@@ -138,6 +161,22 @@ async def evaluate_predictive_cng_candidates(
     liquid_fuel = network_request.corridor_request.fuel_type not in GAS_FUELS
     search_exhausted = True
     labels_explored = 0
+    costs: LegCosts | None = None
+    if reserve_fuel is not None and not destination_reachable:
+        # Both searches share these costs, so the range covers the longest leg of either.
+        costs = LegCosts(
+            provider,
+            network.candidates,
+            range_meters=1_000 * (full_usable_range_km + max(
+                reserve_fuel.usable_range_km, reserve_fuel.full_usable_range_km or 0.0
+            )),
+            costing=network_request.corridor_request.route.costing,
+            batch_size=detour_policy.matrix_batch_size,
+            departure_at=network_request.departure_at,
+            allow_highways=network_request.corridor_request.route.allow_highways,
+            waypoint_route=waypoint_route,
+            refuelling_waypoints=frozenset(reserve_fuel.refuel_waypoint_indexes),
+        )
     if not destination_reachable and first_eligible:
         if not liquid_fuel:
             path = _one_stop_path(first_eligible, network.candidates, full_usable_range_km)
@@ -159,15 +198,47 @@ async def evaluate_predictive_cng_candidates(
                 waypoint_route=waypoint_route,
                 limits=limits if liquid_fuel else replace(limits, matrix_calls=None),
                 earliest_last_stop=not liquid_fuel,
+                costs=costs,
+                waypoint_dwell_seconds=waypoint_dwell,
             )
             path, matrix_stats = search.path, search.matrix_stats
             search_exhausted, labels_explored = search.exhausted, search.labels_explored
+
+    mixed: MixedFuelOutcome | None = None
+    if costs is not None and path is None:
+        assert reserve_fuel is not None and mixed_fuel_policy is not None
+        mixed = await plan_mixed_fuel_trip(
+            session,
+            provider,
+            primary=PrimaryFuel(remaining_range_km, reserve_range_km, effective_range_km),
+            reserve=reserve_fuel,
+            network_request=network_request,
+            network=network,
+            costs=costs,
+            enrichments=enrichments,
+            primary_ranking_policy=ranking_policy,
+            policy=mixed_fuel_policy,
+            detour_policy=detour_policy,
+            max_route_geometry_points=max_route_geometry_points,
+            include_closed=request.ranked_request.include_closed,
+            dwell_seconds_per_refueling_stop=dwell_seconds_per_refueling_stop,
+            base_route=base_route,
+            waypoint_route=waypoint_route,
+            mandatory_waypoints=mandatory_waypoints,
+        )
+        matrix_stats = costs.stats
+        labels_explored += mixed.labels_explored
+    has_mixed_plan = mixed is not None and mixed.plan is not None
 
     selected_first = network.candidates[path.candidate_indexes[0]] if path is not None else None
     ranking_candidates = (
         (selected_first,)
         if selected_first is not None
-        else (first_reachable if first_reachable and not first_eligible else ())
+        else (
+            first_reachable
+            if first_reachable and not first_eligible and not has_mixed_plan
+            else ()
+        )
     )
     exposed_network = replace(
         network,
@@ -179,7 +250,7 @@ async def evaluate_predictive_cng_candidates(
         include_closed=request.ranked_request.include_closed,
         ranking_policy=ranking_policy,
         enrichments=enrichments,
-        enrichment_queries=(1 if first_reachable else 0),
+        enrichment_queries=(1 if needs_enrichments else 0),
     )
     candidates = tuple(
         PredictiveRankedCandidate(
@@ -202,6 +273,7 @@ async def evaluate_predictive_cng_candidates(
             enrichments,
             ranking_policy,
             dwell_seconds_per_refueling_stop,
+            waypoint_dwell,
         )
         if path is not None
         else None
@@ -223,8 +295,13 @@ async def evaluate_predictive_cng_candidates(
         suggestion_state = "gasoline_fallback"
     elif itinerary is not None:
         suggestion_state = "suggested"
-    elif liquid_fuel and not _failure_is_proven(
-        network, first_leg_only=not first_eligible, search_exhausted=search_exhausted
+    elif has_mixed_plan:
+        suggestion_state = "mixed_fuel"
+    elif (mixed is not None and not mixed.failure_proven) or (
+        liquid_fuel
+        and not _failure_is_proven(
+            network, first_leg_only=not first_eligible, search_exhausted=search_exhausted
+        )
     ):
         suggestion_state = "search_incomplete"
     elif not first_reachable:
@@ -269,7 +346,30 @@ async def evaluate_predictive_cng_candidates(
         candidates=candidates,
         itinerary=itinerary,
         gasoline_fallback=gasoline_fallback,
+        mixed_fuel_plan=mixed.plan if mixed is not None else None,
     )
+
+
+def _with_waypoint_dwell(
+    network: NetworkDetourResult,
+    reserve_fuel: ReserveFuel,
+    waypoint_count: int,
+    dwell_seconds: int,
+) -> tuple[NetworkDetourResult, tuple[float, ...]]:
+    """Delay arrivals by the time the driver spends filling the reserve tank at waypoints."""
+    before_leg = tuple(
+        float(dwell_seconds * sum(index < leg for index in reserve_fuel.refuel_waypoint_indexes))
+        for leg in range(waypoint_count + 1)
+    )
+    return replace(network, candidates=tuple(
+        replace(
+            candidate,
+            station_eta=candidate.station_eta
+            + timedelta(seconds=before_leg[candidate.itinerary_leg_index]),
+            destination_eta=candidate.destination_eta + timedelta(seconds=before_leg[-1]),
+        )
+        for candidate in network.candidates
+    )), before_leg
 
 
 def _failure_is_proven(
@@ -352,6 +452,7 @@ def _build_itinerary(
     enrichments: dict[int, CandidateEnrichment],
     ranking_policy: RankingPolicy,
     dwell_seconds_per_refueling_stop: int,
+    waypoint_dwell: tuple[float, ...] = (),
 ) -> PredictiveItinerary:
     departure_at = request.ranked_request.network_request.departure_at
     remaining_range_km = request.estimated_remaining_cng_range_km
@@ -369,7 +470,9 @@ def _build_itinerary(
         available_range_km = remaining_range_km if position == 1 else effective_range_km
         remaining_at_arrival = available_range_km - leg_cost.distance_meters / 1_000
         elapsed_seconds += leg_cost.duration_seconds
-        arrival_at = departure_at + timedelta(seconds=elapsed_seconds)
+        arrival_at = departure_at + timedelta(seconds=elapsed_seconds + (
+            waypoint_dwell[candidate.itinerary_leg_index] if waypoint_dwell else 0.0
+        ))
         enrichment = enrichments.get(candidate.station.station_id, CandidateEnrichment())
         opening = evaluate_opening_hours(
             enrichment.opening_hours,
@@ -411,7 +514,8 @@ def _build_itinerary(
         sum(cost.duration_seconds for cost in path.leg_costs)
         + path.destination_cost.duration_seconds
     )
-    total_dwell = len(stops) * dwell_seconds_per_refueling_stop
+    total_waypoint_dwell = waypoint_dwell[-1] if waypoint_dwell else 0
+    total_dwell = len(stops) * dwell_seconds_per_refueling_stop + total_waypoint_dwell
     destination_leg = PredictiveDestinationLeg(
         distance_meters=path.destination_cost.distance_meters,
         duration_seconds=path.destination_cost.duration_seconds,
@@ -430,6 +534,7 @@ def _build_itinerary(
         total_duration_seconds=total_duration,
         total_refueling_dwell_seconds=total_dwell,
         total_trip_duration_seconds=total_duration + total_dwell,
+        waypoint_dwell_seconds=total_waypoint_dwell,
     )
 
 

@@ -6,7 +6,6 @@ from datetime import datetime, timedelta
 
 from compass.candidates.selection import great_circle_meters
 from compass.detours.domain import EligibleDetourCandidate
-from compass.predictive.domain import MAX_CNG_ITINERARY_STOPS
 from compass.predictive.legs import (
     ItineraryPath,
     MatrixStats,
@@ -15,6 +14,7 @@ from compass.predictive.legs import (
     matrix_block,
     station_is_allowed,
 )
+from compass.predictive.limits import MAX_CNG_ITINERARY_STOPS
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
 from compass.routing.domain import Coordinate, MatrixCost, RoutingProvider, WaypointRoute
 
@@ -50,12 +50,17 @@ class _Label:
     leg_costs: tuple[MatrixCost, ...]
 
 
-class _LimitReached(Exception):
+class MatrixLimitReached(Exception):
     pass
 
 
-class _LegCosts:
-    """Fetch road costs in blocks, only for the stations the search actually leaves from."""
+class LegCosts:
+    """Fetch road costs in blocks, only for the stations the search actually leaves from.
+
+    Stations belong to groups, one per fuel, so that costs towards the reserve fuel are requested
+    only when a search needs them. One station may appear once in each group: buying both fuels
+    there is a zero-length leg from the earlier group to the later one.
+    """
 
     def __init__(
         self,
@@ -68,39 +73,56 @@ class _LegCosts:
         departure_at: datetime,
         allow_highways: bool,
         waypoint_route: WaypointRoute | None,
-        call_limit: int | None,
+        call_limit: int | None = None,
+        refuelling_waypoints: frozenset[int] = frozenset(),
     ) -> None:
         self._provider = provider
-        self._candidates = candidates
+        self._batch_size = batch_size
         self._range_meters = range_meters
         self._costing = costing
         self._departure_at = departure_at
         self._allow_highways = allow_highways
         self._waypoint_route = waypoint_route
-        self._call_limit = call_limit
-        self._points = tuple(
+        # A leg through one of these waypoints refuels on the way and may exceed the range.
+        self._refuelling_waypoints = refuelling_waypoints
+        self._points: list[Coordinate] = []
+        self._blocks: list[list[list[int]]] = []
+        self._block_of: dict[int, list[int]] = {}
+        self._group_of: list[int] = []
+        self._rows: dict[tuple[int, int], dict[int, MatrixCost]] = {}
+        self.candidates: list[EligibleDetourCandidate] = []
+        self.call_limit = call_limit
+        self.stats = MatrixStats()
+        self.add_group(candidates)
+
+    def add_group(self, candidates: tuple[EligibleDetourCandidate, ...]) -> int:
+        """Append stations and return their group; their indexes follow the existing ones."""
+        group, first = len(self._blocks), len(self.candidates)
+        self.candidates.extend(candidates)
+        self._points.extend(
             Coordinate(item.station.latitude, item.station.longitude) for item in candidates
         )
-        ordered = sorted(range(len(candidates)), key=lambda index: (
-            candidates[index].itinerary_leg_index,
-            -candidates[index].station_to_destination_distance_meters,
-            candidates[index].station.station_id,
+        self._group_of.extend(group for _ in candidates)
+        ordered = sorted(range(first, len(self.candidates)), key=lambda index: (
+            self.candidates[index].itinerary_leg_index,
+            -self.candidates[index].station_to_destination_distance_meters,
+            self.candidates[index].station.station_id,
         ))
-        self._blocks = [
-            ordered[start : start + batch_size] for start in range(0, len(ordered), batch_size)
-        ]
-        self._block_of = {index: block for block in self._blocks for index in block}
-        self._rows: dict[int, dict[int, MatrixCost]] = {}
-        self.stats = MatrixStats()
+        self._blocks.append([
+            ordered[start : start + self._batch_size]
+            for start in range(0, len(ordered), self._batch_size)
+        ])
+        self._block_of.update({index: block for block in self._blocks[group] for index in block})
+        return group
 
-    async def leaving(self, source: int) -> dict[int, MatrixCost]:
-        """Reachable onward stations with their road cost, within one full usable range."""
-        if source not in self._rows:
-            await self._load(self._block_of[source])
-        return self._rows[source]
+    async def leaving(self, source: int, group: int = 0) -> dict[int, MatrixCost]:
+        """Onward stations of one group with their road cost, within the configured range."""
+        if (source, group) not in self._rows:
+            await self._load(self._block_of[source], group)
+        return self._rows[source, group]
 
     def _may_follow(self, source: int, target: int) -> bool:
-        first, second = self._candidates[source], self._candidates[target]
+        first, second = self.candidates[source], self.candidates[target]
         if self._waypoint_route is not None and not follows_waypoint_order(first, second):
             return False
         return (
@@ -108,19 +130,31 @@ class _LegCosts:
             < first.station_to_destination_distance_meters - 1.0
         )
 
-    async def _load(self, sources: list[int]) -> None:
+    def _refuels_between(self, source_leg: int, target_leg: int) -> bool:
+        return any(source_leg <= index < target_leg for index in self._refuelling_waypoints)
+
+    async def _load(self, sources: list[int], group: int) -> None:
         rows: dict[int, dict[int, MatrixCost]] = {source: {} for source in sources}
-        for targets in self._blocks:
+        for targets in self._blocks[group]:
             wanted = set()
             for source in sources:
                 for target in targets:
+                    first, second = self.candidates[source], self.candidates[target]
+                    if first.station.station_id == second.station.station_id:
+                        if self._group_of[source] < group:
+                            rows[source][target] = MatrixCost(0.0, 0.0)
+                        continue
                     if not self._may_follow(source, target):
                         continue
-                    first, second = self._candidates[source], self._candidates[target]
                     if first.itinerary_leg_index != second.itinerary_leg_index:
                         assert self._waypoint_route is not None
                         cost = cross_leg_cost(first, second, self._waypoint_route)
-                        if cost.distance_meters <= self._range_meters:
+                        if (
+                            cost.distance_meters <= self._range_meters
+                            or self._refuels_between(
+                                first.itinerary_leg_index, second.itinerary_leg_index
+                            )
+                        ):
                             rows[source][target] = cost
                     elif great_circle_meters(
                         self._points[source], self._points[target]
@@ -132,8 +166,8 @@ class _LegCosts:
             wanted_targets = {target for _, target in wanted}
             block_sources = [source for source in sources if source in wanted_sources]
             block_targets = [target for target in targets if target in wanted_targets]
-            if self._call_limit is not None and self.stats.calls >= self._call_limit:
-                raise _LimitReached
+            if self.call_limit is not None and self.stats.calls >= self.call_limit:
+                raise MatrixLimitReached
             costs, stats = await matrix_block(
                 self._provider,
                 tuple(self._points[source] for source in block_sources),
@@ -152,7 +186,7 @@ class _LegCosts:
                     ):
                         rows[source][target] = cost
         for source, row in rows.items():
-            self._rows[source] = dict(sorted(row.items()))
+            self._rows[source, group] = dict(sorted(row.items()))
 
 
 async def search_itinerary(
@@ -172,6 +206,8 @@ async def search_itinerary(
     waypoint_route: WaypointRoute | None,
     limits: ItinerarySearchLimits,
     earliest_last_stop: bool = False,
+    costs: LegCosts | None = None,
+    waypoint_dwell_seconds: tuple[float, ...] = (),
 ) -> ItinerarySearchResult:
     """Find the plan with the fewest stops, then the shortest total duration.
 
@@ -182,10 +218,14 @@ async def search_itinerary(
     station differ only in time. Time matters only for opening hours: arrivals are merged per
     15 minutes when any hours are known, and entirely otherwise. A merged arrival could have found
     a later station open, so a failure is not proven once a station was refused as closed.
+
+    ``costs`` shares road costs with a later search over a longer range. The candidates must be
+    its first group. ``waypoint_dwell_seconds`` holds, for each leg between mandatory waypoints,
+    the time already spent at the earlier ones.
     """
     range_meters = full_usable_range_km * 1_000
     index_of = {item.station.station_id: index for index, item in enumerate(candidates)}
-    costs = _LegCosts(
+    costs = costs or LegCosts(
         provider,
         candidates,
         range_meters=range_meters,
@@ -218,6 +258,11 @@ async def search_itinerary(
             )
         return allowed[key]
 
+    def waypoint_dwell(index: int) -> float:
+        if not waypoint_dwell_seconds:
+            return 0.0
+        return waypoint_dwell_seconds[candidates[index].itinerary_leg_index]
+
     def state(index: int, elapsed_seconds: float) -> tuple[int, int]:
         return index, int(elapsed_seconds // ARRIVAL_BUCKET_SECONDS) if hours_matter else 0
 
@@ -228,9 +273,8 @@ async def search_itinerary(
             item.distance_from_previous_waypoint_meters,
             item.duration_from_previous_waypoint_seconds,
         )
-        frontier[state(index, cost.duration_seconds)] = _Label(
-            cost.duration_seconds, (index,), (cost,)
-        )
+        elapsed = cost.duration_seconds + waypoint_dwell(index)
+        frontier[state(index, elapsed)] = _Label(elapsed, (index,), (cost,))
     seen = set(frontier)
     explored = 0
     arrivals_merged = station_refused = False
@@ -243,7 +287,10 @@ async def search_itinerary(
         arrivals = [
             (
                 label.elapsed_seconds + (
-                    0.0 if earliest_last_stop else last.station_to_destination_duration_seconds
+                    0.0 if earliest_last_stop else (
+                        last.station_to_destination_duration_seconds
+                        - waypoint_dwell(label.path[-1])
+                    )
                 ),
                 label,
             )
@@ -274,12 +321,15 @@ async def search_itinerary(
             await asyncio.sleep(0)
             try:
                 onward = await costs.leaving(label.path[-1])
-            except _LimitReached:
+            except MatrixLimitReached:
                 return result(None, exhausted=False)
             for target, cost in onward.items():
+                if cost.distance_meters > range_meters:
+                    continue
                 elapsed = (
                     label.elapsed_seconds + dwell_seconds_per_refueling_stop
                     + cost.duration_seconds
+                    + (waypoint_dwell(target) - waypoint_dwell(label.path[-1]))
                 )
                 key = state(target, elapsed)
                 known = following.get(key)
