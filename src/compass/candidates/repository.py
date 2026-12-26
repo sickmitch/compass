@@ -84,6 +84,9 @@ class PostgisCandidateRepository:
         fuel_type: FuelType = FuelType.CNG,
     ) -> CandidateQueryResult:
         fuel_mask = FUELS[fuel_type].bit
+        # After ten runs on one connection PostgreSQL may reuse a generic plan that ignores the
+        # fuel and radius: it took 3 s instead of 0.06 s for LPG on a long route.
+        self.session.execute(text("SET LOCAL plan_cache_mode = force_custom_plan"))
         counts = self._active_counts(fuel_mask)
 
         candidate_query = text(
