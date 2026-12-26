@@ -1,5 +1,6 @@
 package org.compass.cng.ui.route
 
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 
 
@@ -115,10 +116,10 @@ data class PlannedIntermediateStop(
 
     fun refillsPrimary(primary: FuelType): Boolean = fuelType(primary) == primary
 
-    /** A stop chosen for the previous primary fuel goes; the others stay if still offered. */
-    fun survivesFuelChange(previous: FuelType, next: FuelType): Boolean {
+    /** A stop for a replaced primary fuel goes; the others stay if the new vehicle uses them. */
+    fun survivesFuelChange(previous: FuelType, next: FuelPair): Boolean {
         val fuel = fuelType(previous) ?: return true
-        return fuel != previous && fuel in next.stopFuels
+        return fuel in next.stopFuels && (fuel != previous || next.primary == previous)
     }
 }
 
@@ -134,7 +135,9 @@ data class NearbyFuelSearch(
     val computedAtEpochMillis: Long? = null,
 )
 
-data class ActiveFuelChange(val fuelType: FuelType, val fullRangeKm: Double?, val reserveKm: Double)
+data class ActiveFuelChange(val fuels: FuelPair, val fullRangeKm: Double?, val reserveKm: Double) {
+    val fuelType: FuelType get() = fuels.primary
+}
 
 data class RoutePlannerUiState(
     val stage: PlannerStage = PlannerStage.FOLLOW,
@@ -223,6 +226,7 @@ data class RoutePlannerUiState(
     val message: String? = null,
     val vehicleProfiles: VehicleProfiles = VehicleProfiles(),
     val manualFuelPreference: FuelType? = FuelType.CNG,
+    val manualReserveFuelPreference: FuelType = FuelType.GASOLINE,
     /** Fuel of the manual stop being searched; null means the primary fuel. */
     val manualStopFuel: FuelType? = null,
     val vehicleProfileFuel: FuelType? = null,
@@ -250,16 +254,15 @@ data class RoutePlannerUiState(
     val favoritePlaceMessage: String? = null,
     val serverConnectionMessage: String? = null,
 ) {
-    val effectiveFuelType: FuelType
-        get() = vehicleProfiles.selectedProfile?.fuelType ?: manualFuelPreference ?: FuelType.CNG
+    val manualFuels: FuelPair
+        get() = FuelPair.of(manualFuelPreference ?: FuelType.CNG, manualReserveFuelPreference)
+
+    val effectiveFuels: FuelPair get() = vehicleProfiles.selectedProfile?.fuels ?: manualFuels
+
+    val effectiveFuelType: FuelType get() = effectiveFuels.primary
 
     /** Liquid fuel used after the gas, or null for a gasoline-only or diesel-only vehicle. */
-    val reserveFuelType: FuelType?
-        get() = if (effectiveFuelType.isGas) {
-            vehicleProfiles.selectedProfile?.reserveFuelType ?: FuelType.GASOLINE
-        } else {
-            null
-        }
+    val reserveFuelType: FuelType? get() = effectiveFuels.reserve
 
     /** False only on a server known to be older: an unknown version answers for itself. */
     val mixedFuelSupported: Boolean get() = backendSystemInfo?.supportsMixedFuel != false
@@ -271,7 +274,7 @@ data class RoutePlannerUiState(
         }
 
     val activeStopFuel: FuelType
-        get() = manualStopFuel?.takeIf { it in effectiveFuelType.stopFuels } ?: effectiveFuelType
+        get() = manualStopFuel?.takeIf { it in effectiveFuels.stopFuels } ?: effectiveFuelType
 
     /**
      * Blocks choosing gasoline or diesel as the vehicle fuel only on a server known to be older.

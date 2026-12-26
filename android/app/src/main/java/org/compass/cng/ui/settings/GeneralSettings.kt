@@ -34,7 +34,7 @@ import org.compass.cng.domain.preferences.AppThemePreference
 import org.compass.cng.offline.OfflineRoutingSettings
 import androidx.compose.ui.res.stringResource
 import org.compass.cng.R
-import org.compass.cng.domain.fuel.FuelType
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.ui.route.RoutePlannerUiState
 import org.compass.cng.ui.theme.CompassOutlinedButton
 import org.compass.cng.ui.theme.CompassSection
@@ -73,7 +73,7 @@ internal fun GeneralSettings(
     onTheme: (AppThemePreference) -> Unit,
     onVoice: (Boolean) -> Unit,
     onHighways: (Boolean) -> Unit,
-    onFuel: (FuelType) -> Unit,
+    onFuels: (FuelPair) -> Unit,
     vehicles: @Composable () -> Unit,
     favorites: @Composable () -> Unit,
     connection: @Composable () -> Unit,
@@ -135,14 +135,16 @@ internal fun GeneralSettings(
         }
         SettingsPage.FUEL -> SettingsList {
             val manualEnabled = state.vehicleProfiles.selectedProfile == null
-            CompassSection(
-                stringResource(R.string.fuel_preference),
-                if (manualEnabled) null else stringResource(R.string.fuel_from_vehicle),
-            ) {
-                SettingsGroup {
-                    FuelOptions(state.effectiveFuelType, manualEnabled, state.liquidFuelSelectionNotice, onSelect = onFuel)
-                }
-            }
+            val fuels = state.effectiveFuels
+            if (!manualEnabled) SettingsNote(stringResource(R.string.fuel_from_vehicle))
+            FuelPairOptions(
+                liquid = fuels.liquid,
+                gas = GasChoice(fuels.gas),
+                enabled = manualEnabled,
+                liquidNotice = state.liquidFuelSelectionNotice,
+                onLiquid = { onFuels(fuels.copy(liquid = it)) },
+                onGas = { onFuels(fuels.copy(gas = it)) },
+            )
             if (state.liquidFuelSelectionNotice == null) SettingsNote(stringResource(R.string.fuel_liquid_online_note))
             state.message?.let { SettingsNote(it) }
         }
@@ -182,7 +184,7 @@ private fun SettingsHome(state: RoutePlannerUiState, onOpenPage: (SettingsPage) 
         CompassSection("Viaggio") {
             SettingsGroup {
                 SettingsPageRow(
-                    SettingsPage.FUEL, state.effectiveFuelType.displayName(),
+                    SettingsPage.FUEL, state.effectiveFuels.displayName(),
                     Icons.Rounded.LocalGasStation, onOpenPage,
                 )
                 SettingsDivider()

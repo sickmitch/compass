@@ -115,13 +115,24 @@ and LPG plans without `mixed_fuel` were identical to those of the previous versi
 ## Android stops
 
 - Every stop records its own fuel. A saved stop without one inherits the route fuel.
-- A gas vehicle can add a gasoline or diesel stop. Its search never sends the gas range, so the
+- A gas vehicle can add a stop for the liquid fuel of its pair, not for the other one. Its search never sends the gas range, so the
   app does not claim that the station is reachable. Only a stop for the primary fuel refills the
   planned range; the automatic plan keeps the others as mandatory waypoints.
 - Two fuels at one station are two consecutive stops. Routing engines reject a zero-length leg, so
   the app routes the point once and restores the second stop as an empty leg.
 - Gasoline and diesel need backend 0.8.0, read from its version. An older server disables them with
   an explanation. Without a connection they need an installed area that has their data.
+
+## Android fuel pair
+
+- The driver chooses one fuel between gasoline and diesel and one between LPG and CNG, for the app
+  preference and for each vehicle. "None" in the gas group describes a vehicle with one tank, so
+  gasoline-only and diesel-only vehicles remain supported.
+- `FuelPair` derives the primary and reserve fuel from the two choices. Saved profiles and the API
+  keep their primary and reserve fields. The app preference gains a reserve fuel, and older
+  preferences mean gasoline.
+- Changing only the liquid fuel beside the same gas needs no new range. It drops the planned stops
+  and proposals that used the old one. A trip underway is left alone.
 
 ## Android mixed proposal
 

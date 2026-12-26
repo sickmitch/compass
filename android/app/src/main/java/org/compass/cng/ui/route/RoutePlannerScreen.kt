@@ -407,7 +407,7 @@ fun RoutePlannerScreen(
                     onTheme = viewModel::updateAppTheme,
                     onVoice = viewModel::updateVoiceGuidanceDefault,
                     onHighways = viewModel::updateHighwaysEnabled,
-                    onFuel = viewModel::updateManualFuel,
+                    onFuels = viewModel::updateManualFuels,
                     vehicles = { VehicleProfilesContent(state, viewModel) },
                     favorites = { PlannerFavorites(state, viewModel, selectionEnabled = false) },
                     connection = { PlannerConnection(state, viewModel) },
@@ -531,6 +531,7 @@ fun RoutePlannerScreen(
                             viewModel.openMapPointPicker(RouteEndpoint.INTERMEDIATE_STOP)
                         },
                         onFuelStop = viewModel::addCngIntermediateStop,
+                        reserveFuel = state.reserveFuelType,
                         liquidNotice = liquidNotice,
                         onMove = viewModel::moveIntermediateStop,
                         onEdit = viewModel::editIntermediateStop,

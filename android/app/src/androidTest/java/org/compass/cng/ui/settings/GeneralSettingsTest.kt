@@ -30,6 +30,7 @@ import okhttp3.OkHttpClient
 import org.compass.cng.data.api.CompassApiClient
 import org.compass.cng.data.preferences.SharedPreferencesAppPreferencesRepository
 import org.compass.cng.data.repository.HttpRoutingRepository
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.preferences.AppPreferences
@@ -192,36 +193,42 @@ class GeneralSettingsTest {
 
     @Test
     fun onboardingRequiresAChoiceBeforeContinuingWithCng() = verifyFuelOnboarding(
-        "Metano (CNG)", FuelType.CNG,
+        "Metano (CNG)", FuelPair(FuelType.GASOLINE, FuelType.CNG),
     )
 
     @Test
     fun onboardingRequiresAChoiceBeforeContinuingWithLpg() = verifyFuelOnboarding(
-        "GPL", FuelType.LPG,
+        "GPL", FuelPair(FuelType.GASOLINE, FuelType.LPG),
     )
 
     @Test
-    fun onboardingOffersDieselAndDisablesItOnAnOlderServer() {
+    fun onboardingAcceptsAVehicleWithoutGas() = verifyFuelOnboarding("Nessuno", FuelPair(FuelType.GASOLINE))
+
+    @Test
+    fun onboardingOnAnOlderServerAsksForAGasBesideTheLiquidFuel() {
         val notice = "Il server non supporta ancora benzina e gasolio"
         var older by mutableStateOf(false)
         compose.setContent {
             CompassTheme { FuelOnboarding(error = null, liquidNotice = notice.takeIf { older }, onComplete = {}) }
         }
-        compose.onNodeWithText("Gasolio").assertIsEnabled()
+        compose.onNodeWithText("Nessuno").assertIsEnabled()
         compose.runOnIdle { older = true }
-        compose.onNodeWithText("Gasolio").assertIsNotEnabled()
-        compose.onNodeWithText(notice).assertIsDisplayed()
+        compose.onNodeWithText("Nessuno").assertIsNotEnabled()
+        compose.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Gasolio").assertIsEnabled()
         compose.onNodeWithText("GPL").assertIsEnabled()
     }
 
-    private fun verifyFuelOnboarding(label: String, expected: FuelType) {
-        var selected: FuelType? = null
+    private fun verifyFuelOnboarding(label: String, expected: FuelPair) {
+        var selected: FuelPair? = null
         compose.setContent {
             CompassTheme { FuelOnboarding(error = null, onComplete = { selected = it }) }
         }
         compose.onNodeWithText("Continua").assertIsNotEnabled()
-        compose.onNodeWithText(label).performClick()
-        compose.onNodeWithText("Continua").performClick()
+        compose.onNodeWithText(label).performScrollTo().performClick()
+        compose.onNodeWithText("Continua").assertIsNotEnabled()
+        compose.onNodeWithText("Benzina").performScrollTo().performClick()
+        compose.onNodeWithText("Continua").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(expected, selected) }
     }
 
