@@ -7,8 +7,6 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
-## [0.10.1] - 2026-12-26
-
 ### Added
 
 - The API runs one process per CPU of its container
@@ -37,6 +35,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 The API contract and the database schema are unchanged. The `security_leases` table is no longer
 used and stays in place, so a rollback to 0.10.1 needs no migration.
+
+## [0.10.1] - 2026-12-26
 
 ### Added
 

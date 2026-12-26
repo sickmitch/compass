@@ -12,12 +12,13 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.10.0 |
+| Component | Compatibility for backend 0.11.0 |
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
 | Images | Use API and scheduler from the same backend release. The watchdog uses the scheduler image. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
 | Database | Revision `0008` is the Alembic head for this release ([gasoline and diesel](fuels-and-vehicles.md#migrazione-0008-benzina-e-gasolio)). An installation at `0007` must run it before the new ETL image starts; one at `0006` must follow the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione), which reaches the same head. Future releases must record the migration and rollback constraints. |
+| Shared state | 0.11.0 adds the `valkey` service. Set `VALKEY_PASSWORD` in the private `.env` first ([shared state](deployment.md#shared-state)). A rollback to 0.10.x leaves it unused. |
 | Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity. The ZIPs are assets of the `offline-packages` prerelease and the catalog is on the `offline-assets` branch. Backend releases never publish offline assets. |
 
 The old Docker image variables and image tags can be removed from deployment configuration
