@@ -162,10 +162,10 @@ def test_publishes_assets_then_probes_then_catalog_then_cleanup(tmp_path):
     assert steps(fake, "GET")[0] < steps(fake, "GET")[1] < uploads[0]
     assert len(uploads) == 4 and len(probes) == 4
     assert max(uploads) < min(probes) < max(probes) < put[0] < min(deletes)
-    # Two newest sets survive, unrelated names are never touched.
+    # Only the published set survives, unrelated names are never touched.
     assert sorted(fake.assets) == sorted(
         ["notes.txt", "compass-0.1.0.apk",
-         *(f"{a}_13122026.zip" for a in AREAS), *(f"{a}_20122026.zip" for a in AREAS)])
+         *(f"{a}_20122026.zip" for a in AREAS)])
     assert not any(TOKEN in message for message in messages)
 
 
@@ -178,7 +178,7 @@ def test_gasoline_and_diesel_files_use_their_own_catalog_key(tmp_path):
     assert fake.catalog["files"] == record["files"] and len(record["files"]) == 4
     assert fake.catalog["liquid_fuels"] == record["liquid_fuels"]
     assert max(steps(fake, "GET", "release-assets.example")) < max(steps(fake, "PUT"))
-    assert len(fake.assets) == 16 and not any("_06122026" in name for name in fake.assets)
+    assert set(fake.assets) == set(record["files"]) | set(record["liquid_fuels"])
 
 
 @pytest.mark.parametrize("change", ["missing", "wrong date", "tampered"])
@@ -290,6 +290,43 @@ def test_cleanup_failure_is_only_a_warning(tmp_path):
     run(tmp_path, publication(tmp_path, "20122026", 20), fake, messages)
     assert fake.catalog["created_at"].startswith("2026-12-20")
     assert any(m.startswith("WARNING: release asset cleanup failed") for m in messages)
+    # One refused deletion does not keep the other obsolete files.
+    assert set(fake.assets) == {"centro_29112026.zip", *(f"{a}_20122026.zip" for a in AREAS)}
+    # Publishing the same set again finishes the cleanup.
+    fake.fail.clear()
+    run(tmp_path, publication(tmp_path, "20122026", 20), fake)
+    assert set(fake.assets) == {f"{a}_20122026.zip" for a in AREAS}
+
+
+def test_previous_set_outlives_the_cached_catalog(tmp_path):
+    fake = FakeGitHub(tmp_path)
+    waits = []
+
+    def publish(day):
+        github = publisher.GitHub(TOKEN, transport=fake, log=lambda *a, **k: None)
+        publisher.publish(tmp_path, publication(tmp_path, f"{day}122026", day), github,
+                          transport=fake, sleep=lambda s: waits.append((s, len(fake.assets))))
+
+    publish(13)
+    assert waits == []  # nothing to remove, nothing to wait for
+    publish(20)
+    assert waits == [(publisher.CATALOG_CACHE_SECONDS, 8)] and len(fake.assets) == 4
+    assert publisher.CATALOG_CACHE_SECONDS > 300
+
+
+def test_cleanup_stops_when_the_catalog_changed_meanwhile(tmp_path):
+    fake = FakeGitHub(tmp_path)
+    run(tmp_path, publication(tmp_path, "13122026", 13), fake)
+    messages = []
+
+    def replaced(seconds):
+        fake.catalog = {**fake.catalog, "created_at": "2026-12-27T03:00:00+01:00"}
+
+    github = publisher.GitHub(TOKEN, transport=fake, log=lambda *a, **k: messages.append(a[0]))
+    publisher.publish(tmp_path, publication(tmp_path, "20122026", 20), github,
+                      transport=fake, sleep=replaced)
+    assert len(fake.assets) == 8 and not steps(fake, "DELETE")
+    assert any("does not cite this set" in message for message in messages)
 
 
 def test_local_set_is_verified_before_any_request(tmp_path):

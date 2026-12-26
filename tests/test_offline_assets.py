@@ -311,6 +311,20 @@ def test_cleanup_can_resume_after_partial_deletion(tmp_path):
     assert module.read_set(tmp_path, "21112026") == latest
 
 
+def test_prune_removes_files_that_lost_their_manifest(tmp_path):
+    latest = publish(tmp_path, "2026-11-21T10:00:00+01:00")
+    leftovers = ["centro_07112026.zip", "centro_07112026_liquid-fuels.json.gz",
+                 "set-14112026.json", "set-07112026.json.tmp"]
+    unrelated = ["centro_backup.zip", "piemonte_07112026.zip", "set-notes.json",
+                 ".compass-offline.lock"]
+    for name in leftovers + unrelated:
+        (tmp_path / name).write_bytes(b"not a manifest")
+    module.prune(tmp_path)
+    assert not [name for name in leftovers if (tmp_path / name).exists()]
+    assert all((tmp_path / name).is_file() for name in unrelated)
+    assert module.read_set(tmp_path, "21112026") == latest
+
+
 def test_broken_latest_never_deletes_previous(tmp_path):
     previous = publish(tmp_path, "2026-11-14T10:00:00+01:00")
     publish(tmp_path, "2026-11-21T10:00:00+01:00")
