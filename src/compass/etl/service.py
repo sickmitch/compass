@@ -106,7 +106,7 @@ def ingest_mimit(
     prices_content_type: str = "text/csv",
     fetched_at: datetime | None = None,
 ) -> dict[str, Any]:
-    digest = _combined_sha256(b"mimit-fuels-v2", stations_content, prices_content)
+    digest = _combined_sha256(b"mimit-fuels-v3", stations_content, prices_content)
     if existing := _completed_run(session, "mimit_cng", digest):
         return _result(existing, reused=True)
 
@@ -162,8 +162,15 @@ def ingest_mimit(
         "cng_price_station_ids": len(cng_station_ids),
         "cng_station_ids_missing_from_registry": len(cng_station_ids - imported_station_ids),
         "lpg_station_ids_missing_from_registry": len(lpg_station_ids - imported_station_ids),
+        "price_rows_rejected": prices.rows_rejected,
         "missing_station_id_sample": missing_station_ids[:10],
     }
+    for fuel_type in (FuelType.GASOLINE, FuelType.DIESEL):
+        station_ids = {key for key, fuels in station_fuels.items() if fuel_type in fuels}
+        metrics[f"{fuel_type}_station_records"] = len(station_ids & imported_station_ids)
+        metrics[f"{fuel_type}_price_records"] = sum(
+            row.fuel_type == fuel_type for row in prices.records
+        )
     run = IngestionRun(
         source_name="mimit_cng",
         snapshot_sha256=digest,

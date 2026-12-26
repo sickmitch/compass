@@ -32,7 +32,7 @@ from compass.api.routes import (
 )
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
-from compass.fuels import FUELS, FuelType
+from compass.fuels import FUELS, ApiFuelType, FuelType
 from compass.navigation.domain import build_navigation_timing, fuel_stop_arrival_times
 from compass.predictive.domain import MAX_CNG_ITINERARY_STOPS
 from compass.ranking.domain import CurrentCngPrice
@@ -80,7 +80,7 @@ class StationOpeningAtArrivalResponse(StrictModel):
 
 
 class StationCurrentCngPriceResponse(CurrentCngPriceResponse):
-    fuel_type: FuelType = FuelType.CNG
+    fuel_type: ApiFuelType = FuelType.CNG
 
 
 class StationDetailResponse(StrictModel):
@@ -103,7 +103,7 @@ class StationDetailResponse(StrictModel):
 
 
 class RouteWithCngStopRequest(BaseRouteRequest):
-    fuel_type: FuelType = FuelType.CNG
+    fuel_type: ApiFuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
     mimit_station_id: str = Field(pattern=r"^[0-9]{1,32}$")
 
@@ -142,7 +142,7 @@ class RouteWithCngStopResponse(StrictModel):
 
 
 class RouteWithCngItineraryRequest(BaseRouteRequest):
-    fuel_type: FuelType = FuelType.CNG
+    fuel_type: ApiFuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
     mimit_station_ids: list[str] = Field(
         min_length=1,
@@ -213,7 +213,7 @@ class RouteWithCngItineraryResponse(StrictModel):
 
 class NearbyFuelStation(StrictModel):
     mimit_station_id: str
-    fuel_type: FuelType
+    fuel_type: ApiFuelType
     name: str | None
     municipality: str | None
     location: StationLocationResponse
@@ -271,7 +271,7 @@ _NEARBY_STATIONS_SQL = text("""
 
 
 async def _nearby_station_rows(
-    session: Session, *, latitude: float, longitude: float, fuel_type: FuelType,
+    session: Session, *, latitude: float, longitude: float, fuel_type: ApiFuelType,
     radius_meters: int, limit: int, query: str = "",
 ) -> list:
     """Spatially prune active stations with the PostGIS index, nearest first."""
@@ -312,7 +312,7 @@ async def nearby_fuel_stations(
     settings: Annotated[Settings, Depends(get_api_settings)],
     latitude: Annotated[float, Query(ge=-90, le=90)],
     longitude: Annotated[float, Query(ge=-180, le=180)],
-    fuel_type: FuelType = FuelType.CNG,
+    fuel_type: ApiFuelType = FuelType.CNG,
     radius_meters: Annotated[int, Query(ge=100, le=100_000)] = 20_000,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     query: Annotated[str, Query(max_length=100)] = "",
@@ -347,7 +347,7 @@ async def nearest_fuel_stations(
     settings: Annotated[Settings, Depends(get_api_settings)],
     latitude: Annotated[float, Query(ge=-90, le=90)],
     longitude: Annotated[float, Query(ge=-180, le=180)],
-    fuel_type: FuelType = FuelType.CNG,
+    fuel_type: ApiFuelType = FuelType.CNG,
     limit: Annotated[int, Query(ge=1, le=10)] = 5,
     radius_meters: Annotated[int, Query(ge=100, le=100_000)] = 50_000,
     allow_highways: bool = True,
@@ -419,7 +419,7 @@ async def station_detail(
         datetime | None,
         Query(description="Optional timezone-aware arrival instant for opening evaluation."),
     ] = None,
-    fuel_type: FuelType = FuelType.CNG,
+    fuel_type: ApiFuelType = FuelType.CNG,
 ) -> StationDetailResponse | JSONResponse:
     if arrival_at is not None and (arrival_at.tzinfo is None or arrival_at.utcoffset() is None):
         return error_response(422, "invalid_request", "arrival_at must include a UTC offset.")
@@ -716,7 +716,7 @@ async def route_with_cng_itinerary(
 
 
 def _current_price_response(
-    price, *, fuel_type: FuelType, reference_at: datetime, freshness_seconds: float,
+    price, *, fuel_type: ApiFuelType, reference_at: datetime, freshness_seconds: float,
 ) -> StationCurrentCngPriceResponse:
     evaluated = evaluate_price(
         CurrentCngPrice(
@@ -741,7 +741,7 @@ def _current_price_response(
 
 def _station_detail_response(
     station: StationDetail, *, arrival_at: datetime | None, settings: Settings,
-    fuel_type: FuelType = FuelType.CNG,
+    fuel_type: ApiFuelType = FuelType.CNG,
 ) -> StationDetailResponse:
     reference_at = arrival_at or datetime.now(UTC)
     prices = [

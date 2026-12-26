@@ -6,11 +6,11 @@ from decimal import Decimal
 from typing import Any
 
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import case, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from compass.config import Settings, get_settings
-from compass.fuels import FUELS, FuelType, osm_fuel_mask
+from compass.fuels import FUELS, GAS_FUEL_MASK, FuelType, osm_fuel_mask
 from compass.models import (
     IngestionRun,
     OsmFeature,
@@ -177,11 +177,11 @@ def _normalize_prices(
             select(RawSourceSnapshot).where(RawSourceSnapshot.id.in_(snapshot_ids))
         )
     }
-    station_ids = [station.id for station in stations.values()]
+    active_station_ids = select(Station.id).where(Station.is_active.is_(True))
     observed_times = [raw.price_observed_at for raw in raw_prices]
     existing_prices = session.scalars(
         select(StationPrice).where(
-            StationPrice.station_id.in_(station_ids),
+            StationPrice.station_id.in_(active_station_ids),
             StationPrice.observed_at.between(min(observed_times), max(observed_times)),
         )
     ) if observed_times else ()
@@ -250,7 +250,7 @@ def _normalize_prices(
             order_by=(StationPrice.observed_at.desc(), StationPrice.ingested_at.desc(),
                       StationPrice.id.desc()),
         ).label("position"),
-    ).where(StationPrice.station_id.in_(station_ids)).subquery()
+    ).where(StationPrice.station_id.in_(active_station_ids)).subquery()
     all_active_prices = session.scalars(
         select(StationPrice).join(latest_ids, StationPrice.id == latest_ids.c.id)
         .where(latest_ids.c.position == 1)
@@ -303,8 +303,13 @@ def _normalize_osm_features(
     session.execute(update(OsmFeature).values(is_active=False, updated_at=normalized_at))
     created = 0
     invalid_coordinates = 0
+    without_fuel = 0
     current: dict[tuple[str, int], OsmFeature] = {}
     for raw in raw_features:
+        fuel_mask = osm_fuel_mask(raw.tags)
+        if not fuel_mask:
+            without_fuel += 1
+            continue
         identity = (raw.osm_type, raw.osm_id)
         feature = existing.get(identity)
         if feature is None:
@@ -332,7 +337,7 @@ def _normalize_osm_features(
         feature.operator = clean_text(raw.operator)
         feature.location = location
         feature.tags = raw.tags
-        feature.fuel_mask = osm_fuel_mask(raw.tags) or FUELS[FuelType.CNG].bit
+        feature.fuel_mask = fuel_mask
         feature.is_active = True
         feature.source_observed_at = osm_run.source_observed_at
         feature.updated_at = normalized_at
@@ -343,6 +348,7 @@ def _normalize_osm_features(
         "osm_features_created": created,
         "osm_features_updated": len(raw_features) - created,
         "osm_features_without_valid_coordinates": invalid_coordinates,
+        "osm_features_without_known_fuel": without_fuel,
     }
 
 
@@ -406,7 +412,12 @@ def _candidate_inputs(
         .where(
             Station.is_active.is_(True),
             OsmFeature.is_active.is_(True),
-            Station.fuel_mask.bitwise_and(OsmFeature.fuel_mask) != 0,
+            # A gas station keeps matching on gas products alone, whatever else it sells.
+            case(
+                (Station.fuel_mask.bitwise_and(GAS_FUEL_MASK) != 0,
+                 Station.fuel_mask.bitwise_and(GAS_FUEL_MASK)),
+                else_=Station.fuel_mask,
+            ).bitwise_and(OsmFeature.fuel_mask) != 0,
             Station.location.is_not(None),
             OsmFeature.location.is_not(None),
         )
@@ -553,14 +564,29 @@ def normalize_and_reconcile(
     candidate_map, candidate_pair_count = _candidate_inputs(session, stations, osm_features, policy)
     osm_features_by_id = {feature.id: feature for feature in osm_features.values()}
     decisions: dict[int, MatchDecision] = {}
-    for station in stations:
-        auto_decision = decide_match(station.name, candidate_map[station.id], policy)
-        override = overrides.get(station.id)
-        decisions[station.id] = (
-            _manual_decision(session, station, override, auto_decision, osm_features_by_id)
-            if override is not None
-            else auto_decision
-        )
+
+    def decide(batch: list[Station]) -> None:
+        for station in batch:
+            auto_decision = decide_match(station.name, candidate_map[station.id], policy)
+            override = overrides.get(station.id)
+            decisions[station.id] = (
+                _manual_decision(session, station, override, auto_decision, osm_features_by_id)
+                if override is not None
+                else auto_decision
+            )
+
+    # Gas stations claim their OSM features first: a neighbour that sells only liquid fuels
+    # must not turn an existing gas match into an ambiguous one.
+    decide([station for station in stations if station.fuel_mask & GAS_FUEL_MASK])
+    decisions = resolve_osm_link_conflicts(decisions)
+    claimed = {decision.selected_osm_feature_id for decision in decisions.values()} - {None}
+    liquid_only = [station for station in stations if not station.fuel_mask & GAS_FUEL_MASK]
+    for station in liquid_only:
+        candidate_map[station.id] = [
+            candidate for candidate in candidate_map[station.id]
+            if candidate.osm_feature_id not in claimed
+        ]
+    decide(liquid_only)
     decisions = resolve_osm_link_conflicts(decisions)
 
     run = ReconciliationRun(
@@ -576,9 +602,8 @@ def normalize_and_reconcile(
     session.flush()
     session.execute(delete(StationOsmLink))
     matched_osm_feature_ids: set[int] = set()
-    for station in stations:
-        decision = decisions[station.id]
-        result = ReconciliationResult(
+    results = {
+        station.id: ReconciliationResult(
             reconciliation_run_id=run.id,
             station_id=station.id,
             selected_osm_feature_id=decision.selected_osm_feature_id,
@@ -590,8 +615,14 @@ def normalize_and_reconcile(
             candidate_count=len(decision.candidates),
             decision_reason=decision.reason,
         )
-        session.add(result)
-        session.flush()
+        for station in stations
+        for decision in (decisions[station.id],)
+    }
+    session.add_all(results.values())
+    session.flush()
+    for station in stations:
+        decision = decisions[station.id]
+        result = results[station.id]
         session.add_all(
             ReconciliationCandidate(
                 reconciliation_result_id=result.id,

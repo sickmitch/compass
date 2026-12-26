@@ -31,7 +31,8 @@ under IODL 2.0:
 
 MIMIT changed the current files to pipe (`|`) delimiters on 10 February 2026. The parser supports
 that format and retains semicolon support for historical fixtures. The exact payload, extraction time,
-download time and URL are retained. CNG/metano prices are modeled as EUR/kg. LNG/GNL is explicitly
+download time and URL are retained. CNG/metano prices are modeled as EUR/kg.
+LPG, `Benzina` and `Gasolio` are modeled as EUR/l; premium grades and HVO are not imported. LNG/GNL is explicitly
 excluded from the CNG filter.
 
 The active-station and price extraction dates must match when both headers supply a date. This avoids
@@ -43,8 +44,8 @@ must not silently improve them with OSM values without provenance.
 ## OpenStreetMap via Geofabrik
 
 The [Italy PBF](https://download.geofabrik.de/europe/italy.html) is the source of OSM
-enrichment and enforcement inventory. Select `amenity=fuel` and `fuel:cng=yes` on
-nodes, ways and relations. Retain OSM identities, tags, geometry evidence, the source
+enrichment and enforcement inventory. Select `amenity=fuel` with
+`fuel:cng`, `fuel:lpg`, `fuel:octane_95` or `fuel:diesel` set to `yes` on nodes, ways and relations. Retain OSM identities, tags, geometry evidence, the source
 URL, replication time and PBF hash. Ways and relations use a bounding-box center.
 MIMIT remains authoritative for station identity, price and reported availability.
 

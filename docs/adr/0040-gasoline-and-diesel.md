@@ -1,0 +1,65 @@
+# ADR 0040: Gasoline and diesel as primary or reserve fuels
+
+Status: Accepted. The data layer is implemented. The API, planner, Android and offline steps
+follow in separate changes; until then the public API keeps serving CNG and LPG only.
+
+Extends [ADR 0034](0034-multifuel-stations-and-vehicle-profiles.md). Its reserve-fuel planner will
+replace the fallback of [ADR 0016](0016-vehicle-profiles-and-gasoline-fallback.md).
+
+## Context
+
+A CNG or LPG vehicle also has a liquid-fuel tank, and some trips need it. Compass could only check
+whether the residual gasoline covered the direct route. It had no gasoline stations. Drivers of
+gasoline-only or diesel-only vehicles could not use fuel planning at all.
+
+## Decision
+
+- The primary fuel is CNG, LPG, gasoline or diesel. Only CNG and LPG vehicles have a reserve
+  fuel, and it is either gasoline or diesel. Compass never proposes the other one.
+- A reserve fuel enters a plan only when the primary fuel alone cannot solve it. The mixed plan is
+  a proposal that the driver accepts or refuses.
+- `gasoline` and `diesel` are stored with mask bits 4 and 8, in EUR per litre. A station keeps one
+  row and one MIMIT ID whatever it sells.
+- Only the ordinary MIMIT products `Benzina` and `Gasolio` are imported. Premium grades and HVO
+  have other names and are ignored.
+- A malformed liquid price row is skipped and counted. A malformed gas row still fails the
+  import, as before.
+- OSM evidence uses `fuel:octane_95` and `fuel:diesel`. A feature without a known fuel tag is not
+  assigned a product. It was previously assumed to be CNG.
+- A station that sells gas matches OSM features on its gas products only, and claims them before
+  stations that sell only liquid fuels. Existing gas matches therefore do not change.
+- The inventory inside the offline ZIP files stays limited to CNG and LPG, because installed
+  clients reject an unknown product. Liquid fuels will ship in a separate offline file.
+
+## Measurements
+
+Taken on 26 December 2026 with the MIMIT files of 25 December, the Geofabrik Italy extract of the
+same period and a local PostGIS 3.5 on a developer machine.
+
+| Measure | CNG and LPG | All four fuels |
+| --- | --- | --- |
+| Active stations | 5,110 | 21,599 |
+| Imported price rows | 6,292 | 74,431 |
+| OSM fuel features | 4,008 | 13,013 |
+| MIMIT import | 3.3 s | 16.2 s |
+| Reconciliation of new data | 8.2 to 15.5 s | 31.6 s |
+| CNG corridor query, Milan to Naples, 50 km | 73 ms | 83 ms |
+| LPG corridor query, same route | 174 ms | 182 ms |
+
+The 3,226 OSM links of gas stations and the offline inventory of 5,084 stations were identical
+before and after.
+
+Of 11,521 OSM fuel stations with any gasoline tag, 11,179 use `fuel:octane_95`. Of 11,863 with any
+diesel tag, 11,838 use `fuel:diesel`. After matching, 2,103 of 21,161 gasoline stations have
+opening hours; the others stay unknown.
+
+## Consequences
+
+- The gasoline corridor query took 17 s on the same route at 20 km. Gasoline and diesel need the
+  distributed candidate query before the API can accept them.
+- Raw evidence grows by roughly 50 MB for each new daily data set, mostly raw prices, stations and
+  OSM features. Compass has no retention job for it, so the operator must watch disk usage.
+- Downgrading to `0007` deletes gasoline and diesel prices and deactivates stations that sell only
+  those fuels. It also marks import runs that carried them as `superseded`: the previous ETL would
+  otherwise publish those stations as CNG. The exact source files remain in
+  `raw_source_snapshots`.

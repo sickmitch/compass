@@ -12,7 +12,7 @@ class OsmParseError(ValueError):
     pass
 
 
-OSM_CONTENT_IDENTITY_VERSION = "osm-cng-pbf-v2"
+OSM_CONTENT_IDENTITY_VERSION = "osm-cng-pbf-v3"
 
 
 def _decimal(value: Any) -> Decimal | None:

@@ -1,6 +1,6 @@
 # ADR 0034 — Alternative fuels at a single station
 
-Status: Accepted.
+Status: Accepted. Extended by [ADR 0040](0040-gasoline-and-diesel.md).
 
 ## Decision
 

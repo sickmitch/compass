@@ -51,3 +51,4 @@ class ParsedDataset[T]:
     records: list[T]
     dataset_date: date | None
     rows_seen: int
+    rows_rejected: int = 0

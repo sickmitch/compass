@@ -24,7 +24,7 @@ from compass.etl.osm_pbf import extract
 LOGGER = logging.getLogger(__name__)
 SOURCE = "https://download.geofabrik.de/europe/italy/italy-latest.osm.pbf"
 PBF = "italy.osm.pbf"
-EXTRACTION_SCHEMA = 2
+EXTRACTION_SCHEMA = 3
 GENERATION = re.compile(r"osm-[a-f0-9]{64}(?:-v[0-9]+)?")
 
 

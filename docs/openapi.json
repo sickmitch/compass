@@ -1061,8 +1061,13 @@
             "type": "number"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "language": {
             "anyOf": [
@@ -1808,8 +1813,13 @@
             "type": "number"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "language": {
             "anyOf": [
@@ -2155,14 +2165,6 @@
         ],
         "title": "ErrorResponse",
         "type": "object"
-      },
-      "FuelType": {
-        "enum": [
-          "cng",
-          "lpg"
-        ],
-        "title": "FuelType",
-        "type": "string"
       },
       "GasolineFallbackResponse": {
         "additionalProperties": false,
@@ -2987,7 +2989,12 @@
             "type": "number"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType"
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "location": {
             "$ref": "#/components/schemas/StationLocationResponse"
@@ -3049,7 +3056,12 @@
             "type": "number"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType"
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "location": {
             "$ref": "#/components/schemas/StationLocationResponse"
@@ -3850,8 +3862,13 @@
             "type": "array"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "include_closed": {
             "default": false,
@@ -4777,8 +4794,13 @@
             "title": "Estimated Remaining Cng Range Km"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "include_closed": {
             "default": false,
@@ -5645,8 +5667,13 @@
             "type": "number"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "language": {
             "anyOf": [
@@ -5813,8 +5840,13 @@
             "$ref": "#/components/schemas/CoordinateRequest"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "language": {
             "anyOf": [
@@ -6305,8 +6337,13 @@
             "type": "string"
           },
           "fuel_type": {
-            "$ref": "#/components/schemas/FuelType",
-            "default": "cng"
+            "default": "cng",
+            "enum": [
+              "cng",
+              "lpg"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
           },
           "ingested_at": {
             "format": "date-time",
@@ -7567,8 +7604,13 @@
             "name": "fuel_type",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/FuelType",
-              "default": "cng"
+              "default": "cng",
+              "enum": [
+                "cng",
+                "lpg"
+              ],
+              "title": "Fuel Type",
+              "type": "string"
             }
           }
         ],
@@ -8315,8 +8357,13 @@
             "name": "fuel_type",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/FuelType",
-              "default": "cng"
+              "default": "cng",
+              "enum": [
+                "cng",
+                "lpg"
+              ],
+              "title": "Fuel Type",
+              "type": "string"
             }
           },
           {
@@ -8447,8 +8494,13 @@
             "name": "fuel_type",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/FuelType",
-              "default": "cng"
+              "default": "cng",
+              "enum": [
+                "cng",
+                "lpg"
+              ],
+              "title": "Fuel Type",
+              "type": "string"
             }
           },
           {
