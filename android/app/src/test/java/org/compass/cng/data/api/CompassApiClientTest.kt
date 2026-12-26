@@ -1,5 +1,10 @@
 package org.compass.cng.data.api
 
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import org.compass.cng.domain.fuel.FuelType
+import org.compass.cng.domain.fuel.RoutingFuel
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -1161,6 +1166,29 @@ class CompassApiClientTest {
         }.exceptionOrNull()
 
         assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun gasolineSearchWithoutRangeSendsNoInventedRangeAndAcceptsANullCorridor() = runTest {
+        val body = json.parseToJsonElement(resource("ranked-candidates-response.json")).jsonObject
+        val corridor = JsonObject(body.getValue("corridor").jsonObject +
+            mapOf("effective_cng_range_km" to JsonNull, "uncapped_radius_km" to JsonNull))
+        server.enqueue(successResponse(JsonObject(body + ("corridor" to corridor)).toString()))
+
+        val result = withContext(RoutingFuel(FuelType.GASOLINE)) {
+            client().getRankedCngCandidates(
+                origin = Coordinate(45.4642, 9.19), destination = Coordinate(44.4949, 11.3426),
+                effectiveCngRangeKm = null, maximumDetourMinutes = 10.0,
+                departureAt = "2026-08-30T10:00:00+02:00",
+            )
+        }
+
+        assertEquals(1, result.candidates.size)
+        val request = json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("gasoline", request.getValue("fuel_type").jsonPrimitive.content)
+        for (field in listOf("effective_cng_range_km", "estimated_remaining_cng_range_km")) {
+            assertTrue(field, request[field] == null || request[field] == JsonNull)
+        }
     }
 
     @Test

@@ -477,11 +477,12 @@ private data class StoredFuelStop(
     val brand: String? = null,
     val operator: String? = null,
     val price: StoredCngPrice? = null,
+    val fuel: FuelType? = null,
 ) {
     fun toDomain() = NavigationFuelStop(
         sequence, mimitStationId, name, municipality, province, location.toDomain(),
         expectedArrivalAt?.let(OffsetDateTime::parse), dwellTimeSeconds, opening?.toDomain(),
-        phone, brand, operator, price?.toDomain(),
+        phone, brand, operator, price?.toDomain(), fuel,
     )
 
     companion object {
@@ -490,6 +491,7 @@ private data class StoredFuelStop(
             StoredCoordinate.fromDomain(value.location), value.expectedArrivalAt?.toString(),
             value.dwellTimeSeconds, value.opening?.let(StoredOpeningAtEta::fromDomain),
             value.phone, value.brand, value.operator, value.price?.let(StoredCngPrice::fromDomain),
+            value.fuelType,
         )
     }
 }

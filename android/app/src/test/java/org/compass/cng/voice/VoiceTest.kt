@@ -73,6 +73,13 @@ class VoiceTest {
         assertEquals(lpg, ItalianVoiceQuery.requestedFuel("distributore GPL"))
         assertEquals(null, ItalianVoiceQuery.requestedFuel("Via del Metano 12"))
         assertEquals(null, ItalianVoiceQuery.requestedFuel("Bar Metano"))
+        val gasoline = org.compass.cng.domain.fuel.FuelType.GASOLINE
+        val diesel = org.compass.cng.domain.fuel.FuelType.DIESEL
+        assertEquals(gasoline, ItalianVoiceQuery.requestedFuel("distributore di benzina"))
+        assertEquals(diesel, ItalianVoiceQuery.requestedFuel("gasolio"))
+        assertEquals(diesel, ItalianVoiceQuery.requestedFuel("rifornimento diesel"))
+        assertEquals(null, ItalianVoiceQuery.requestedFuel("distributore benzina e gasolio"))
+        assertEquals(null, ItalianVoiceQuery.requestedFuel("Via Diesel 3"))
     }
     @Test fun endpointKeepsPreRollAndPausesInsideWordsBeforeFinishing() {
         val endpoint = SpeechEndpoint(VoiceTiming())

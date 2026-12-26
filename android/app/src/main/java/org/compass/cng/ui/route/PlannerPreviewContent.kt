@@ -57,6 +57,8 @@ import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.RouteWithIntermediateStops
+import org.compass.cng.domain.fuel.FuelType
+import org.compass.cng.navigation.NavigationFuelStop
 import org.compass.cng.navigation.NavigationPhase
 import org.compass.cng.navigation.NavigationRoute
 import org.compass.cng.navigation.NavigationRouteSource
@@ -91,6 +93,7 @@ import org.compass.cng.ui.theme.CompassTitleBlock
 @Composable
 internal fun PreviewContent(
     cngAvailable: Boolean,
+    planNotice: String? = null,
     route: RoutePreview,
     onStartNavigation: () -> Unit,
     onEditRoute: () -> Unit,
@@ -105,7 +108,7 @@ internal fun PreviewContent(
             CompassTitleBlock(
                 "Personalizza il viaggio",
                 if (cngAvailable) {
-                    "Scegli una modalità. La mappa e il riepilogo si aggiorneranno senza perdere partenza e destinazione."
+                    planNotice ?: "Scegli una modalità. La mappa e il riepilogo si aggiorneranno senza perdere partenza e destinazione."
                 } else {
                     "Il piano automatico delle soste richiede una connessione. Puoi aggiungere tappe con le aree offline."
                 },
@@ -116,7 +119,7 @@ internal fun PreviewContent(
             add(PreviewAction("Cambia percorso", Icons.AutoMirrored.Rounded.AltRoute, true, onEditRoute))
             add(PreviewAction("Aggiungi tappe", Icons.Rounded.AddLocationAlt, true, onAddIntermediateStops))
             if (route.travelMode == RouteTravelMode.DRIVING) {
-                add(PreviewAction("Piano ${fuel.abbreviation}", Icons.Rounded.Tune, cngAvailable, onExtendedPlanning))
+                add(PreviewAction("Piano ${fuel.abbreviation}", Icons.Rounded.Tune, cngAvailable && planNotice == null, onExtendedPlanning))
                 add(PreviewAction("Percorso diretto", Icons.Rounded.Navigation, true, onStartNavigation, primary = true))
             } else {
                 add(
@@ -270,7 +273,8 @@ internal fun IntermediateStopsContent(
     onFavorites: () -> Unit,
     onSearch: () -> Unit,
     onMapSelection: () -> Unit,
-    onCngStop: () -> Unit,
+    onFuelStop: (FuelType) -> Unit,
+    liquidNotice: String? = null,
     onMove: (Int, Int) -> Unit,
     onEdit: (String) -> Unit,
     onCancelEdit: () -> Unit,
@@ -367,7 +371,7 @@ internal fun IntermediateStopsContent(
                     shadowElevation = elevation,
                 ) {
                     CompassCardRow(
-                        title = if (stop.isCng) "Sosta ${fuel.abbreviation} ${index + 1}" else "Tappa ${index + 1}",
+                        title = stop.fuelType(fuel)?.let { "Sosta ${it.abbreviation} ${index + 1}" } ?: "Tappa ${index + 1}",
                         supportingText = listOfNotNull(
                             stop.privateDisplayName,
                             stop.cngStop?.let { "Sosta prevista ${it.dwellTimeSeconds / 60} min" },
@@ -471,34 +475,43 @@ internal fun IntermediateStopsContent(
                         val actions = intermediateStopActionRows(
                             mode = mode,
                             supportsCng = route.travelMode == RouteTravelMode.DRIVING,
+                            primaryFuel = fuel,
                         ).flatten()
+                        val stopFuels = actions.mapNotNull { it.stopFuel(fuel) }
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CompassTileGrid(actions) { action, tileModifier ->
+                            val stopFuel = action.stopFuel(fuel)
                             val onClick = when (action) {
                                 IntermediateStopAddAction.FAVORITES -> onFavorites
                                 IntermediateStopAddAction.SEARCH -> onSearch
                                 IntermediateStopAddAction.MAP -> onMapSelection
-                                IntermediateStopAddAction.CNG -> onCngStop
+                                IntermediateStopAddAction.CNG,
+                                IntermediateStopAddAction.GASOLINE,
+                                IntermediateStopAddAction.DIESEL,
+                                -> ({ onFuelStop(requireNotNull(stopFuel)) })
                             }
                             CompassChoiceTile(
-                                label = if (action == IntermediateStopAddAction.CNG) {
-                                    stringResource(R.string.fuel_stop, fuel.abbreviation)
-                                } else {
-                                    action.label
-                                },
+                                label = stopFuel?.let { stringResource(R.string.fuel_stop, it.abbreviation) }
+                                    ?: action.label,
                                 icon = when (action) {
                                     IntermediateStopAddAction.FAVORITES -> Icons.Rounded.BookmarkBorder
                                     IntermediateStopAddAction.SEARCH -> Icons.Rounded.Search
                                     IntermediateStopAddAction.MAP -> Icons.Rounded.Map
-                                    IntermediateStopAddAction.CNG -> Icons.Rounded.LocalGasStation
+                                    IntermediateStopAddAction.CNG,
+                                    IntermediateStopAddAction.GASOLINE,
+                                    IntermediateStopAddAction.DIESEL,
+                                    -> Icons.Rounded.LocalGasStation
                                 },
-                                enabled = when (action) {
-                                    IntermediateStopAddAction.CNG -> cngAvailable
-                                    IntermediateStopAddAction.SEARCH -> searchAvailable
+                                enabled = when {
+                                    stopFuel != null -> if (stopFuel.isGas) cngAvailable else liquidNotice == null
+                                    action == IntermediateStopAddAction.SEARCH -> searchAvailable
                                     else -> true
                                 },
                                 onClick = onClick,
                                 modifier = tileModifier,
                             )
+                        }
+                        if (stopFuels.any { !it.isGas }) liquidNotice?.let { CompassNotice(it) }
                         }
                     }
                 }
@@ -552,8 +565,8 @@ internal fun NavigationPreviewContent(
     onEditEndpoints: () -> Unit,
     onEditIntermediateStop: (String) -> Unit,
     onDeleteIntermediateStop: (String) -> Unit,
-    onEditCngPlan: () -> Unit,
-    onDeleteCngStop: (String) -> Unit,
+    onEditCngPlan: (NavigationFuelStop) -> Unit,
+    onDeleteCngStop: (NavigationFuelStop) -> Unit,
     onStopNavigation: () -> Unit,
     onOpenOptions: () -> Unit,
     onSaveParking: () -> Unit,
@@ -650,7 +663,7 @@ internal fun NavigationPreviewContent(
                                 totalStopCount = totalStopCount,
                                 cngStopCount = route.fuelStops.size,
                                 ordinaryStopCount = route.intermediateStops.size,
-                                fuel = fuel,
+                                fuel = route.fuelStops.map(route::fuelOf).distinct().singleOrNull(),
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -679,7 +692,10 @@ internal fun NavigationPreviewContent(
             }
             if (route.fuelStops.isNotEmpty()) {
                 item(key = "fuel-stops") {
-                    CompassSection("Tappe ${fuel.abbreviation}") {
+                    CompassSection(
+                        route.fuelStops.map(route::fuelOf).distinct().singleOrNull()
+                            ?.let { "Tappe ${it.abbreviation}" } ?: "Tappe carburante",
+                    ) {
                         CompassCard {
                             route.fuelStops.forEachIndexed { index, stop ->
                                 if (index > 0) CompassCardDivider()
@@ -747,17 +763,17 @@ internal fun NavigationPreviewContent(
                                 )
                             }
                             route.fuelStops.forEachIndexed { index, stop ->
-                                val itemKey = "cng:${stop.mimitStationId}"
+                                val itemKey = "cng:${stop.sequence}:${stop.mimitStationId}"
                                 CompassCardDivider()
                                 SummaryEditRow(
-                                    title = "Sosta ${fuel.abbreviation} ${index + 1} · ${stop.name ?: stop.mimitStationId}",
+                                    title = "Sosta ${route.fuelOf(stop).abbreviation} ${index + 1} · ${stop.name ?: stop.mimitStationId}",
                                     expanded = selectedEditItem == itemKey,
                                     onToggle = {
                                         selectedEditItem = if (selectedEditItem == itemKey) null else itemKey
                                     },
-                                    onEdit = onEditCngPlan,
+                                    onEdit = { onEditCngPlan(stop) },
                                     editEnabled = cngAvailable,
-                                    onDelete = { onDeleteCngStop(stop.mimitStationId) },
+                                    onDelete = { onDeleteCngStop(stop) },
                                     deleteEnabled = cngAvailable || route.fuelStops.size == 1,
                                 )
                             }

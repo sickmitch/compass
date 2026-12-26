@@ -127,4 +127,20 @@ class OfflineRoutingTest {
         session.replaceRoute(result, 2000, null)
         assertEquals(NavigationConnectivity.OFFLINE, session.state.value.connectivity)
     }
+
+    @Test fun gasolineStopNeitherRefillsGasNorLosesItsFuelOffline() = runTest {
+        val points = listOf(a, b, Coordinate(45.02, 11.02))
+        val legs = points.zipWithNext { from, to -> leg(from, to) }
+        val fuel = org.compass.cng.domain.fuel.FuelType.GASOLINE
+        val route = RouteWithIntermediateStops(listOf(b), 2000.0, 200.0, legs, "valhalla",
+            NavigationTiming.legacy(200.0)).toNavigationRoute(listOf(NavigationOrderedStop("Benzina",
+            SelectedCngStop("9", "Benzina", null, null, b, fuelType = fuel),
+        ))).copy(fuelPlan = NavigationFuelPlan(100.0, 80.0, 10.0))
+        val session = NavigationSession()
+        session.preview(route); session.start(); session.networkLost()
+        val result = CompassNavigationRouteRecalculator(online { error("online") },
+            offlineRouter = Local { _, _, _ -> legs }).recalculate(session.state.value, RouteUpdateReason.OFF_ROUTE)
+        assertEquals(fuel, result.fuelStops.single().fuelType)
+        assertEquals(79.0, result.legs.last().availableRangeAtDepartureKm!!, 0.001)
+    }
 }

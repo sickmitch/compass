@@ -187,17 +187,18 @@ interface RoutingRepository {
         origin, destination, effectiveCngRangeKm, maximumDetourMinutes, departureAt,
     )
 
+    /** A null range is allowed only for gasoline and diesel; reachability is then not checked. */
     suspend fun rankedCngStationsAlongItinerary(
         origin: Coordinate,
         destination: Coordinate,
         intermediateStops: List<Coordinate>,
-        effectiveCngRangeKm: Double,
+        effectiveCngRangeKm: Double?,
         maximumDetourMinutes: Double,
         departureAt: OffsetDateTime,
     ): RankedCngStations = rankedCngStations(
         origin = origin,
         destination = destination,
-        effectiveCngRangeKm = effectiveCngRangeKm,
+        effectiveCngRangeKm = requireNotNull(effectiveCngRangeKm),
         maximumDetourMinutes = maximumDetourMinutes,
         departureAt = departureAt,
     )
@@ -207,7 +208,7 @@ interface RoutingRepository {
         origin: Coordinate,
         destination: Coordinate,
         intermediateStops: List<Coordinate>,
-        effectiveCngRangeKm: Double,
+        effectiveCngRangeKm: Double?,
         maximumDetourMinutes: Double,
         departureAt: OffsetDateTime,
         allowHighways: Boolean,

@@ -139,8 +139,11 @@ internal fun GeneralSettings(
                 stringResource(R.string.fuel_preference),
                 if (manualEnabled) null else stringResource(R.string.fuel_from_vehicle),
             ) {
-                SettingsGroup { FuelOptions(state.effectiveFuelType, manualEnabled, onFuel) }
+                SettingsGroup {
+                    FuelOptions(state.effectiveFuelType, manualEnabled, state.liquidFuelSelectionNotice, onFuel)
+                }
             }
+            if (state.liquidFuelSelectionNotice == null) SettingsNote(stringResource(R.string.fuel_liquid_online_note))
             state.message?.let { SettingsNote(it) }
         }
         SettingsPage.VEHICLES -> SettingsList { vehicles() }

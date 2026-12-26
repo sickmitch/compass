@@ -184,7 +184,11 @@ fun RoutePlannerScreen(
     val manualFuelAvailable = cngAvailable || offlineStatus.ready
     val currentFuel = if (state.stage == PlannerStage.NAVIGATION_PREVIEW) {
         navigationState.route?.fuelType ?: state.effectiveFuelType
+    } else if (state.stage in setOf(PlannerStage.CONFIGURE_CNG, PlannerStage.CNG_CANDIDATES)) {
+        state.activeStopFuel
     } else state.effectiveFuelType
+    val liquidNotice = liquidFuelNotice(cngAvailable, state.backendSystemInfo)
+    val stopFuelAvailable = if (state.activeStopFuel.isGas) manualFuelAvailable else liquidNotice == null
     CompositionLocalProvider(LocalPlanningFuel provides currentFuel) {
     state.pendingActiveFuelChange?.let { change ->
         var full by rememberSaveable(change.fuelType) { mutableStateOf("") }
@@ -520,7 +524,7 @@ fun RoutePlannerScreen(
                 )
                 state.operation == PlannerOperation.CNG_CANDIDATES -> LoadingRouteState(
                     route = baseRoute,
-                    message = "Cerco e valuto le stazioni Metano…",
+                    message = "Cerco e valuto le stazioni ${currentFuel.stationLabel}…",
                 )
                 state.operation == PlannerOperation.PREDICTIVE_CANDIDATES -> LoadingRouteState(
                     route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
@@ -536,7 +540,7 @@ fun RoutePlannerScreen(
                     PlannerStage.INTERMEDIATE_STOPS -> IntermediateStopsContent(
                         searchAvailable = searchAvailable,
                         cngAvailable = manualFuelAvailable,
-                        predictiveAvailable = cngAvailable,
+                        predictiveAvailable = cngAvailable && (currentFuel.isGas || liquidNotice == null),
                         route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
                         stops = state.plannedIntermediateStops,
                         mode = state.intermediateStopsMode,
@@ -552,7 +556,8 @@ fun RoutePlannerScreen(
                         onMapSelection = {
                             viewModel.openMapPointPicker(RouteEndpoint.INTERMEDIATE_STOP)
                         },
-                        onCngStop = viewModel::addCngIntermediateStop,
+                        onFuelStop = viewModel::addCngIntermediateStop,
+                        liquidNotice = liquidNotice,
                         onMove = viewModel::moveIntermediateStop,
                         onEdit = viewModel::editIntermediateStop,
                         onCancelEdit = viewModel::cancelIntermediateStopEdit,
@@ -562,6 +567,7 @@ fun RoutePlannerScreen(
                     )
                     PlannerStage.PREVIEW -> PreviewContent(
                         cngAvailable = cngAvailable,
+                        planNotice = liquidNotice.takeUnless { currentFuel.isGas },
                         route = baseRoute,
                         onStartNavigation = viewModel::requestDirectNavigation,
                         onEditRoute = viewModel::openRouteConfiguration,
@@ -569,7 +575,8 @@ fun RoutePlannerScreen(
                         onAddIntermediateStops = viewModel::addIntermediateStop,
                     )
                     PlannerStage.CONFIGURE_CNG -> ConfigureCngContent(
-                        cngAvailable = manualFuelAvailable,
+                        cngAvailable = stopFuelAvailable,
+                        showRange = state.activeStopFuel == state.effectiveFuelType,
                         route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
                         rangeInput = state.effectiveRangeKmInput,
                         detourInput = state.maximumDetourMinutesInput,
@@ -579,7 +586,8 @@ fun RoutePlannerScreen(
                         onSearch = viewModel::searchCngStations,
                     )
                     PlannerStage.CONFIGURE_PREDICTIVE -> ConfigurePredictiveContent(
-                        cngAvailable = cngAvailable,
+                        cngAvailable = cngAvailable && (currentFuel.isGas || liquidNotice == null),
+                        liquidNotice = state.liquidFuelSelectionNotice,
                         route = state.intermediateStopsRoute?.asRoutePreview() ?: baseRoute,
                         effectiveRangeInput = state.effectiveRangeKmInput,
                         remainingRangeInput = state.estimatedRemainingRangeKmInput,
@@ -629,7 +637,7 @@ fun RoutePlannerScreen(
                     PlannerStage.SERVER_CONNECTION -> Unit
                     PlannerStage.OPTIONS -> Unit
                     PlannerStage.CNG_CANDIDATES -> CandidateContent(
-                        cngAvailable = manualFuelAvailable,
+                        cngAvailable = stopFuelAvailable,
                         rankedStations = requireNotNull(state.rankedStations),
                         predictiveSuggestion = state.predictiveSuggestion,
                         pendingStation = state.pendingStation,
@@ -672,7 +680,7 @@ fun RoutePlannerScreen(
                             onEditEndpoints = viewModel::openRouteConfiguration,
                             onEditIntermediateStop = viewModel::editIntermediateStop,
                             onDeleteIntermediateStop = viewModel::deleteIntermediateStop,
-                            onEditCngPlan = viewModel::editCngPlan,
+                            onEditCngPlan = viewModel::editFuelStopFromSummary,
                             onDeleteCngStop = viewModel::deleteCngStopFromSummary,
                             onStopNavigation = onStopNavigation,
                             onOpenOptions = openSettings,

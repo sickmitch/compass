@@ -401,7 +401,7 @@ class CompassApiClient(
     suspend fun getRankedCngCandidates(
         origin: Coordinate,
         destination: Coordinate,
-        effectiveCngRangeKm: Double,
+        effectiveCngRangeKm: Double?,
         maximumDetourMinutes: Double,
         departureAt: String,
         intermediateStops: List<Coordinate> = emptyList(),
@@ -1039,9 +1039,9 @@ private data class RankedCandidatesRequestDto(
     val destination: CoordinateDto,
     val costing: String,
     val language: String,
-    @SerialName("effective_cng_range_km") val effectiveCngRangeKm: Double,
+    @SerialName("effective_cng_range_km") val effectiveCngRangeKm: Double?,
     @SerialName("estimated_remaining_cng_range_km")
-    val estimatedRemainingCngRangeKm: Double,
+    val estimatedRemainingCngRangeKm: Double?,
     @SerialName("maximum_detour_minutes") val maximumDetourMinutes: Double,
     @SerialName("departure_at") val departureAt: String,
     @SerialName("include_closed") val includeClosed: Boolean,
@@ -1196,9 +1196,9 @@ private data class NavigationTimingDto(
 
 @Serializable
 private data class CorridorPolicyDto(
-    @SerialName("effective_cng_range_km") val effectiveCngRangeKm: Double,
+    @SerialName("effective_cng_range_km") val effectiveCngRangeKm: Double?,
     @SerialName("range_fraction") val rangeFraction: Double,
-    @SerialName("uncapped_radius_km") val uncappedRadiusKm: Double,
+    @SerialName("uncapped_radius_km") val uncappedRadiusKm: Double?,
     @SerialName("radius_km") val radiusKm: Double,
     @SerialName("cap_applied") val capApplied: String,
 )
@@ -1910,6 +1910,7 @@ private fun PredictiveCandidatesResponseDto.toApiPredictiveCandidates(): ApiPred
             "no_reachable_station",
             "no_eligible_station",
             "no_complete_itinerary",
+            "search_incomplete",
         ),
     ) { "unsupported predictive suggestion state" }
     require(suggestionState != "suggested" || candidates.size == 1) {

@@ -21,6 +21,7 @@ import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.NEAREST_FUEL_STATION_RADIUS_METERS
 import org.compass.cng.domain.RoutingRepository
+import org.compass.cng.domain.fuel.routingFuel
 import org.compass.cng.domain.geometry.Polyline6Decoder
 import org.compass.cng.domain.model.CngPrice
 import org.compass.cng.domain.model.CngItineraryRouteLeg
@@ -68,6 +69,7 @@ import org.compass.cng.domain.model.RouteWithIntermediateStops
 import org.compass.cng.domain.model.RouteSpeedLimit
 import org.compass.cng.domain.model.RouteWithCngStop
 import org.compass.cng.domain.model.RouteWithCngItinerary
+import org.compass.cng.domain.model.withoutRepeatedPoints
 import org.compass.cng.domain.model.SelectedCngStop
 
 class HttpRoutingRepository(
@@ -504,7 +506,7 @@ class HttpRoutingRepository(
         origin: Coordinate,
         destination: Coordinate,
         intermediateStops: List<Coordinate>,
-        effectiveCngRangeKm: Double,
+        effectiveCngRangeKm: Double?,
         maximumDetourMinutes: Double,
         departureAt: OffsetDateTime,
     ): RankedCngStations = rankedCngStationsAlongItinerary(
@@ -516,12 +518,17 @@ class HttpRoutingRepository(
         origin: Coordinate,
         destination: Coordinate,
         intermediateStops: List<Coordinate>,
-        effectiveCngRangeKm: Double,
+        effectiveCngRangeKm: Double?,
         maximumDetourMinutes: Double,
         departureAt: OffsetDateTime,
         allowHighways: Boolean,
     ): RankedCngStations = mapFailures {
-        require(effectiveCngRangeKm > 0) { "effective CNG range must be positive" }
+        require(effectiveCngRangeKm != null || !routingFuel().isGas) {
+            "a gas search needs the vehicle range"
+        }
+        require(effectiveCngRangeKm == null || effectiveCngRangeKm > 0) {
+            "effective CNG range must be positive"
+        }
         require(maximumDetourMinutes >= 0) { "maximum detour must not be negative" }
         require(intermediateStops.size <= 8) { "at most 8 intermediate stops are supported" }
         val response = apiClient.getRankedCngCandidates(
@@ -609,6 +616,7 @@ class HttpRoutingRepository(
         originDirection: RouteOriginDirection?,
         allowHighways: Boolean,
     ): PredictiveCngSuggestion = mapFailures {
+        val distinctStops = intermediateStops.withoutRepeatedPoints()
         require(intermediateStops.size <= 8) { "at most 8 intermediate stops are supported" }
         require(effectiveCngRangeKm > 0) { "effective CNG range must be positive" }
         require(
@@ -651,7 +659,7 @@ class HttpRoutingRepository(
             estimatedRemainingGasolineRangeKm = estimatedRemainingGasolineRangeKm,
             reserveGasolineRangeKm = reserveGasolineRangeKm,
             originDirection = originDirection,
-            intermediateStops = intermediateStops,
+            intermediateStops = distinctStops,
             allowHighways = allowHighways,
         )
         require(response.excludedMimitStationIds.toSet() == excludedMimitStationIds) {
@@ -715,7 +723,7 @@ class HttpRoutingRepository(
                             operator = stop.operator,
                             osmMatchConfidence = stop.osmMatchConfidence,
                             price = stop.price?.toCngPrice(),
-                            insertionLegIndex = stop.insertionLegIndex,
+                            insertionLegIndex = intermediateStops.legIndexBeforeCollapse(stop.insertionLegIndex),
                             dwellTimeSeconds = stop.dwellTimeSeconds,
                         )
                     },
@@ -1263,6 +1271,7 @@ private fun String.toPredictiveSuggestionState(): PredictiveSuggestionState = wh
     "no_reachable_station" -> PredictiveSuggestionState.NO_REACHABLE_STATION
     "no_eligible_station" -> PredictiveSuggestionState.NO_ELIGIBLE_STATION
     "no_complete_itinerary" -> PredictiveSuggestionState.NO_COMPLETE_ITINERARY
+    "search_incomplete" -> PredictiveSuggestionState.SEARCH_INCOMPLETE
     else -> error("unsupported predictive suggestion state")
 }
 
@@ -1286,4 +1295,10 @@ private fun String.toPriceFreshness(): PriceFreshness = when (this) {
     "future_observation" -> PriceFreshness.FUTURE_OBSERVATION
     "unknown" -> PriceFreshness.UNKNOWN
     else -> error("unsupported price freshness state")
+}
+
+/** Maps a leg of the trip without repeated points back to the leg of the original stop list. */
+internal fun List<Coordinate>.legIndexBeforeCollapse(legIndex: Int): Int {
+    val firstOccurrences = indices.filter { it == 0 || this[it] != this[it - 1] }
+    return firstOccurrences.getOrElse(legIndex) { size + legIndex - firstOccurrences.size }
 }

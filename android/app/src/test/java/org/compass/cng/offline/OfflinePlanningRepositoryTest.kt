@@ -3,7 +3,9 @@ package org.compass.cng.offline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import org.compass.cng.data.repository.legIndexBeforeCollapse
 import org.compass.cng.domain.*
+import org.compass.cng.domain.fuel.*
 import org.compass.cng.domain.model.*
 import org.compass.cng.navigation.*
 import org.junit.Assert.*
@@ -72,6 +74,47 @@ class OfflinePlanningRepositoryTest {
         val route = multiple.toNavigationRoute(listOf(NavigationOrderedStop("Uno"), NavigationOrderedStop("Due")))
         assertEquals(listOf(b, c), route.intermediateStops.map { it.location })
         assertEquals(OFFLINE_PROVIDER, route.provider)
+    }
+
+    @Test fun twoFuelsAtOneStationAreRoutedOnceAndKeptAsTwoStops() = runTest {
+        available.serverResponded(false)
+        val repo = OfflinePlanningRepository(online { error("network") }, local, available)
+        val result = repo.routeWithIntermediateStops(a, listOf(b, b, c), d)
+        assertEquals(listOf(a, b, c, d), points)
+        assertEquals(listOf(b, b, c), result.stops)
+        assertEquals(listOf(1000.0, 0.0, 1000.0, 1000.0), result.legs.map { it.distanceMeters })
+        val cng = SelectedCngStop("1", "Doppio", null, null, b, fuelType = FuelType.CNG)
+        val route = result.toNavigationRoute(listOf(
+            NavigationOrderedStop("Doppio", cng),
+            NavigationOrderedStop("Doppio", cng.copy(fuelType = FuelType.GASOLINE)),
+            NavigationOrderedStop("Tappa"),
+        ))
+        // Both visits happen, in order, before the trip goes on.
+        val engine = NavigationEngine()
+        engine.preview(route); engine.start(0)
+        engine.updateLocation(NavigationLocation(b, 5.0, 0.0, 45.0, 60_000), java.time.Instant.ofEpochMilli(60_000))
+        assertEquals(FuelType.CNG, engine.state.value.activeFuelStopVisit?.stop?.fuelType)
+        engine.completeFuelStop(61_000)
+        engine.updateLocation(NavigationLocation(b, 5.0, 0.0, 45.0, 62_000), java.time.Instant.ofEpochMilli(62_000))
+        assertEquals(FuelType.GASOLINE, engine.state.value.activeFuelStopVisit?.stop?.fuelType)
+    }
+
+    @Test fun insertionLegsReferToTheOriginalStopsAfterARepeatedStationIsCollapsed() {
+        val stops = listOf(a, a, b)
+        assertEquals(listOf(0, 2, 3), (0..2).map(stops::legIndexBeforeCollapse))
+        assertEquals(listOf(0, 1, 2), (0..2).map(listOf(a, b)::legIndexBeforeCollapse))
+    }
+
+    @Test fun gasolineOfflineReportsTheConnectionInsteadOfAskingToUpdateAreas() = runTest {
+        available.networkChanged(false)
+        val repo = OfflinePlanningRepository(online { error("network") }, local, available)
+        for ((fuel, failure) in listOf(FuelType.GASOLINE to RoutePreviewFailure.NETWORK,
+                FuelType.CNG to RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED)) {
+            try {
+                kotlinx.coroutines.withContext(RoutingFuel(fuel)) { repo.nearestFuelStations(a, true, 5) }
+                fail()
+            } catch (e: RoutePreviewException) { assertEquals(failure, e.failure) }
+        }
     }
 
     @Test fun networkFailureDisablesCngAndUsesLocalUntilRecovery() = runTest {

@@ -102,6 +102,17 @@ data class PlannedIntermediateStop(
 ) {
     val mapLabel: String get() = cngStop?.name ?: privateDisplayName
     val isCng: Boolean get() = cngStop != null
+
+    /** Fuel bought at this stop, or null for an ordinary waypoint. */
+    fun fuelType(primary: FuelType): FuelType? = cngStop?.let { it.fuelType ?: primary }
+
+    fun refillsPrimary(primary: FuelType): Boolean = fuelType(primary) == primary
+
+    /** A stop chosen for the previous primary fuel goes; the others stay if still offered. */
+    fun survivesFuelChange(previous: FuelType, next: FuelType): Boolean {
+        val fuel = fuelType(previous) ?: return true
+        return fuel != previous && fuel in next.stopFuels
+    }
 }
 
 data class NearbyFuelSearch(
@@ -203,6 +214,8 @@ data class RoutePlannerUiState(
     val message: String? = null,
     val vehicleProfiles: VehicleProfiles = VehicleProfiles(),
     val manualFuelPreference: FuelType? = FuelType.CNG,
+    /** Fuel of the manual stop being searched; null means the primary fuel. */
+    val manualStopFuel: FuelType? = null,
     val vehicleProfileFuel: FuelType? = null,
     val pendingActiveFuelChange: ActiveFuelChange? = null,
     val nearbyFuelSearch: NearbyFuelSearch? = null,
@@ -229,6 +242,16 @@ data class RoutePlannerUiState(
 ) {
     val effectiveFuelType: FuelType
         get() = vehicleProfiles.selectedProfile?.fuelType ?: manualFuelPreference ?: FuelType.CNG
+
+    val activeStopFuel: FuelType
+        get() = manualStopFuel?.takeIf { it in effectiveFuelType.stopFuels } ?: effectiveFuelType
+
+    /**
+     * Blocks choosing gasoline or diesel as the vehicle fuel only on a server known to be older.
+     * Being offline does not: the choice is a preference and may precede the first connection.
+     */
+    val liquidFuelSelectionNotice: String?
+        get() = liquidFuelNotice(online = true, backend = backendSystemInfo)
 
     val isBusy: Boolean get() = operation != null
 

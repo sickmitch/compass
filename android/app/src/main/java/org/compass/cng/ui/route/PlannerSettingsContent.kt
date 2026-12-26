@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import org.compass.cng.BuildConfig
 import org.compass.cng.R
 import org.compass.cng.ui.settings.FuelOptions
+import org.compass.cng.ui.settings.displayName
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.settings.SettingsBody
 import org.compass.cng.ui.settings.SettingsNote
@@ -191,11 +192,16 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
                         VehicleProfileRow(
                             profile = profile,
                             selected = selected,
-                            summary = stringResource(
+                            summary = if (profile.fuelType.isGas) stringResource(
                                 R.string.vehicle_profile_summary,
                                 profile.fuelType.abbreviation,
                                 formatKilometers(profile.effectiveCngRangeKm),
                                 formatKilometers(profile.effectiveGasolineRangeKm),
+                            ) else stringResource(
+                                R.string.vehicle_profile_summary_single,
+                                profile.fuelType.displayName(),
+                                formatKilometers(profile.effectiveCngRangeKm),
+                                formatKilometers(profile.cngReserveKm),
                             ),
                             primaryActionLabel = stringResource(
                                 if (selected) R.string.vehicle_profile_deselect else R.string.vehicle_profile_select,
@@ -224,6 +230,7 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
                         state.vehicleProfileCngReserveInput, viewModel::updateVehicleProfileCngReserve,
                         state.vehicleProfileGasolineRangeInput, viewModel::updateVehicleProfileGasolineRange,
                         state.vehicleProfileGasolineReserveInput, viewModel::updateVehicleProfileGasolineReserve,
+                        liquidNotice = state.liquidFuelSelectionNotice,
                     )
                 }
             }
@@ -334,19 +341,22 @@ internal fun VehicleProfileFields(
     reserve: String, onReserve: (String) -> Unit,
     gasolineRange: String, onGasolineRange: (String) -> Unit,
     gasolineReserve: String, onGasolineReserve: (String) -> Unit,
+    liquidNotice: String? = null,
 ) {
     OutlinedTextField(
         value = name, onValueChange = onName, label = { Text(stringResource(R.string.vehicle_profile_name)) },
         singleLine = true, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
     )
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        FuelOptions(fuel, onSelect = onFuel)
+        FuelOptions(fuel, liquidNotice = liquidNotice, onSelect = onFuel)
     }
     val product = fuel?.abbreviation.orEmpty()
     VehicleProfileNumberField(range, onRange, stringResource(R.string.fuel_range_full, product))
     VehicleProfileNumberField(reserve, onReserve, stringResource(R.string.fuel_range_reserve, product))
-    VehicleProfileNumberField(gasolineRange, onGasolineRange, stringResource(R.string.vehicle_profile_gasoline_range))
-    VehicleProfileNumberField(gasolineReserve, onGasolineReserve, stringResource(R.string.vehicle_profile_gasoline_reserve))
+    if (fuel?.isGas != false) {
+        VehicleProfileNumberField(gasolineRange, onGasolineRange, stringResource(R.string.vehicle_profile_gasoline_range))
+        VehicleProfileNumberField(gasolineReserve, onGasolineReserve, stringResource(R.string.vehicle_profile_gasoline_reserve))
+    }
 }
 
 @Composable

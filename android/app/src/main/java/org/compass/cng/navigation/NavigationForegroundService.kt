@@ -309,7 +309,7 @@ class NavigationForegroundService : Service(), LocationListener {
                 if (session.state.value.activeFuelStopVisit != null) {
                     Log.i(
                         LOG_TAG,
-                        "demo replay paused for CNG refuelling: station=" +
+                        "demo replay paused for refuelling: station=" +
                             session.state.value.activeFuelStopVisit?.stop?.mimitStationId,
                     )
                     return
@@ -642,7 +642,7 @@ class NavigationForegroundService : Service(), LocationListener {
                 if (refuelling != null) {
                     getString(
                         R.string.fuel_navigation_refuelling,
-                        session.state.value.route?.fuelType?.abbreviation.orEmpty(),
+                        session.state.value.route?.fuelOf(refuelling.stop)?.abbreviation.orEmpty(),
                         formatNotificationDuration(refuelling.remainingDwellSeconds),
                     )
                 } else if (intermediateStop != null) {

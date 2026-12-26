@@ -13,6 +13,7 @@ import org.compass.cng.navigation.NavigationFuelStop
 import org.compass.cng.navigation.NavigationFuelStopLifecycle
 import org.compass.cng.navigation.NavigationFuelStopProgress
 import org.compass.cng.navigation.NavigationRouteSource
+import org.compass.cng.navigation.NavigationRoute
 import org.compass.cng.navigation.NavigationState
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.navigation.OffRouteStatus
@@ -100,7 +101,7 @@ internal fun NavigationState.toDrivingUiModel(
     val refuellingVisit = activeFuelStopVisit
     return NavigationDrivingUiModel(
         maneuverVisual = if (refuellingVisit != null) {
-            maneuverVisual(4, "Rifornimento ${activeRoute.fuelType.abbreviation}")
+            maneuverVisual(4, "Rifornimento ${activeRoute.fuelOf(refuellingVisit.stop).abbreviation}")
         } else {
             maneuverVisual(maneuver?.type, maneuver?.instruction)
         },
@@ -110,7 +111,7 @@ internal fun NavigationState.toDrivingUiModel(
             null
         },
         distanceToManeuver = if (refuellingVisit != null) {
-            "Sosta ${activeRoute.fuelType.abbreviation}"
+            "Sosta ${activeRoute.fuelOf(refuellingVisit.stop).abbreviation}"
         } else {
             distanceToNextManeuverMeters?.let(::formatManeuverDistance) ?: "—"
         },
@@ -166,7 +167,7 @@ internal fun NavigationState.toDrivingUiModel(
                         if (visit.plannedDurationElapsed) {
                             "Tempo di rifornimento previsto concluso: conferma per riprendere."
                         } else {
-                            "Rifornimento ${activeRoute.fuelType.abbreviation} in corso · " +
+                            "Rifornimento ${activeRoute.fuelOf(visit.stop).abbreviation} in corso · " +
                                 "${formatRemainingDuration(visit.remainingDwellSeconds)} rimanenti."
                         },
                         NavigationStatusLevel.POSITIVE,
@@ -206,7 +207,7 @@ internal fun NavigationState.toDrivingUiModel(
             ) {
                 add(
                     NavigationStatusUiModel(
-                        "Dati ${activeRoute.fuelType.abbreviation} in cache: prezzi e orari non sono presentati come aggiornati.",
+                        "Dati ${activeRoute.stopFuelsLabel()} in cache: prezzi e orari non sono presentati come aggiornati.",
                         NavigationStatusLevel.WARNING,
                     ),
                 )
@@ -303,7 +304,7 @@ private fun NavigationFuelStopProgress.toCngUiModel(
     }
     return NavigationCngUiModel(
         stationId = stop.mimitStationId,
-        fuelLabel = route.fuelType.abbreviation,
+        fuelLabel = route.fuelOf(stop).abbreviation,
         name = stop.displayName(),
         locationLabel = listOfNotNull(stop.municipality, stop.province)
             .filter(String::isNotBlank)
@@ -337,13 +338,16 @@ private fun NavigationFuelStopProgress.toCngUiModel(
         refuelingRemainingDuration = activeVisit?.remainingDwellSeconds
             ?.let(::formatRemainingDuration),
         refuelingPlannedDurationElapsed = activeVisit?.plannedDurationElapsed == true,
-        reason = if (route.fuelPlan != null) {
+        reason = if (route.fuelPlan != null && route.fuelOf(stop) == route.fuelType) {
             "Tappa prevista per rispettare autonomia e riserva ${route.fuelType.abbreviation}"
         } else {
-            "Tappa ${route.fuelType.abbreviation} scelta per questo viaggio"
+            "Tappa ${route.fuelOf(stop).abbreviation} scelta per questo viaggio"
         },
     )
 }
+
+private fun NavigationRoute.stopFuelsLabel(): String =
+    fuelStops.map { fuelOf(it).abbreviation }.distinct().joinToString(" e ")
 
 private fun NavigationJunctionSignUiModel.repeats(label: String): Boolean {
     val labelKey = label.signComparisonKey()

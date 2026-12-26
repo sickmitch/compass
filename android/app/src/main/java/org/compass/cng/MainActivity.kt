@@ -232,7 +232,11 @@ class MainActivity : ComponentActivity() {
                     window.setBackgroundDrawable(ColorDrawable(windowBackground))
                 }
                 if (plannerState.manualFuelPreference == null) {
-                    FuelOnboarding(plannerState.message, routePlannerViewModel::updateManualFuel)
+                    FuelOnboarding(
+                        error = plannerState.message,
+                        liquidNotice = plannerState.liquidFuelSelectionNotice,
+                        onComplete = routePlannerViewModel::updateManualFuel,
+                    )
                     return@CompassTheme
                 }
                 if (locationActivationVisible) {

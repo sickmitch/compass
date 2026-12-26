@@ -27,30 +27,40 @@ internal fun FuelType.displayName(): String = stringResource(
     when (this) {
         FuelType.CNG -> R.string.fuel_cng_name
         FuelType.LPG -> R.string.fuel_lpg_name
+        FuelType.GASOLINE -> R.string.fuel_gasoline_name
+        FuelType.DIESEL -> R.string.fuel_diesel_name
     },
 )
 
+/** [liquidNotice] explains why gasoline and diesel cannot be chosen; null leaves them selectable. */
 @Composable
-internal fun FuelOptions(selected: FuelType?, enabled: Boolean = true, onSelect: (FuelType) -> Unit) {
+internal fun FuelOptions(
+    selected: FuelType?,
+    enabled: Boolean = true,
+    liquidNotice: String? = null,
+    onSelect: (FuelType) -> Unit,
+) {
     Column(Modifier.selectableGroup()) {
         FuelType.entries.forEachIndexed { index, fuel ->
             if (index > 0) SettingsDivider()
+            val available = enabled && (fuel.isGas || liquidNotice == null)
             SettingsRow(
                 title = fuel.displayName(),
                 modifier = Modifier.selectable(
                     selected = selected == fuel,
-                    enabled = enabled,
+                    enabled = available,
                     role = Role.RadioButton,
                     onClick = { onSelect(fuel) },
                 ),
-                trailing = { RadioButton(selected == fuel, onClick = null, enabled = enabled) },
+                trailing = { RadioButton(selected == fuel, onClick = null, enabled = available) },
             )
         }
+        liquidNotice?.let { SettingsNote(it) }
     }
 }
 
 @Composable
-internal fun FuelOnboarding(error: String?, onComplete: (FuelType) -> Unit) {
+internal fun FuelOnboarding(error: String?, liquidNotice: String? = null, onComplete: (FuelType) -> Unit) {
     var selection by rememberSaveable { mutableStateOf<FuelType?>(null) }
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -58,7 +68,7 @@ internal fun FuelOnboarding(error: String?, onComplete: (FuelType) -> Unit) {
     ) {
         Text(stringResource(R.string.fuel_onboarding_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.fuel_onboarding_body), style = MaterialTheme.typography.bodyMedium)
-        SettingsGroup { FuelOptions(selection) { selection = it } }
+        SettingsGroup { FuelOptions(selection, liquidNotice = liquidNotice) { selection = it } }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         CompassButton(enabled = selection != null, onClick = { selection?.let(onComplete) }) {
             Text(stringResource(R.string.fuel_continue))
