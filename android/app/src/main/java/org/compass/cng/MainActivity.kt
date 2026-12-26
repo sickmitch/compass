@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import org.compass.cng.navigation.shouldOfferNavigationPip
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -24,6 +25,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.app.PictureInPictureParams
 import android.util.Rational
 import androidx.activity.ComponentActivity
@@ -37,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -49,6 +54,7 @@ import org.compass.cng.navigation.NavigationForegroundService
 import org.compass.cng.navigation.FollowLocationPolicy
 import org.compass.cng.navigation.FollowLocationStabilizer
 import org.compass.cng.navigation.NavigationLocation
+import org.compass.cng.ui.route.LocationActivationDialog
 import org.compass.cng.ui.route.PlannerStage
 import org.compass.cng.ui.settings.FuelOnboarding
 import org.compass.cng.ui.route.RoutePlannerScreen
@@ -163,6 +169,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            var locationActivationVisible by rememberSaveable { mutableStateOf(false) }
+            val locationSettingsLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) {
+                // The settings screen reports no result: useCurrentLocation checks the providers.
+                useCurrentLocation()
+            }
+            val requestCurrentLocation = {
+                if (enabledLocationProviders().isEmpty()) locationActivationVisible = true
+                else useCurrentLocation()
+            }
             val locationPermissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
             ) { grants ->
@@ -170,7 +187,7 @@ class MainActivity : ComponentActivity() {
                     grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
                 if (locationGranted) {
                     startFollowLocationUpdates()
-                    useCurrentLocation()
+                    requestCurrentLocation()
                 }
                 else routePlannerViewModel.currentLocationUnavailable()
             }
@@ -217,6 +234,24 @@ class MainActivity : ComponentActivity() {
                 if (plannerState.manualFuelPreference == null) {
                     FuelOnboarding(plannerState.message, routePlannerViewModel::updateManualFuel)
                     return@CompassTheme
+                }
+                if (locationActivationVisible) {
+                    LocationActivationDialog(
+                        onActivate = {
+                            locationActivationVisible = false
+                            try {
+                                locationSettingsLauncher.launch(
+                                    Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+                                )
+                            } catch (_: ActivityNotFoundException) {
+                                routePlannerViewModel.currentLocationUnavailable()
+                            }
+                        },
+                        onDismiss = {
+                            locationActivationVisible = false
+                            routePlannerViewModel.currentLocationUnavailable()
+                        },
+                    )
                 }
                 ClientUpdateDialog(
                     viewModel = clientUpdateViewModel,
@@ -308,7 +343,7 @@ class MainActivity : ComponentActivity() {
                     onUseCurrentLocation = { endpoint ->
                         routePlannerViewModel.currentLocationRequested(endpoint)
                         if (hasLocationPermission()) {
-                            useCurrentLocation()
+                            requestCurrentLocation()
                         } else {
                             locationPermissionLauncher.launch(locationPermissions)
                         }
@@ -392,6 +427,14 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    private fun enabledLocationProviders(): List<String> {
+        val manager = getSystemService(LocationManager::class.java)
+        return enabledFollowLocationProviders(
+            gpsEnabled = manager.isProviderEnabled(LocationManager.GPS_PROVIDER),
+            networkEnabled = manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER),
+        )
+    }
+
     private fun hasNotificationPermission(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
@@ -409,10 +452,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val manager = getSystemService(LocationManager::class.java)
-        val providers = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-        ).filter(manager::isProviderEnabled)
+        val providers = enabledLocationProviders()
         if (providers.isEmpty()) {
             routePlannerViewModel.currentLocationUnavailable()
             return
