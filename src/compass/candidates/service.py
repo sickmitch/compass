@@ -9,6 +9,8 @@ from compass.candidates.domain import (
 )
 from compass.candidates.geometry import decode_polyline6, route_linestring_wkt
 from compass.candidates.repository import PostgisCandidateRepository
+from compass.candidates.selection import select_along_route
+from compass.fuels import GAS_FUELS
 from compass.routing.domain import BaseRoute, RoutingProvider
 
 
@@ -30,14 +32,31 @@ async def find_corridor_candidates(
         max_points=max_route_geometry_points,
     )
     # The synchronous PostGIS query must not block the event loop.
-    query = await run_in_threadpool(
-        PostgisCandidateRepository(session).within_corridor,
-        route_wkt=route_linestring_wkt(route_coordinates),
-        radius_meters=corridor.radius_km * 1000,
-        limit=policy.candidate_limit,
-        excluded_mimit_station_ids=request.excluded_mimit_station_ids,
-        fuel_type=request.fuel_type,
-    )
+    first_leg_complete = False
+    if request.fuel_type in GAS_FUELS:
+        query = await run_in_threadpool(
+            PostgisCandidateRepository(session).within_corridor,
+            route_wkt=route_linestring_wkt(route_coordinates),
+            radius_meters=corridor.radius_km * 1000,
+            limit=policy.candidate_limit,
+            excluded_mimit_station_ids=request.excluded_mimit_station_ids,
+            fuel_type=request.fuel_type,
+        )
+        candidates = query.candidates
+    else:
+        query = await run_in_threadpool(
+            PostgisCandidateRepository(session).along_route,
+            route_wkt=route_linestring_wkt(route_coordinates),
+            radius_meters=corridor.radius_km * 1000,
+            excluded_mimit_station_ids=request.excluded_mimit_station_ids,
+            fuel_type=request.fuel_type,
+        )
+        candidates, first_leg_complete = select_along_route(
+            query.candidates,
+            limit=policy.candidate_limit,
+            origin=route_coordinates[0],
+            first_leg_range_km=request.first_leg_range_km,
+        )
 
     with_location = query.active_station_with_location_count
     corridor_count = query.corridor_candidate_count
@@ -47,14 +66,15 @@ async def find_corridor_candidates(
         active_station_with_location_count=with_location,
         excluded_missing_location_count=query.active_station_count - with_location,
         corridor_candidate_count=corridor_count,
-        returned_candidate_count=len(query.candidates),
+        returned_candidate_count=len(candidates),
         pruned_with_location_count=with_location - corridor_count,
         reduction_ratio=reduction_ratio,
-        candidate_limit_applied=corridor_count > len(query.candidates),
+        candidate_limit_applied=corridor_count > len(candidates),
     )
     return CorridorCandidateResult(
         base_route=base_route,
         corridor=corridor,
         metrics=metrics,
-        candidates=query.candidates,
+        candidates=candidates,
+        first_leg_complete=first_leg_complete,
     )

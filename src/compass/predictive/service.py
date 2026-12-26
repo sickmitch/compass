@@ -1,5 +1,5 @@
 import heapq
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import count
 
@@ -9,7 +9,6 @@ from starlette.concurrency import run_in_threadpool
 from compass.candidates.domain import (
     CorridorCandidateResult,
     CorridorPolicy,
-    SpatialCandidate,
     SpatialPruningMetrics,
 )
 from compass.detours.domain import (
@@ -20,6 +19,7 @@ from compass.detours.domain import (
     NetworkEvaluationMetrics,
 )
 from compass.detours.service import evaluate_cng_detours
+from compass.fuels import GAS_FUELS
 from compass.navigation.domain import DEFAULT_CNG_REFUEL_DWELL_SECONDS
 from compass.predictive.domain import (
     MAX_CNG_ITINERARY_STOPS,
@@ -34,6 +34,15 @@ from compass.predictive.domain import (
     PredictiveReachabilityMetrics,
     PredictiveSuggestionState,
 )
+from compass.predictive.itinerary_search import ItinerarySearchLimits, search_itinerary
+from compass.predictive.legs import (
+    ItineraryPath,
+    MatrixStats,
+    cross_leg_cost,
+    follows_waypoint_order,
+    matrix_block,
+    station_is_allowed,
+)
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
 from compass.ranking.opening_hours import evaluate_opening_hours
 from compass.ranking.service import (
@@ -45,35 +54,9 @@ from compass.routing.domain import (
     BaseRoute,
     Coordinate,
     MatrixCost,
-    MatrixLocationError,
-    MatrixRequest,
-    MatrixResult,
     RoutingProvider,
-    RoutingProviderError,
     WaypointRoute,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _MatrixStats:
-    calls: int = 0
-    fallback_splits: int = 0
-    location_failures: int = 0
-
-    def __add__(self, other: "_MatrixStats") -> "_MatrixStats":
-        return _MatrixStats(
-            calls=self.calls + other.calls,
-            fallback_splits=self.fallback_splits + other.fallback_splits,
-            location_failures=self.location_failures + other.location_failures,
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class _Path:
-    candidate_indexes: tuple[int, ...]
-    leg_costs: tuple[MatrixCost, ...]
-    destination_cost: MatrixCost
-    labels_explored: int
 
 
 async def evaluate_predictive_cng_candidates(
@@ -90,6 +73,7 @@ async def evaluate_predictive_cng_candidates(
     base_route: BaseRoute | None = None,
     waypoint_route: WaypointRoute | None = None,
     mandatory_waypoints: tuple[Coordinate, ...] = (),
+    liquid_search_limits: ItinerarySearchLimits | None = None,
 ) -> PredictiveCandidatesResult:
     if dwell_seconds_per_refueling_stop < 0:
         raise ValueError("refuelling dwell must not be negative")
@@ -146,7 +130,7 @@ async def evaluate_predictive_cng_candidates(
     first_eligible = tuple(
         candidate
         for candidate in first_reachable
-        if _station_is_allowed(
+        if station_is_allowed(
             candidate.station,
             candidate.station_eta,
             enrichments,
@@ -155,9 +139,31 @@ async def evaluate_predictive_cng_candidates(
         )
     )
 
-    path: _Path | None = None
-    matrix_stats = _MatrixStats()
-    if not destination_reachable and first_eligible:
+    path: ItineraryPath | None = None
+    matrix_stats = MatrixStats()
+    liquid_fuel = network_request.corridor_request.fuel_type not in GAS_FUELS
+    search_exhausted = True
+    labels_explored = 0
+    if not destination_reachable and first_eligible and liquid_fuel:
+        search = await search_itinerary(
+            provider,
+            candidates=network.candidates,
+            first_eligible=first_eligible,
+            departure_at=network_request.departure_at,
+            full_usable_range_km=full_usable_range_km,
+            enrichments=enrichments,
+            ranking_policy=ranking_policy,
+            include_closed=request.ranked_request.include_closed,
+            dwell_seconds_per_refueling_stop=dwell_seconds_per_refueling_stop,
+            costing=network_request.corridor_request.route.costing,
+            batch_size=detour_policy.matrix_batch_size,
+            allow_highways=network_request.corridor_request.route.allow_highways,
+            waypoint_route=waypoint_route,
+            limits=liquid_search_limits or ItinerarySearchLimits(),
+        )
+        path, matrix_stats = search.path, search.matrix_stats
+        search_exhausted, labels_explored = search.exhausted, search.labels_explored
+    elif not destination_reachable and first_eligible:
         path = _one_stop_path(first_eligible, network.candidates, full_usable_range_km)
         if path is None and len(network.candidates) > 1:
             pairwise_costs, matrix_stats = await _pairwise_candidate_costs(
@@ -240,14 +246,18 @@ async def evaluate_predictive_cng_candidates(
         suggestion_state = "not_needed"
     elif gasoline_fallback is not None:
         suggestion_state = "gasoline_fallback"
+    elif itinerary is not None:
+        suggestion_state = "suggested"
+    elif liquid_fuel and not _failure_is_proven(
+        network, first_leg_only=not first_eligible, search_exhausted=search_exhausted
+    ):
+        suggestion_state = "search_incomplete"
     elif not first_reachable:
         suggestion_state = "no_reachable_station"
     elif not first_eligible:
         suggestion_state = "no_eligible_station"
-    elif itinerary is None:
-        suggestion_state = "no_complete_itinerary"
     else:
-        suggestion_state = "suggested"
+        suggestion_state = "no_complete_itinerary"
 
     return PredictiveCandidatesResult(
         suggestion_state=suggestion_state,
@@ -276,13 +286,25 @@ async def evaluate_predictive_cng_candidates(
             pairwise_matrix_calls=matrix_stats.calls,
             pairwise_matrix_fallback_splits=matrix_stats.fallback_splits,
             pairwise_matrix_location_failures=matrix_stats.location_failures,
-            itinerary_search_labels=(path.labels_explored if path is not None else 0),
+            itinerary_search_labels=(
+                path.labels_explored if path is not None else labels_explored
+            ),
         ),
         ranking_result=ranking,
         candidates=candidates,
         itinerary=itinerary,
         gasoline_fallback=gasoline_fallback,
     )
+
+
+def _failure_is_proven(
+    network: NetworkDetourResult, *, first_leg_only: bool, search_exhausted: bool
+) -> bool:
+    """Whether a missing plan reflects the station inventory and not a search limit."""
+    spatial = network.spatial_result
+    if not spatial.metrics.candidate_limit_applied:
+        return search_exhausted
+    return first_leg_only and spatial.first_leg_complete
 
 
 def _build_gasoline_fallback(
@@ -309,34 +331,11 @@ def _build_gasoline_fallback(
     )
 
 
-def _station_is_allowed(
-    station: SpatialCandidate,
-    arrival_at: datetime,
-    enrichments: dict[int, CandidateEnrichment],
-    ranking_policy: RankingPolicy,
-    *,
-    include_closed: bool,
-) -> bool:
-    if include_closed:
-        return True
-    enrichment = enrichments.get(station.station_id, CandidateEnrichment())
-    opening = evaluate_opening_hours(
-        enrichment.opening_hours,
-        eta=arrival_at,
-        latitude=station.latitude,
-        longitude=station.longitude,
-        timezone_name=ranking_policy.opening_hours_timezone,
-        country=ranking_policy.opening_hours_country,
-        source_confidence=enrichment.osm_match_confidence,
-    )
-    return opening.state != "closed"
-
-
 def _one_stop_path(
     first_eligible: tuple[EligibleDetourCandidate, ...],
     all_candidates: tuple[EligibleDetourCandidate, ...],
     full_usable_range_km: float,
-) -> _Path | None:
+) -> ItineraryPath | None:
     index_by_station = {
         candidate.station.station_id: index for index, candidate in enumerate(all_candidates)
     }
@@ -355,7 +354,7 @@ def _one_stop_path(
             candidate.station.station_id,
         ),
     )
-    return _Path(
+    return ItineraryPath(
         candidate_indexes=(index_by_station[selected.station.station_id],),
         leg_costs=(
             MatrixCost(
@@ -383,7 +382,7 @@ def _search_complete_itinerary(
     include_closed: bool,
     dwell_seconds_per_refueling_stop: int,
     waypoint_route: WaypointRoute | None = None,
-) -> _Path | None:
+) -> ItineraryPath | None:
     index_by_station = {
         candidate.station.station_id: index for index, candidate in enumerate(candidates)
     }
@@ -409,7 +408,7 @@ def _search_complete_itinerary(
             current.station_to_destination_duration_seconds,
         )
         if destination_cost.distance_meters <= full_usable_meters:
-            return _Path(path, leg_costs, destination_cost, labels_explored)
+            return ItineraryPath(path, leg_costs, destination_cost, labels_explored)
         if stop_count >= MAX_CNG_ITINERARY_STOPS:
             continue
 
@@ -443,7 +442,7 @@ def _search_complete_itinerary(
                 elapsed_seconds + dwell_seconds_per_refueling_stop + edge.duration_seconds
             )
             arrival_at = departure_at + timedelta(seconds=next_elapsed)
-            if not _station_is_allowed(
+            if not station_is_allowed(
                 next_candidate.station,
                 arrival_at,
                 enrichments,
@@ -465,7 +464,7 @@ def _search_complete_itinerary(
 
 
 def _build_itinerary(
-    path: _Path,
+    path: ItineraryPath,
     candidates: tuple[EligibleDetourCandidate, ...],
     request: PredictiveCandidatesRequest,
     enrichments: dict[int, CandidateEnrichment],
@@ -561,18 +560,18 @@ async def _pairwise_candidate_costs(
     departure_at: datetime,
     allow_highways: bool,
     waypoint_route: WaypointRoute | None = None,
-) -> tuple[tuple[tuple[MatrixCost | None, ...], ...], _MatrixStats]:
+) -> tuple[tuple[tuple[MatrixCost | None, ...], ...], MatrixStats]:
     coordinates = tuple(
         Coordinate(candidate.station.latitude, candidate.station.longitude)
         for candidate in candidates
     )
     rows: list[list[MatrixCost | None]] = [[None for _ in candidates] for _ in candidates]
-    stats = _MatrixStats()
+    stats = MatrixStats()
     for source_start in range(0, len(candidates), batch_size):
         source_end = min(source_start + batch_size, len(candidates))
         for target_start in range(0, len(candidates), batch_size):
             target_end = min(target_start + batch_size, len(candidates))
-            block, block_stats = await _matrix_block(
+            block, block_stats = await matrix_block(
                 provider,
                 coordinates[source_start:source_end],
                 coordinates[target_start:target_end],
@@ -585,136 +584,14 @@ async def _pairwise_candidate_costs(
                 rows[source_start + relative_source][target_start:target_end] = block_row
     if waypoint_route is not None:
         for source_index, source in enumerate(candidates):
-            source_leg = source.itinerary_leg_index
-            source_to_leg_end_distance = (
-                source.station_to_destination_distance_meters
-                - sum(
-                    leg.distance_meters
-                    for leg in waypoint_route.legs[source_leg + 1 :]
-                )
-            )
-            source_to_leg_end_duration = (
-                source.station_to_destination_duration_seconds
-                - sum(
-                    leg.duration_seconds
-                    for leg in waypoint_route.legs[source_leg + 1 :]
-                )
-            )
             for target_index, target in enumerate(candidates):
-                target_leg = target.itinerary_leg_index
-                if target_leg < source_leg or (
-                    target_leg == source_leg
-                    and target.station.route_fraction <= source.station.route_fraction
-                ):
+                if not follows_waypoint_order(source, target):
                     rows[source_index][target_index] = None
-                    continue
-                if target_leg == source_leg:
-                    continue
-                target_prefix_distance = sum(
-                    leg.distance_meters for leg in waypoint_route.legs[:target_leg]
-                )
-                target_prefix_duration = sum(
-                    leg.duration_seconds for leg in waypoint_route.legs[:target_leg]
-                )
-                target_from_leg_start_distance = (
-                    target.distance_from_previous_waypoint_meters - target_prefix_distance
-                )
-                target_from_leg_start_duration = (
-                    target.duration_from_previous_waypoint_seconds - target_prefix_duration
-                )
-                between_distance = sum(
-                    leg.distance_meters
-                    for leg in waypoint_route.legs[source_leg + 1 : target_leg]
-                )
-                between_duration = sum(
-                    leg.duration_seconds
-                    for leg in waypoint_route.legs[source_leg + 1 : target_leg]
-                )
-                rows[source_index][target_index] = MatrixCost(
-                    distance_meters=(
-                        source_to_leg_end_distance
-                        + between_distance
-                        + target_from_leg_start_distance
-                    ),
-                    duration_seconds=(
-                        source_to_leg_end_duration
-                        + between_duration
-                        + target_from_leg_start_duration
-                    ),
-                )
+                elif target.itinerary_leg_index != source.itinerary_leg_index:
+                    rows[source_index][target_index] = cross_leg_cost(
+                        source, target, waypoint_route
+                    )
     return tuple(tuple(row) for row in rows), stats
-
-
-async def _matrix_block(
-    provider: RoutingProvider,
-    sources: tuple[Coordinate, ...],
-    targets: tuple[Coordinate, ...],
-    *,
-    costing: str,
-    departure_at: datetime,
-    allow_highways: bool,
-) -> tuple[tuple[tuple[MatrixCost | None, ...], ...], _MatrixStats]:
-    try:
-        result = await provider.matrix(
-            MatrixRequest(
-                sources=sources,
-                targets=targets,
-                costing=costing,
-                departure_at=departure_at,
-                allow_highways=allow_highways,
-            )
-        )
-    except MatrixLocationError:
-        if len(sources) == 1 and len(targets) == 1:
-            return ((None,),), _MatrixStats(calls=1, location_failures=1)
-        if len(sources) >= len(targets) and len(sources) > 1:
-            split_at = len(sources) // 2
-            left, left_stats = await _matrix_block(
-                provider,
-                sources[:split_at],
-                targets,
-                costing=costing,
-                departure_at=departure_at,
-                allow_highways=allow_highways,
-            )
-            right, right_stats = await _matrix_block(
-                provider,
-                sources[split_at:],
-                targets,
-                costing=costing,
-                departure_at=departure_at,
-                allow_highways=allow_highways,
-            )
-            return (
-                left + right,
-                _MatrixStats(calls=1, fallback_splits=1) + left_stats + right_stats,
-            )
-        split_at = len(targets) // 2
-        left, left_stats = await _matrix_block(
-            provider,
-            sources,
-            targets[:split_at],
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
-        )
-        right, right_stats = await _matrix_block(
-            provider,
-            sources,
-            targets[split_at:],
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
-        )
-        return (
-            tuple(left_row + right_row for left_row, right_row in zip(left, right, strict=True)),
-            _MatrixStats(calls=1, fallback_splits=1) + left_stats + right_stats,
-        )
-    if not isinstance(result, MatrixResult):
-        raise RoutingProviderError("Routing provider returned an invalid matrix result")
-    if len(result.costs) != len(sources) or any(len(row) != len(targets) for row in result.costs):
-        raise RoutingProviderError("Routing provider returned an invalid matrix shape")
-    return result.costs, _MatrixStats(calls=1)
 
 
 def _skipped_network_result(

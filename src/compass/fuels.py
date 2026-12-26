@@ -3,7 +3,6 @@
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
 
 
 class FuelType(StrEnum):
@@ -42,8 +41,6 @@ FUELS = {
 # The scarce gases own their OSM links and are the only products in the offline ZIP inventory.
 GAS_FUELS = (FuelType.CNG, FuelType.LPG)
 GAS_FUEL_MASK = sum(FUELS[fuel].bit for fuel in GAS_FUELS)
-# Products the public API serves today.
-ApiFuelType = Literal[FuelType.CNG, FuelType.LPG]
 
 MIMIT_LABELS = {
     label: fuel_type for fuel_type, fuel in FUELS.items() for label in fuel.mimit_labels

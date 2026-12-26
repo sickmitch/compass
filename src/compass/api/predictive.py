@@ -33,14 +33,16 @@ from compass.api.routes import (
     NetworkEvaluationMetricsResponse,
     SpatialPruningMetricsResponse,
     _base_route_response,
+    corridor_policy_for,
     to_route_request,
     with_waypoints,
 )
-from compass.candidates.domain import CorridorCandidateRequest, CorridorPolicy
+from compass.candidates.domain import CorridorCandidateRequest
 from compass.candidates.geometry import waypoint_route_as_base_route
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
 from compass.detours.domain import NetworkCostBasis, NetworkDetourPolicy, NetworkDetourRequest
+from compass.fuels import GAS_FUELS, FuelType
 from compass.predictive.domain import (
     GasolineFallback,
     PredictiveCandidatesRequest,
@@ -48,6 +50,7 @@ from compass.predictive.domain import (
     PredictiveItineraryStop,
     PredictiveRankedCandidate,
 )
+from compass.predictive.itinerary_search import ItinerarySearchLimits
 from compass.predictive.service import evaluate_predictive_cng_candidates
 from compass.ranking.domain import RankedCandidatesRequest
 from compass.routing.dependencies import get_routing_provider
@@ -61,6 +64,11 @@ router = APIRouter(prefix="/api/v1", tags=["predictive-refuelling"])
 
 
 class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
+    effective_cng_range_km: float = Field(
+        gt=0,
+        le=2000,
+        description="Full usable range of the requested fuel. It also controls corridor width.",
+    )
     estimated_remaining_cng_range_km: float = Field(
         gt=0,
         le=2000,
@@ -101,6 +109,11 @@ class PredictiveCandidatesApiRequest(RankedCandidatesApiRequest):
             raise ValueError("estimated remaining range must not exceed effective vehicle range")
         if self.reserve_cng_range_km >= self.estimated_remaining_cng_range_km:
             raise ValueError("reserve range must be lower than estimated remaining range")
+        if (
+            self.fuel_type not in GAS_FUELS
+            and self.estimated_remaining_gasoline_range_km is not None
+        ):
+            raise ValueError("gasoline fallback applies only to cng and lpg")
         if (self.estimated_remaining_gasoline_range_km is None) != (
             self.reserve_gasoline_range_km is None
         ):
@@ -222,7 +235,13 @@ class PredictiveCandidatesResponse(StrictModel):
         "no_reachable_station",
         "no_eligible_station",
         "no_complete_itinerary",
-    ]
+        "search_incomplete",
+    ] = Field(
+        description=(
+            "search_incomplete occurs only for gasoline and diesel: a search limit was reached "
+            "before a plan was found, so none can be excluded."
+        ),
+    )
     departure_at: datetime
     maximum_detour_minutes: float = Field(ge=0)
     excluded_mimit_station_ids: list[str]
@@ -264,6 +283,9 @@ async def predictive_candidates(
                     effective_cng_range_km=request.effective_cng_range_km,
                     fuel_type=request.fuel_type,
                     excluded_mimit_station_ids=tuple(request.excluded_mimit_station_ids),
+                    first_leg_range_km=(
+                        request.estimated_remaining_cng_range_km - request.reserve_cng_range_km
+                    ),
                 ),
                 maximum_detour_seconds=request.maximum_detour_minutes * 60,
                 departure_at=request.departure_at,
@@ -275,13 +297,12 @@ async def predictive_candidates(
         estimated_remaining_gasoline_range_km=(request.estimated_remaining_gasoline_range_km),
         reserve_gasoline_range_km=request.reserve_gasoline_range_km,
     )
-    corridor_policy = CorridorPolicy(
-        range_fraction=settings.cng_corridor_range_fraction,
-        minimum_radius_km=settings.cng_corridor_minimum_radius_km,
-        maximum_radius_km=settings.cng_corridor_maximum_radius_km,
-        candidate_limit=settings.cng_corridor_candidate_limit,
+    corridor_policy = corridor_policy_for(settings, request.fuel_type)
+    ranking_policy = _ranking_policy(
+        settings,
+        # LPG responses have always declared the CNG price policy here; keep them unchanged.
+        FuelType.CNG if request.fuel_type in GAS_FUELS else request.fuel_type,
     )
-    ranking_policy = _ranking_policy(settings)
     try:
         base_route = None
         waypoint_route = None
@@ -313,6 +334,10 @@ async def predictive_candidates(
             base_route=base_route,
             waypoint_route=waypoint_route,
             mandatory_waypoints=mandatory_waypoints,
+            liquid_search_limits=ItinerarySearchLimits(
+                labels=settings.liquid_itinerary_label_limit,
+                matrix_calls=settings.liquid_itinerary_matrix_call_limit,
+            ),
         )
     except RoutingError as error:
         return routing_error_response(error)

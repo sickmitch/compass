@@ -26,7 +26,7 @@ from compass.detours.domain import (
     NetworkDetourRequest,
 )
 from compass.detours.service import evaluate_cng_detours
-from compass.fuels import ApiFuelType, FuelType
+from compass.fuels import GAS_FUELS, FuelType
 from compass.navigation.domain import NavigationTiming, build_navigation_timing
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
@@ -116,6 +116,19 @@ def route_origin_direction(request: BaseRouteRequest) -> RouteOriginDirection | 
 
 
 
+def corridor_policy_for(settings: Settings, fuel_type: FuelType) -> CorridorPolicy:
+    minimum = settings.cng_corridor_minimum_radius_km
+    maximum = settings.cng_corridor_maximum_radius_km
+    if fuel_type not in GAS_FUELS:
+        maximum = max(minimum, min(maximum, settings.liquid_corridor_maximum_radius_km))
+    return CorridorPolicy(
+        range_fraction=settings.cng_corridor_range_fraction,
+        minimum_radius_km=minimum,
+        maximum_radius_km=maximum,
+        candidate_limit=settings.cng_corridor_candidate_limit,
+    )
+
+
 def to_coordinate(value: CoordinateRequest) -> Coordinate:
     return Coordinate(value.latitude, value.longitude)
 
@@ -150,16 +163,24 @@ def with_waypoints(
 
 
 class CorridorCandidatesRequest(BaseRouteRequest):
-    fuel_type: ApiFuelType = FuelType.CNG
+    fuel_type: FuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
-    effective_cng_range_km: float = Field(
+    effective_cng_range_km: float | None = Field(
+        default=None,
         gt=0,
         le=2000,
         description=(
-            "Usable CNG range after the caller's reserve/safety allowance. "
-            "It controls spatial corridor width only."
+            "Usable range of the requested fuel after the caller's reserve/safety allowance. "
+            "It controls spatial corridor width only. Required for cng and lpg; optional for "
+            "gasoline and diesel, whose corridor then uses its maximum width."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_effective_range(self) -> "CorridorCandidatesRequest":
+        if self.effective_cng_range_km is None and self.fuel_type in GAS_FUELS:
+            raise ValueError("effective_cng_range_km is required for cng and lpg")
+        return self
 
 
 class DetourCandidatesRequest(CorridorCandidatesRequest):
@@ -309,9 +330,13 @@ class RouteWithIntermediateStopsResponse(StrictModel):
 
 
 class CorridorPolicyResponse(StrictModel):
-    effective_cng_range_km: float = Field(gt=0)
+    effective_cng_range_km: float | None = Field(
+        gt=0, description="Null only for gasoline and diesel requests that omit the range.",
+    )
     range_fraction: float = Field(gt=0, le=1)
-    uncapped_radius_km: float = Field(gt=0)
+    uncapped_radius_km: float | None = Field(
+        gt=0, description="Null when effective_cng_range_km is null.",
+    )
     radius_km: float = Field(gt=0)
     cap_applied: Literal["minimum", "maximum", "none"]
 
@@ -619,12 +644,7 @@ async def corridor_candidates(
         effective_cng_range_km=request.effective_cng_range_km,
         fuel_type=request.fuel_type,
     )
-    policy = CorridorPolicy(
-        range_fraction=settings.cng_corridor_range_fraction,
-        minimum_radius_km=settings.cng_corridor_minimum_radius_km,
-        maximum_radius_km=settings.cng_corridor_maximum_radius_km,
-        candidate_limit=settings.cng_corridor_candidate_limit,
-    )
+    policy = corridor_policy_for(settings, request.fuel_type)
     try:
         result = await find_corridor_candidates(
             session,
@@ -674,12 +694,7 @@ async def detour_candidates(
         maximum_detour_seconds=request.maximum_detour_minutes * 60,
         departure_at=request.departure_at,
     )
-    corridor_policy = CorridorPolicy(
-        range_fraction=settings.cng_corridor_range_fraction,
-        minimum_radius_km=settings.cng_corridor_minimum_radius_km,
-        maximum_radius_km=settings.cng_corridor_maximum_radius_km,
-        candidate_limit=settings.cng_corridor_candidate_limit,
-    )
+    corridor_policy = corridor_policy_for(settings, request.fuel_type)
     try:
         result = await evaluate_cng_detours(
             session,

@@ -327,11 +327,15 @@ def validate_openapi(document: dict[str, Any]) -> dict[str, Any]:
     expected = {
         "origin",
         "destination",
-        "effective_cng_range_km",
         "maximum_detour_minutes",
         "departure_at",
     }
     check(expected <= required, "OpenAPI is missing required ranked-candidate inputs")
+    # Required at runtime for CNG and LPG only, which a JSON schema "required" list cannot say.
+    check(
+        "effective_cng_range_km" in schema["properties"],
+        "OpenAPI is missing the effective range input",
+    )
     check("include_closed" not in required, "include_closed must remain optional")
     check(
         schema["properties"]["include_closed"]["default"] is False,

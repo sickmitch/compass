@@ -1054,20 +1054,22 @@
             "$ref": "#/components/schemas/CoordinateRequest"
           },
           "effective_cng_range_km": {
-            "description": "Usable CNG range after the caller's reserve/safety allowance. It controls spatial corridor width only.",
-            "exclusiveMinimum": 0.0,
-            "maximum": 2000.0,
-            "title": "Effective Cng Range Km",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Usable range of the requested fuel after the caller's reserve/safety allowance. It controls spatial corridor width only. Required for cng and lpg; optional for gasoline and diesel, whose corridor then uses its maximum width.",
+            "title": "Effective Cng Range Km"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "language": {
             "anyOf": [
@@ -1116,8 +1118,7 @@
         },
         "required": [
           "origin",
-          "destination",
-          "effective_cng_range_km"
+          "destination"
         ],
         "title": "CorridorCandidatesRequest",
         "type": "object"
@@ -1170,9 +1171,17 @@
             "type": "string"
           },
           "effective_cng_range_km": {
-            "exclusiveMinimum": 0.0,
-            "title": "Effective Cng Range Km",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null only for gasoline and diesel requests that omit the range.",
+            "title": "Effective Cng Range Km"
           },
           "radius_km": {
             "exclusiveMinimum": 0.0,
@@ -1186,9 +1195,17 @@
             "type": "number"
           },
           "uncapped_radius_km": {
-            "exclusiveMinimum": 0.0,
-            "title": "Uncapped Radius Km",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when effective_cng_range_km is null.",
+            "title": "Uncapped Radius Km"
           }
         },
         "required": [
@@ -1806,20 +1823,22 @@
             "$ref": "#/components/schemas/CoordinateRequest"
           },
           "effective_cng_range_km": {
-            "description": "Usable CNG range after the caller's reserve/safety allowance. It controls spatial corridor width only.",
-            "exclusiveMinimum": 0.0,
-            "maximum": 2000.0,
-            "title": "Effective Cng Range Km",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Usable range of the requested fuel after the caller's reserve/safety allowance. It controls spatial corridor width only. Required for cng and lpg; optional for gasoline and diesel, whose corridor then uses its maximum width.",
+            "title": "Effective Cng Range Km"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "language": {
             "anyOf": [
@@ -1877,7 +1896,6 @@
           "origin",
           "destination",
           "departure_at",
-          "effective_cng_range_km",
           "maximum_detour_minutes"
         ],
         "title": "DetourCandidatesRequest",
@@ -2165,6 +2183,16 @@
         ],
         "title": "ErrorResponse",
         "type": "object"
+      },
+      "FuelType": {
+        "enum": [
+          "cng",
+          "lpg",
+          "gasoline",
+          "diesel"
+        ],
+        "title": "FuelType",
+        "type": "string"
       },
       "GasolineFallbackResponse": {
         "additionalProperties": false,
@@ -2989,12 +3017,7 @@
             "type": "number"
           },
           "fuel_type": {
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType"
           },
           "location": {
             "$ref": "#/components/schemas/StationLocationResponse"
@@ -3056,12 +3079,7 @@
             "type": "number"
           },
           "fuel_type": {
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType"
           },
           "location": {
             "$ref": "#/components/schemas/StationLocationResponse"
@@ -3825,7 +3843,7 @@
             "$ref": "#/components/schemas/CoordinateRequest"
           },
           "effective_cng_range_km": {
-            "description": "Usable CNG range after the caller's reserve/safety allowance. It controls spatial corridor width only.",
+            "description": "Full usable range of the requested fuel. It also controls corridor width.",
             "exclusiveMinimum": 0.0,
             "maximum": 2000.0,
             "title": "Effective Cng Range Km",
@@ -3862,13 +3880,8 @@
             "type": "array"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "include_closed": {
             "default": false,
@@ -4050,13 +4063,15 @@
             "type": "string"
           },
           "suggestion_state": {
+            "description": "search_incomplete occurs only for gasoline and diesel: a search limit was reached before a plan was found, so none can be excluded.",
             "enum": [
               "not_needed",
               "suggested",
               "gasoline_fallback",
               "no_reachable_station",
               "no_eligible_station",
-              "no_complete_itinerary"
+              "no_complete_itinerary",
+              "search_incomplete"
             ],
             "title": "Suggestion State",
             "type": "string"
@@ -4773,11 +4788,18 @@
             "$ref": "#/components/schemas/CoordinateRequest"
           },
           "effective_cng_range_km": {
-            "description": "Usable CNG range after the caller's reserve/safety allowance. It controls spatial corridor width only.",
-            "exclusiveMinimum": 0.0,
-            "maximum": 2000.0,
-            "title": "Effective Cng Range Km",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Usable range of the requested fuel after the caller's reserve/safety allowance. It controls spatial corridor width only. Required for cng and lpg; optional for gasoline and diesel, whose corridor then uses its maximum width.",
+            "title": "Effective Cng Range Km"
           },
           "estimated_remaining_cng_range_km": {
             "anyOf": [
@@ -4794,13 +4816,8 @@
             "title": "Estimated Remaining Cng Range Km"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "include_closed": {
             "default": false,
@@ -4872,7 +4889,6 @@
           "origin",
           "destination",
           "departure_at",
-          "effective_cng_range_km",
           "maximum_detour_minutes"
         ],
         "title": "RankedCandidatesApiRequest",
@@ -5159,7 +5175,9 @@
           "price_selection": {
             "enum": [
               "lowest_current_cng_unit_price",
-              "lowest_current_lpg_unit_price"
+              "lowest_current_lpg_unit_price",
+              "lowest_current_gasoline_unit_price",
+              "lowest_current_diesel_unit_price"
             ],
             "title": "Price Selection",
             "type": "string"
@@ -5667,13 +5685,8 @@
             "type": "number"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "language": {
             "anyOf": [
@@ -5840,13 +5853,8 @@
             "$ref": "#/components/schemas/CoordinateRequest"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "language": {
             "anyOf": [
@@ -6337,13 +6345,8 @@
             "type": "string"
           },
           "fuel_type": {
-            "default": "cng",
-            "enum": [
-              "cng",
-              "lpg"
-            ],
-            "title": "Fuel Type",
-            "type": "string"
+            "$ref": "#/components/schemas/FuelType",
+            "default": "cng"
           },
           "ingested_at": {
             "format": "date-time",
@@ -7604,13 +7607,8 @@
             "name": "fuel_type",
             "required": false,
             "schema": {
-              "default": "cng",
-              "enum": [
-                "cng",
-                "lpg"
-              ],
-              "title": "Fuel Type",
-              "type": "string"
+              "$ref": "#/components/schemas/FuelType",
+              "default": "cng"
             }
           }
         ],
@@ -8357,13 +8355,8 @@
             "name": "fuel_type",
             "required": false,
             "schema": {
-              "default": "cng",
-              "enum": [
-                "cng",
-                "lpg"
-              ],
-              "title": "Fuel Type",
-              "type": "string"
+              "$ref": "#/components/schemas/FuelType",
+              "default": "cng"
             }
           },
           {
@@ -8494,13 +8487,8 @@
             "name": "fuel_type",
             "required": false,
             "schema": {
-              "default": "cng",
-              "enum": [
-                "cng",
-                "lpg"
-              ],
-              "title": "Fuel Type",
-              "type": "string"
+              "$ref": "#/components/schemas/FuelType",
+              "default": "cng"
             }
           },
           {

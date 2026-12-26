@@ -1,15 +1,15 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from compass.fuels import FuelType
+from compass.fuels import GAS_FUELS, FuelType
 from compass.routing.domain import BaseRoute, RouteRequest
 
 
 @dataclass(frozen=True, slots=True)
 class CorridorRadius:
-    effective_cng_range_km: float
+    effective_cng_range_km: float | None
     range_fraction: float
-    uncapped_radius_km: float
+    uncapped_radius_km: float | None
     radius_km: float
     cap_applied: Literal["minimum", "maximum", "none"]
 
@@ -31,7 +31,15 @@ class CorridorPolicy:
         if self.candidate_limit <= 0:
             raise ValueError("candidate_limit must be greater than zero")
 
-    def radius_for(self, effective_cng_range_km: float) -> CorridorRadius:
+    def radius_for(self, effective_cng_range_km: float | None) -> CorridorRadius:
+        if effective_cng_range_km is None:
+            return CorridorRadius(
+                effective_cng_range_km=None,
+                range_fraction=self.range_fraction,
+                uncapped_radius_km=None,
+                radius_km=self.maximum_radius_km,
+                cap_applied="maximum",
+            )
         if effective_cng_range_km <= 0:
             raise ValueError("effective_cng_range_km must be greater than zero")
         uncapped = effective_cng_range_km * self.range_fraction
@@ -56,12 +64,17 @@ class CorridorPolicy:
 @dataclass(frozen=True, slots=True)
 class CorridorCandidateRequest:
     route: RouteRequest
-    effective_cng_range_km: float
+    effective_cng_range_km: float | None
     excluded_mimit_station_ids: tuple[str, ...] = ()
     fuel_type: FuelType = FuelType.CNG
+    # Usable range before the first stop. Dense products keep extra candidates within it.
+    first_leg_range_km: float | None = None
 
     def __post_init__(self) -> None:
-        if self.effective_cng_range_km <= 0:
+        if self.effective_cng_range_km is None:
+            if self.fuel_type in GAS_FUELS:
+                raise ValueError("effective_cng_range_km is required for CNG and LPG")
+        elif self.effective_cng_range_km <= 0:
             raise ValueError("effective_cng_range_km must be greater than zero")
         if len(self.excluded_mimit_station_ids) > 32:
             raise ValueError("at most 32 MIMIT station IDs may be excluded")
@@ -114,3 +127,5 @@ class CorridorCandidateResult:
     corridor: CorridorRadius
     metrics: SpatialPruningMetrics
     candidates: tuple[SpatialCandidate, ...]
+    # True when no corridor station within the first leg was left out by the limit.
+    first_leg_complete: bool = False

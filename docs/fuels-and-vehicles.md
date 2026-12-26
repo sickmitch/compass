@@ -7,8 +7,9 @@ Geofabrik aggiunge i metadati OSM nello stesso passaggio per `fuel:cng=yes`
 e `fuel:lpg=yes`.
 
 Il backend importa anche `Benzina` e `Gasolio` ordinari, in €/l, senza i prodotti
-premium né l'HVO. Per ora restano dati interni: l'API, l'app e i pacchetti
-offline offrono ancora solo CNG e GPL ([ADR 0040](adr/0040-gasoline-and-diesel.md)).
+premium né l'HVO. L'API li accetta come carburante di ricerca e di piano. L'app
+e i pacchetti offline offrono ancora solo CNG e GPL
+([ADR 0040](adr/0040-gasoline-and-diesel.md)).
 
 Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
 Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
