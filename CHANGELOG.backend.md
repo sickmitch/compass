@@ -7,8 +7,6 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-26
-
 ### Added
 
 - `compass-balancer` distributes requests over the API containers and keeps the address
@@ -37,6 +35,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
   forever.
 
 The API contract and the database schema are unchanged.
+
+## [0.11.0] - 2026-12-26
 
 ### Added
 
