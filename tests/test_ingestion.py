@@ -61,8 +61,8 @@ def test_repeated_mimit_fixture_ingestion_is_idempotent() -> None:
         assert first["source_observed_at"] == second["source_observed_at"]
         assert _count(session, IngestionRun) == 1
         assert _count(session, RawSourceSnapshot) == 2
-        assert _count(session, RawMimitStation) == 2
-        assert _count(session, RawMimitCngPrice) == 2
+        assert _count(session, RawMimitStation) == 3
+        assert _count(session, RawMimitCngPrice) == 4
         assert first["metrics"]["station_rows_seen"] == 3
 
 
@@ -84,7 +84,7 @@ def test_repeated_osm_fixture_ingestion_is_idempotent() -> None:
             "elements_seen": 3,
             "cng_features": 2,
             "features_without_coordinates": 0,
-            "content_identity_version": "osm-cng-pbf-v2",
+            "content_identity_version": "osm-cng-pbf-v3",
         }
 
 

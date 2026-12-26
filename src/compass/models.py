@@ -97,7 +97,8 @@ class RawMimitCngPrice(Base):
     __tablename__ = "raw_mimit_cng_prices"
     __table_args__ = (
         CheckConstraint(
-            "(fuel_type = 'cng' AND unit = 'kg') OR (fuel_type = 'lpg' AND unit = 'l')",
+            "(fuel_type = 'cng' AND unit = 'kg') "
+            "OR (fuel_type IN ('lpg', 'gasoline', 'diesel') AND unit = 'l')",
             name="ck_raw_mimit_cng_prices_fuel_unit",
         ),
         UniqueConstraint("ingestion_run_id", "source_row_number", name="uq_mimit_price_run_row"),
@@ -157,7 +158,7 @@ class Station(Base):
     __tablename__ = "stations"
     __table_args__ = (
         Index("ix_stations_location_gist", "location", postgresql_using="gist"),
-        CheckConstraint("fuel_mask BETWEEN 1 AND 3", name="ck_stations_fuel_mask"),
+        CheckConstraint("fuel_mask BETWEEN 1 AND 15", name="ck_stations_fuel_mask"),
         Index("ix_stations_normalized_name", "normalized_name"),
     )
 
@@ -199,7 +200,7 @@ class OsmFeature(Base):
     __table_args__ = (
         UniqueConstraint("osm_type", "osm_id", name="uq_osm_cng_feature_identity"),
         Index("ix_osm_cng_features_location_gist", "location", postgresql_using="gist"),
-        CheckConstraint("fuel_mask BETWEEN 1 AND 3", name="ck_osm_cng_features_fuel_mask"),
+        CheckConstraint("fuel_mask BETWEEN 1 AND 15", name="ck_osm_cng_features_fuel_mask"),
         Index("ix_osm_cng_features_normalized_name", "normalized_name"),
     )
 
@@ -237,7 +238,8 @@ class StationPrice(Base):
     __tablename__ = "station_prices"
     __table_args__ = (
         CheckConstraint(
-            "(fuel_type = 'cng' AND unit = 'kg') OR (fuel_type = 'lpg' AND unit = 'l')",
+            "(fuel_type = 'cng' AND unit = 'kg') "
+            "OR (fuel_type IN ('lpg', 'gasoline', 'diesel') AND unit = 'l')",
             name="ck_station_prices_fuel_unit",
         ),
         UniqueConstraint(
@@ -276,7 +278,10 @@ class StationCurrentPrice(Base):
     __tablename__ = "station_current_prices"
     __table_args__ = (
         UniqueConstraint("station_price_id", name="uq_current_station_price_row"),
-        CheckConstraint("fuel_type IN ('cng', 'lpg')", name="ck_station_current_prices_fuel_type"),
+        CheckConstraint(
+            "fuel_type IN ('cng', 'lpg', 'gasoline', 'diesel')",
+            name="ck_station_current_prices_fuel_type",
+        ),
     )
 
     station_id: Mapped[int] = mapped_column(

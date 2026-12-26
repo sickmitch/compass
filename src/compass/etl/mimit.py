@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 
 from compass.etl.types import MimitPriceRecord, MimitStationRecord, ParsedDataset
-from compass.fuels import FuelType, mimit_fuel_type
+from compass.fuels import GAS_FUELS, FuelType, mimit_fuel_type
 
 ROME = ZoneInfo("Europe/Rome")
 DATE_PATTERNS = ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y")
@@ -124,6 +124,35 @@ def _parse_observed_at(value: str, row_number: int) -> datetime:
     raise MimitParseError(f"price row {row_number} has invalid dtComu: {candidate!r}")
 
 
+def _price_record(
+    row: dict[str, str], row_number: int, dataset_date: date | None,
+    fuel_name: str, fuel_type: FuelType,
+) -> MimitPriceRecord:
+    station_id = (row.get("idimpianto") or "").strip()
+    if not station_id:
+        raise MimitParseError(f"price row {row_number} has no idImpianto")
+    try:
+        unit_price = Decimal((row.get("prezzo") or "").strip().replace(",", "."))
+    except InvalidOperation as error:
+        raise MimitParseError(f"price row {row_number} has invalid price") from error
+    if not unit_price.is_finite() or unit_price <= 0:
+        raise MimitParseError(f"price row {row_number} has non-positive price")
+    self_value = (row.get("isself") or "").strip()
+    if self_value not in {"0", "1"}:
+        raise MimitParseError(f"price row {row_number} has invalid isSelf")
+    return MimitPriceRecord(
+        row_number=row_number,
+        dataset_date=dataset_date,
+        station_id=station_id,
+        source_fuel_name=fuel_name,
+        fuel_type=fuel_type,
+        unit_price=unit_price,
+        is_self_service=self_value == "1",
+        observed_at=_parse_observed_at(row.get("dtcomu") or "", row_number),
+        raw_record=row,
+    )
+
+
 def parse_cng_prices(payload: bytes) -> ParsedDataset[MimitPriceRecord]:
     return parse_fuel_prices(payload, fuel_types=(FuelType.CNG,))
 
@@ -135,38 +164,23 @@ def parse_fuel_prices(
         payload, {"idimpianto", "desccarburante", "prezzo", "isself", "dtcomu"}
     )
     records: list[MimitPriceRecord] = []
+    rejected = 0
     for offset, row in enumerate(rows):
         row_number = first_data_row + offset
         fuel_name = (row.get("desccarburante") or "").strip()
         fuel_type = mimit_fuel_type(fuel_name)
         if fuel_type is None or fuel_type not in fuel_types:
             continue
-        station_id = (row.get("idimpianto") or "").strip()
-        if not station_id:
-            raise MimitParseError(f"price row {row_number} has no idImpianto")
         try:
-            unit_price = Decimal((row.get("prezzo") or "").strip().replace(",", "."))
-        except InvalidOperation as error:
-            raise MimitParseError(f"price row {row_number} has invalid price") from error
-        if not unit_price.is_finite() or unit_price <= 0:
-            raise MimitParseError(f"price row {row_number} has non-positive price")
-        self_value = (row.get("isself") or "").strip()
-        if self_value not in {"0", "1"}:
-            raise MimitParseError(f"price row {row_number} has invalid isSelf")
-        records.append(
-            MimitPriceRecord(
-                row_number=row_number,
-                dataset_date=dataset_date,
-                station_id=station_id,
-                source_fuel_name=fuel_name,
-                fuel_type=fuel_type,
-                unit_price=unit_price,
-                is_self_service=self_value == "1",
-                observed_at=_parse_observed_at(row.get("dtcomu") or "", row_number),
-                raw_record=row,
-            )
-        )
-    return ParsedDataset(records=records, dataset_date=dataset_date, rows_seen=len(rows))
+            records.append(_price_record(row, row_number, dataset_date, fuel_name, fuel_type))
+        except MimitParseError:
+            # Tens of thousands of liquid prices must not block the scarce gas inventory.
+            if fuel_type in GAS_FUELS:
+                raise
+            rejected += 1
+    return ParsedDataset(
+        records=records, dataset_date=dataset_date, rows_seen=len(rows), rows_rejected=rejected,
+    )
 
 
 def dataset_observed_at(dataset_date: date | None) -> datetime | None:

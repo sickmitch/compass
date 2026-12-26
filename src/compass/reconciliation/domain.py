@@ -3,7 +3,7 @@ from difflib import SequenceMatcher
 
 from compass.normalization.values import normalize_text
 
-ALGORITHM_VERSION = "mimit-osm-distance-name-fuels-v2"
+ALGORITHM_VERSION = "mimit-osm-distance-name-fuels-v3"
 
 
 class ReconciliationError(ValueError):

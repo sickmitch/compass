@@ -7,6 +7,18 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- The ETL imports ordinary gasoline and diesel from MIMIT, with OSM hours and contacts where
+  available ([ADR 0040](docs/adr/0040-gasoline-and-diesel.md)). They are stored only: the API and
+  the offline packages keep serving CNG and LPG, and existing Android clients are unaffected.
+  Requires database migration `0008`, applied before the new ETL image runs. Each new daily data
+  set adds about 50 MB of raw evidence.
+
+### Changed
+
+- An OSM fuel station without a known fuel tag is no longer assumed to sell CNG.
+
 ## [0.7.1] - 2026-12-24
 
 ### Fixed

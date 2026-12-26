@@ -10,7 +10,7 @@ from geoalchemy2 import Geometry
 from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
 
-from compass.fuels import FUELS
+from compass.fuels import FUELS, GAS_FUEL_MASK, GAS_FUELS
 from compass.models import OsmFeature, Station, StationCurrentPrice, StationOsmLink, StationPrice
 
 
@@ -29,9 +29,17 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
         .outerjoin(
             OsmFeature, (OsmFeature.id == StationOsmLink.osm_feature_id) & OsmFeature.is_active
         )
-        .outerjoin(StationCurrentPrice, StationCurrentPrice.station_id == Station.id)
+        .outerjoin(
+            StationCurrentPrice,
+            (StationCurrentPrice.station_id == Station.id)
+            & StationCurrentPrice.fuel_type.in_(GAS_FUELS),
+        )
         .outerjoin(StationPrice, StationPrice.id == StationCurrentPrice.station_price_id)
-        .where(Station.is_active.is_(True), Station.location.is_not(None))
+        .where(
+            Station.is_active.is_(True), Station.location.is_not(None),
+            # Installed clients reject a package that names a product they do not know.
+            Station.fuel_mask.bitwise_and(GAS_FUEL_MASK) != 0,
+        )
         .order_by(Station.mimit_station_id, StationPrice.fuel_type, StationPrice.service_mode)
     )
     stations: dict[str, dict] = {}
@@ -39,7 +47,7 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
     for row in rows:
         (key, name, town, mask, hours, phone, brand, operator,
          lat, lon, price, observed, ingested, fuel, mode) = row
-        products = [item.value for item, metadata in FUELS.items() if mask & metadata.bit]
+        products = [item.value for item in GAS_FUELS if mask & FUELS[item].bit]
         covered.update(products)
         row = stations.setdefault(key, dict(
             id=key, name=name, municipality=town, latitude=lat, longitude=lon,
@@ -51,7 +59,7 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
                 fuel=fuel, amount=float(price), observedAt=observed.isoformat(),
                 ingestedAt=ingested.isoformat(), serviceMode=mode,
             ))
-    if not stations or len(covered) != len(FUELS):
+    if not stations or len(covered) != len(GAS_FUELS):
         raise ValueError("Offline fuel export requires a complete MIMIT inventory")
     document = dict(
         schemaVersion=1, generatedAt=datetime.now(UTC).isoformat(),

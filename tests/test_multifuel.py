@@ -13,11 +13,17 @@ from sqlalchemy.orm import Session
 from compass.api.main import app
 from compass.config import get_settings
 from compass.db import get_session
-from compass.etl.mimit import parse_fuel_prices
+from compass.etl.mimit import MimitParseError, parse_fuel_prices
 from compass.etl.offline_fuels import export_offline_fuels
 from compass.etl.service import ingest_mimit, ingest_osm
-from compass.fuels import FUELS, FuelType
-from compass.models import Station
+from compass.fuels import FUELS, FuelType, osm_fuel_mask
+from compass.models import (
+    IngestionRun,
+    OsmFeature,
+    Station,
+    StationCurrentPrice,
+    StationOsmLink,
+)
 from compass.reconciliation.service import normalize_and_reconcile
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import MatrixCost, MatrixResult
@@ -44,9 +50,51 @@ def test_mimit_identifies_products_and_preserves_service_mode():
     }
 
 
-def test_fuel_filter_request_validation():
+# Product names published by MIMIT on 25 December 2026, one row each.
+LIQUID_LABELS = (
+    "Benzina", "Gasolio", "Blue Diesel", "HVOlution", "Supreme Diesel", "HVO", "Blue Super",
+    "Hi-Q Diesel", "Gasolio speciale", "HiQ Perform+", "Gasolio Premium", "Benzina speciale",
+    "Benzina WR 100", "HVO100", "Benzina Shell V Power", "Benzina Energy 98 ottani",
+    "Benzina Plus 98", "HiQ Perform B100 Ottani", "Benzina Speciale 98 Ottani",
+    "Benzina 100 ottani", "Benzina 102 Ottani",
+)
+
+
+def _prices(*rows: str) -> bytes:
+    header = "Estrazione del 2026-12-25\nidImpianto|descCarburante|prezzo|isSelf|dtComu\n"
+    return (header + "\n".join(rows) + "\n").encode()
+
+
+def test_mimit_keeps_only_ordinary_gasoline_and_diesel():
+    data = parse_fuel_prices(_prices(*(
+        f"3001|{label}|1.7{index:02}|1|24/12/2026 19:30:14"
+        for index, label in enumerate(LIQUID_LABELS)
+    )))
+    assert [(row.source_fuel_name, row.fuel_type) for row in data.records] == [
+        ("Benzina", FuelType.GASOLINE), ("Gasolio", FuelType.DIESEL),
+    ]
+    assert {FUELS[row.fuel_type].unit for row in data.records} == {"l"}
+
+
+def test_malformed_liquid_price_is_counted_without_blocking_gas():
+    good = "3001|Metano|1.399|0|24/12/2026 19:30:14"
+    data = parse_fuel_prices(_prices(good, "3001|Benzina|0.000|1|24/12/2026 19:30:14"))
+    assert [row.fuel_type for row in data.records] == [FuelType.CNG]
+    assert data.rows_rejected == 1
+    with pytest.raises(MimitParseError):
+        parse_fuel_prices(_prices(good, "3001|GPL|0.000|1|24/12/2026 19:30:14"))
+
+
+def test_osm_mask_never_infers_a_product():
+    assert osm_fuel_mask({"amenity": "fuel"}) == 0
+    assert osm_fuel_mask({"fuel:diesel": "yes", "fuel:cng": "no"}) == 8
+    assert osm_fuel_mask({"fuel:octane_95": "yes", "fuel:lpg": "yes"}) == 6
+
+
+@pytest.mark.parametrize("fuel_type", ["lng", "gasoline", "diesel"])
+def test_fuel_filter_request_validation(fuel_type):
     response = TestClient(app).get(
-        "/api/v1/fuel/stations", params={"latitude": 45, "longitude": 9, "fuel_type": "lng"}
+        "/api/v1/fuel/stations", params={"latitude": 45, "longitude": 9, "fuel_type": fuel_type}
     )
     assert response.status_code == 422
 
@@ -162,6 +210,123 @@ def test_multifuel_migration_etl_inventory_and_api(monkeypatch, tmp_path):
             assert connection.scalar(text(
                 "SELECT count(*) FROM station_prices WHERE fuel_type='lpg'"
             )) == 3
+    finally:
+        command.downgrade(alembic, "base")
+        engine.dispose()
+        get_settings.cache_clear()
+
+
+LIQUID_STATIONS = """Estrazione del 2026-12-25
+idImpianto|Gestore|Bandiera|Tipo Impianto|Nome Impianto|Indirizzo|Comune|Provincia|\
+Latitudine|Longitudine
+1|G|Eni|Stradale|Metano Uno|Via 1|Milano|MI|45.460000|9.190000
+2|G|Eni|Stradale|Benzina Due|Via 2|Milano|MI|45.460200|9.190000
+3|G|Eni|Stradale|Gasolio Tre|Via 3|Lodi|LO|45.310000|9.500000
+4|G|Eni|Stradale|Tutti Quattro|Via 4|Pavia|PV|45.180000|9.150000
+"""
+GAS_ROWS = (
+    "1|Metano|1.399|0|24/12/2026 19:30:14", "4|Metano|1.410|0|24/12/2026 19:30:14",
+    "4|GPL|0.749|0|24/12/2026 19:30:14",
+)
+LIQUID_ROWS = (
+    "1|Benzina|1.749|1|24/12/2026 19:30:14", "2|Benzina|1.739|1|24/12/2026 19:30:14",
+    "2|Benzina|1.939|0|24/12/2026 19:30:14", "3|Gasolio|1.659|1|24/12/2026 19:30:14",
+    "4|Benzina|1.759|1|24/12/2026 19:30:14", "4|Gasolio|1.669|1|24/12/2026 19:30:14",
+)
+
+
+def _osm_node(osm_id: int, lat: float, lon: float, **fuels: str) -> dict:
+    tags = {"amenity": "fuel", "opening_hours": f"Mo-Su 0{osm_id}:00-22:00"}
+    return {"type": "node", "id": osm_id, "lat": lat, "lon": lon,
+            "tags": tags | {f"fuel:{key}": value for key, value in fuels.items()}}
+
+
+# Node 1 is the CNG station; it also sells gasoline and sits next to station 2.
+GAS_NODES = (_osm_node(1, 45.46, 9.19, cng="yes", octane_95="yes"),
+             _osm_node(4, 45.18, 9.15, cng="yes", lpg="yes", diesel="yes"))
+LIQUID_NODES = (_osm_node(2, 45.4601, 9.19, octane_95="yes"),
+                _osm_node(3, 45.31, 9.5, diesel="yes"))
+
+
+def _import(session: Session, rows, nodes) -> dict:
+    ingest_mimit(
+        session, stations_content=LIQUID_STATIONS.encode(), prices_content=_prices(*rows),
+        stations_url="fixture:///stations", prices_url="fixture:///prices",
+    )
+    payload = {"observed_at": "2026-12-25T00:00:00Z", "elements": list(nodes)}
+    ingest_osm(session, content=json.dumps(payload).encode(), source_url="fixture:///osm")
+    return normalize_and_reconcile(session)
+
+
+def _masks(session: Session) -> dict[str, int]:
+    return dict(session.execute(
+        select(Station.mimit_station_id, Station.fuel_mask).where(Station.is_active)
+    ).all())
+
+
+def _links(session: Session) -> dict[str, int]:
+    return dict(session.execute(
+        select(Station.mimit_station_id, OsmFeature.osm_id)
+        .join(StationOsmLink, StationOsmLink.station_id == Station.id)
+        .join(OsmFeature, OsmFeature.id == StationOsmLink.osm_feature_id)
+    ).all())
+
+
+def _offline(session: Session, directory: Path) -> dict:
+    export_offline_fuels(session, directory)
+    document = json.loads((directory / "fuel-stations.json").read_bytes())
+    document.pop("generatedAt")
+    for station in document["stations"]:
+        for price in station["prices"]:
+            price.pop("ingestedAt")
+    return document
+
+
+@pytest.mark.integration
+def test_liquid_fuels_leave_gas_data_unchanged_and_downgrade_cleanly(monkeypatch, tmp_path):
+    dsn = os.getenv("TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set TEST_DATABASE_URL to an isolated PostGIS database")
+    assert (make_url(dsn).database or "").endswith("_test")
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    get_settings.cache_clear()
+    alembic = Config("alembic.ini")
+    engine = create_engine(dsn)
+    command.downgrade(alembic, "base")
+    command.upgrade(alembic, "head")
+    try:
+        with Session(engine) as session:
+            _import(session, GAS_ROWS, GAS_NODES)
+            gas_links, gas_offline = _links(session), _offline(session, tmp_path)
+            assert gas_links == {"1": 1, "4": 4}
+
+            _import(session, GAS_ROWS + LIQUID_ROWS, GAS_NODES + LIQUID_NODES)
+            # One, two and four products share one row and one MIMIT ID.
+            assert _masks(session) == {"1": 5, "2": 4, "3": 8, "4": 15}
+            assert _links(session) == gas_links | {"2": 2, "3": 3}
+            assert _offline(session, tmp_path) == gas_offline
+            assert load_station_detail(session, "2") is None
+            assert [
+                (price.unit, price.service_mode, str(price.unit_price))
+                for price in load_station_detail(session, "2", FuelType.GASOLINE).current_cng_prices
+            ] == [("l", "self", "1.739"), ("l", "served", "1.939")]
+            session.rollback()
+
+        command.downgrade(alembic, "0007")
+        with Session(engine) as session:
+            assert _masks(session) == {"1": 1, "4": 3}
+            assert set(session.scalars(select(StationCurrentPrice.fuel_type))) == {"cng", "lpg"}
+            # The previous ETL must not normalize a run that carried liquid fuels.
+            assert set(session.scalars(select(IngestionRun.status).where(
+                IngestionRun.source_name == "osm_cng"
+            ))) == {"superseded"}
+            session.rollback()
+
+        command.upgrade(alembic, "head")
+        with Session(engine) as session:
+            _import(session, GAS_ROWS + LIQUID_ROWS, GAS_NODES + LIQUID_NODES)
+            assert _masks(session) == {"1": 5, "2": 4, "3": 8, "4": 15}
+            assert _links(session) == gas_links | {"2": 2, "3": 3}
     finally:
         command.downgrade(alembic, "base")
         engine.dispose()

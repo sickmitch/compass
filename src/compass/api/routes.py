@@ -26,7 +26,7 @@ from compass.detours.domain import (
     NetworkDetourRequest,
 )
 from compass.detours.service import evaluate_cng_detours
-from compass.fuels import FuelType
+from compass.fuels import ApiFuelType, FuelType
 from compass.navigation.domain import NavigationTiming, build_navigation_timing
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
@@ -150,7 +150,7 @@ def with_waypoints(
 
 
 class CorridorCandidatesRequest(BaseRouteRequest):
-    fuel_type: FuelType = FuelType.CNG
+    fuel_type: ApiFuelType = FuelType.CNG
     costing: Literal["auto"] = "auto"
     effective_cng_range_km: float = Field(
         gt=0,

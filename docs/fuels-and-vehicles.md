@@ -6,6 +6,10 @@ Un impianto che vende entrambi i prodotti mantiene un solo ID MIMIT.
 Geofabrik aggiunge i metadati OSM nello stesso passaggio per `fuel:cng=yes`
 e `fuel:lpg=yes`.
 
+Il backend importa anche `Benzina` e `Gasolio` ordinari, in €/l, senza i prodotti
+premium né l'HVO. Per ora restano dati interni: l'API, l'app e i pacchetti
+offline offrono ancora solo CNG e GPL ([ADR 0040](adr/0040-gasoline-and-diesel.md)).
+
 Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
 Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
 **Impostazioni → Carburante** per cambiarla.
@@ -111,6 +115,25 @@ aggiornate. Una stazione mista deve mostrare prezzi e unità distinti passando
 da CNG a GPL. Il grafo precedente continua a calcolare tragitti ordinari, e
 Compass segnala quando l'area non contiene l'inventario necessario. Un Android
 precedente conserva i suoi grafi già installati e rifiuta i nuovi ZIP estesi.
+
+## Migrazione 0008: benzina e gasolio
+
+La migrazione amplia i vincoli su carburante e unità senza riscrivere i dati. Va
+applicata prima di avviare la nuova immagine ETL. Usa la stessa procedura qui
+sopra con la release che la contiene e attendi `0008 (head)`. Il primo refresh
+`cng` rilegge l'estratto OSM già scaricato e dura alcuni minuti in più.
+
+Ripeti poi le due query di controllo. Nelle maschere il bit 4 è la benzina e il
+bit 8 il gasolio: 5 significa CNG e benzina, 12 benzina e gasolio, 15 tutti e
+quattro. Attendi circa 21.600 impianti attivi, di cui circa 5.100 con CNG o GPL.
+La ricerca CNG e GPL deve dare gli stessi impianti di prima.
+
+Ogni nuovo dataset giornaliero aggiunge circa 50 MB di dati grezzi. Controlla lo
+spazio del volume database prima della migrazione e nelle settimane successive.
+
+La retrocessione a `0007` elimina i prezzi di benzina e gasolio e disattiva gli
+impianti che vendono solo quelli. Dopo la retrocessione esegui un refresh `cng`
+con l'immagine precedente prima di riaprire il servizio.
 
 ## Ripristino
 
