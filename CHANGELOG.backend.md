@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-26
+
 ### Added
 
 - The ETL imports ordinary gasoline and diesel from MIMIT, with OSM hours and contacts where
