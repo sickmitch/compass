@@ -110,18 +110,19 @@ docker compose stop watchdog
 ```
 
 If status reports a recovery in progress, allow any already-issued Docker
-command to settle and inspect the four containers before making manual changes.
+command to settle and inspect the monitored containers before making manual changes.
 To intentionally stop the stack, perform the steps above and then run
 `docker compose --profile routing stop`. Leave the maintenance marker in place
 until the stack is ready again. For rollback to a Compose revision without
 the watchdog, stop it before checking out the older revision. Keep its state
 volume so a later upgrade retains the incident and maintenance state.
 
-To resume after maintenance, start the four monitored services and confirm
+To resume after maintenance, start the monitored services and confirm
 health. Start or recreate the watchdog and clear the maintenance marker.
 
 ```sh
-docker compose --profile routing up -d --no-build --pull never --wait db valhalla api scheduled-updates
+docker compose --profile routing up -d --no-build --pull never --wait \
+  db pgbouncer valkey valhalla valhalla-balancer api balancer scheduled-updates
 docker compose --profile routing up -d --no-deps --no-build --pull never watchdog
 docker compose exec -T watchdog python3 /opt/compass/watchdog.py maintenance off
 docker compose logs --tail 60 watchdog
