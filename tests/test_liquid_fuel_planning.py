@@ -2,6 +2,7 @@
 
 import asyncio
 import random
+from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import permutations
 from types import SimpleNamespace
@@ -234,6 +235,19 @@ def test_reached_limit_is_not_reported_as_exhausted(limits):
     candidates = [_candidate(i, i * 5, length_km=1_000) for i in range(1, 200)]
     result, _ = _search(candidates, first_km=50, full_km=60, batch_size=20, limits=limits)
     assert result.path is None and not result.exhausted
+
+
+def test_merged_arrivals_do_not_prove_a_failure_caused_by_opening_hours():
+    # Both first stops reach station 3 within 15 minutes, so only the earlier arrival is kept.
+    # It reaches station 4 at 13:06, before it opens; the other one would arrive at 13:10.
+    candidates = [_candidate(i, km, length_km=350) for i, km in enumerate((50, 50, 150, 250), 1)]
+    candidates[1] = replace(candidates[1], duration_from_previous_waypoint_seconds=2_240)
+    result, _ = _search(candidates, first_km=70, full_km=110, hours={4: "Mo-Su 13:09-22:00"})
+    assert result.path is None and not result.exhausted
+    # With a single way to reach station 4 nothing was merged: the failure is a fact.
+    alone, _ = _search([candidates[0], *candidates[2:]], first_km=70, full_km=110,
+                       hours={4: "Mo-Su 13:09-22:00"})
+    assert alone.path is None and alone.exhausted
 
 
 def test_search_passes_mandatory_waypoints_in_order():

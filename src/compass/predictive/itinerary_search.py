@@ -35,7 +35,7 @@ class ItinerarySearchResult:
     path: ItineraryPath | None
     matrix_stats: MatrixStats
     labels_explored: int
-    # False when a limit stopped the search: a missing path then proves nothing.
+    # False when a limit or a merged arrival may hide a plan: a missing path proves nothing.
     exhausted: bool
 
 
@@ -172,7 +172,8 @@ async def search_itinerary(
 
     Labels advance one stop at a time. The tank is full after every stop, so two arrivals at a
     station differ only in time. Time matters only for opening hours: arrivals are merged per
-    15 minutes when any hours are known, and entirely otherwise.
+    15 minutes when any hours are known, and entirely otherwise. A merged arrival could have found
+    a later station open, so a failure is not proven once a station was refused as closed.
     """
     range_meters = full_usable_range_km * 1_000
     index_of = {item.station.station_id: index for index, item in enumerate(candidates)}
@@ -224,6 +225,7 @@ async def search_itinerary(
         )
     seen = set(frontier)
     explored = 0
+    arrivals_merged = station_refused = False
 
     def result(path: ItineraryPath | None, *, exhausted: bool) -> ItinerarySearchResult:
         return ItinerarySearchResult(path, costs.stats, explored, exhausted)
@@ -270,13 +272,16 @@ async def search_itinerary(
                 )
                 key = state(target, elapsed)
                 known = following.get(key)
-                if key in seen or (known is not None and known.elapsed_seconds <= elapsed):
-                    continue
                 if not is_allowed(target, elapsed):
+                    station_refused = True
                     continue
+                if key in seen or known is not None:
+                    arrivals_merged = True
+                    if key in seen or known.elapsed_seconds <= elapsed:
+                        continue
                 following[key] = _Label(elapsed, (*label.path, target), (*label.leg_costs, cost))
             if explored + len(following) > limits.labels:
                 return result(None, exhausted=False)
         seen.update(following)
         frontier = following
-    return result(None, exhausted=not frontier)
+    return result(None, exhausted=not frontier and not (arrivals_merged and station_refused))

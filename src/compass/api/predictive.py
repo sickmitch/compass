@@ -238,8 +238,8 @@ class PredictiveCandidatesResponse(StrictModel):
         "search_incomplete",
     ] = Field(
         description=(
-            "search_incomplete occurs only for gasoline and diesel: a search limit was reached "
-            "before a plan was found, so none can be excluded."
+            "search_incomplete occurs only for gasoline and diesel: no plan was found, but the "
+            "search was bounded and cannot exclude one."
         ),
     )
     departure_at: datetime

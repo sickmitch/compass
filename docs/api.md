@@ -29,8 +29,8 @@ four ways. CNG and LPG requests and responses are unchanged.
 - The corridor is at most 15 km wide on each side
   (`LIQUID_CORRIDOR_MAXIMUM_RADIUS_KM`). Candidates are spread along the whole
   route instead of being the nearest ones to it.
-- Predictive stops can return `suggestion_state` `search_incomplete`: a search
-  limit was reached, so no plan was found and none can be excluded. The other
+- Predictive stops can return `suggestion_state` `search_incomplete`: no
+  plan was found, but the search was bounded and cannot exclude one. The other
   failure states are returned only when they are proven.
 - The gasoline fallback fields are rejected: they describe a reserve fuel.
 

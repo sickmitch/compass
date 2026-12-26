@@ -45,7 +45,8 @@ because thousands of stations lie along a long route:
   stations it leaves from. It returns the plan with the fewest stops, then the shortest duration.
   Arrivals at one station within 15 minutes of each other are merged.
 - Explored labels and matrix calls have configurable limits. A limit yields `search_incomplete`.
-  A failure is reported as definitive only if every relevant corridor station was considered.
+  A failure is reported as definitive only if every relevant corridor station was considered and
+  no merged arrival could have changed the outcome through opening hours.
 
 On the Milan to Naples route with 18,000 points and 3,709 gasoline stations in the corridor, plans
 with 1 to 13 stops took about one second and 10 to 19 matrix calls. Road costs were simulated, so
