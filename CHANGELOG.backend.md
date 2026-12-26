@@ -22,7 +22,7 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 ### Changed
 
 - The API no longer publishes port 8000 and leaves the `proxy` network: the balancer takes both. **Build
-  `pgbouncer` before deploying** ([release procedure](docs/backend-release.md#deploy-an-approved-release)).
+  `pgbouncer` and `balancer` before deploying** ([release procedure](docs/backend-release.md#deploy-an-approved-release)).
 - The requests allowed per minute on the whole server, and the simultaneous offline downloads, grow
   with the live API processes. `SECURITY_GLOBAL_PER_MINUTE` and `SECURITY_DOWNLOAD_CONCURRENCY` fix them.
 - The watchdog also monitors the balancers and PgBouncer.

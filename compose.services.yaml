@@ -25,8 +25,9 @@ x-balancer: &balancer
   read_only: true
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  image: haproxy:3.4.10-alpine3.25@sha256:eb760ad68bff4bef110822057c299adf13919dcf21bcd4883e16516e8c7f9388
-  entrypoint: ["sh", "/etc/compass/balancer/start.sh"]
+  image: compass-balancer:3.4.10-alpine3.25
+  pull_policy: never
+  build: ./deploy/balancer
   healthcheck:
     test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/"]
     interval: 10s
@@ -104,7 +105,7 @@ services:
     <<: *restricted-service
     container_name: compass-pgbouncer
     # Lets any number of API processes share a bounded number of PostgreSQL connections.
-    image: compass-pgbouncer:1.26-alpine3.25
+    image: compass-pgbouncer:1.26.2-noble
     pull_policy: never
     build: ./deploy/pgbouncer
     environment:
@@ -113,7 +114,7 @@ services:
       DATABASE_POOLER_CONNECTIONS: ${DATABASE_POOLER_CONNECTIONS:-60}
       DATABASE_POOLER_CLIENTS: ${DATABASE_POOLER_CLIENTS:-5000}
     healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "6432"]
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/6432"]
       interval: 10s
       timeout: 3s
       retries: 5

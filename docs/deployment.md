@@ -74,7 +74,7 @@ For an existing PostGIS 3.5 installation, use the [logical restore and cutover p
 
 ```bash
 docker compose config --quiet
-docker compose build db api pgbouncer
+docker compose build db api pgbouncer balancer
 docker compose up -d db
 docker compose --profile jobs run --rm migrate
 # Apply the documented role grants before starting a fresh API.
@@ -98,7 +98,7 @@ Preserve database and graph volumes, synchronize code, review `.env.example` cha
 build the API and run migrations before recreating services:
 
 ```bash
-docker compose build api pgbouncer
+docker compose build api pgbouncer balancer
 docker compose run --rm migrate
 docker compose --profile routing up -d --build
 docker compose --profile routing ps -a

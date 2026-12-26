@@ -112,8 +112,8 @@ and check their digests against the release notes:
 
 ```bash
 docker compose --profile routing config --quiet
-docker compose --profile routing pull --policy always api scheduled-updates valkey balancer
-docker compose build pgbouncer
+docker compose --profile routing pull --policy always api scheduled-updates valkey
+docker compose build pgbouncer balancer
 docker image inspect --format '{{json .RepoDigests}}' \
   ghcr.io/sickmitch/compass-api:0.12.0 ghcr.io/sickmitch/compass-scheduler:0.12.0
 docker compose exec -T db sh -ec \

@@ -113,6 +113,7 @@ jobs:
             'src/*' 'tests/*' 'migrations/*' alembic.ini pyproject.toml README.md LICENSE
             'deploy/postgis/*' deploy/security/database-grants.sql 'config/postgres/*'
             'config/valkey/*' 'config/balancer/*' 'config/pgbouncer/*' 'deploy/pgbouncer/*'
+            'deploy/balancer/*'
             'config/env/*' compose.yaml compose.services.yaml .env.example
             scripts/restore-postgis.sh
           )
@@ -122,7 +123,7 @@ jobs:
           containers_paths=(
             Dockerfile .dockerignore pyproject.toml README.md LICENSE 'src/*' alembic.ini
             'migrations/*' 'deploy/scheduler/*' 'deploy/valhalla/*' 'deploy/postgis/*'
-            'deploy/pgbouncer/*'
+            'deploy/pgbouncer/*' 'deploy/balancer/*'
             scripts/scheduled-update.py scripts/watchdog.py scripts/watchdog_docker.py
             compose.yaml compose.services.yaml .env.example 'config/env/*'
           )
@@ -257,7 +258,7 @@ jobs:
           docker exec compass-ci-valkey sh /etc/compass/valkey/healthcheck.sh
           port=$(docker port compass-ci-valkey 6379/tcp)
           export TEST_VALKEY_URL="valkey://:$VALKEY_PASSWORD@127.0.0.1:${port##*:}/0"
-          docker compose --env-file .env.example build --pull pgbouncer
+          docker compose --env-file .env.example build --pull pgbouncer balancer
           # shellcheck disable=SC2016 # jq reads its own variable
           image() { docker compose --env-file .env.example --profile '*' config --format json \
             | jq -er --arg service "$1" '.services[$service].image'; }
@@ -266,11 +267,10 @@ jobs:
             --volume "$PWD/config/pgbouncer:/etc/compass/pgbouncer:ro" "$(image pgbouncer)"
           trap 'docker stop compass-ci-pgbouncer compass-ci-valkey compass-ci-postgis >/dev/null' EXIT
           export TEST_DATABASE_POOLER=127.0.0.1:6432
-          export TEST_BALANCER_COMMAND="docker run --rm --network host --user 99:99 --read-only \
+          export TEST_BALANCER_COMMAND="docker run --rm --init --network host --read-only \
             --tmpfs /tmp:mode=1777 --env BALANCER_PORT --env API_NODES --env API_PACKAGE_NODES \
             --env VALHALLA_NODES --volume $PWD/config/balancer:/etc/compass/balancer:ro \
-            --entrypoint sh $(image balancer) /etc/compass/balancer/start.sh"
-          docker pull --quiet "$(image balancer)"
+            $(image balancer)"
           pytest -q -m integration
           DATABASE_URL="$TEST_DATABASE_URL" alembic upgrade head
           psql_ci() { docker exec -i compass-ci-postgis psql -X -At -v ON_ERROR_STOP=1 -U postgres -d compass_ci_test "$@"; }
@@ -381,7 +381,7 @@ jobs:
         run: |
           set -euo pipefail
           compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
-          "${compose[@]}" build --pull api scheduled-updates valhalla offline-assets db pgbouncer
+          "${compose[@]}" build --pull api scheduled-updates valhalla offline-assets db pgbouncer balancer
           config=$("${compose[@]}" config --format json)
           docker tag "$(jq -er '.services.api.image' <<< "$config")" compass-security-api
           docker tag "$(jq -er '.services["scheduled-updates"].image' <<< "$config")" compass-security-scheduler
@@ -444,7 +444,7 @@ jobs:
           status=0
           for service in valkey balancer pgbouncer; do
             image=$("${compose[@]}" config --format json | jq -er --arg service "$service" '.services[$service].image')
-            [[ $service == pgbouncer ]] || docker pull --quiet "$image"
+            [[ $service != valkey ]] || docker pull --quiet "$image"
             echo "::group::Grype $service ($image)"
             .security-tools/grype "docker:$image" --fail-on high || status=1
             echo "::endgroup::"

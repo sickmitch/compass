@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 set -eu
 
 # Take the address and the login from the runtime DSN, so that no other secret is needed.
