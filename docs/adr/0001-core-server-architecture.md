@@ -8,7 +8,7 @@
 
 ## Decision
 
-Use Valhalla for routing, PostgreSQL 16 with PostGIS 3.5 for spatial/source persistence, Python 3.12
+Use Valhalla for routing, PostgreSQL 16 with PostGIS 3.7 for spatial/source persistence, Python 3.12
 with FastAPI for the API and domain services, Alembic for migrations, and Docker Compose as the
 reference server deployment.
 

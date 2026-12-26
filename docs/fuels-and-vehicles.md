@@ -11,18 +11,20 @@ Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
 **Impostazioni → Carburante** per cambiarla.
 In **I miei veicoli** puoi salvare più veicoli e sceglierne uno. Il veicolo
 selezionato determina carburante e autonomie piene per i nuovi viaggi.
-**Nessun veicolo** ripristina la preferenza manuale. L'autonomia residua va
+**Deseleziona** sul veicolo selezionato ripristina la preferenza manuale. L'autonomia residua va
 stimata separatamente e le modifiche a un viaggio non riscrivono il profilo.
 Durante un viaggio con soste carburante il cambio richiede conferma,
 un'autonomia residua stimata e il ricalcolo verificato delle soste. Destinazione
 e tappe personali vengono riutilizzate.
 
-Il pulsante carburante della mappa cerca entro 20 km dal GPS. Nel viaggio, usa
+Il pulsante carburante della mappa mostra i 5 distributori più vicini
+entro 50 km dal GPS (l'API ne accetta fino a 10). Nel viaggio, usa
 **Aggiungi tappe → Sosta CNG/GPL** oppure il piano automatico del backend.
 Per la ricerca offline installa le aree aggiornate. Le offerte locali mostrano
 l'osservazione MIMIT e possono essere superate. Gli orari offline non sono
 valutati all'arrivo. Il piano automatico con riserve, gli orari valutati e la
-ricerca di indirizzi richiedono il backend per entrambi i prodotti.
+ricerca di POI e numeri civici richiedono il backend per entrambi i prodotti. Vie e
+località si cercano anche offline nelle aree con l'indice delle vie.
 
 ## Pubblicazione backend
 

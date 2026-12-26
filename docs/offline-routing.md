@@ -15,7 +15,8 @@ Opening the app asynchronously checks the public catalog. Automatic transfers ar
 to subscribed areas on unmetered networks. The persisted job also checks from Monday at
 06:00 Europe/Rome with an unmetered network and sufficient battery. If the publication is still old or the request fails, it retries after six hours.
 Force-stopping the app suspends Android jobs until the app is reopened. These are flexible
-OS-managed jobs, not exact-time alarms. Device acceptance is pending.
+OS-managed jobs, not exact-time alarms. The operator confirmed
+device acceptance of package downloads on 26 December 2026.
 
 Requested downloads and updates continue when the app is in the background, removed from recents or
 killed by the system, up to and including the import ([ADR 0039](adr/0039-durable-offline-transfers.md)).
@@ -101,6 +102,8 @@ publishes them. Installed areas remain usable meanwhile.
 
 ### Street search device checks
 
+Passed: confirmed by the operator on 26 December 2026. Repeat after a change to the index or search.
+
 1. Install 0.37.0, update the subscribed areas from a publication that includes the index,
    then enable airplane mode.
 2. Open Destinazione: the offline notice appears. Search a known street with and without the
@@ -169,6 +172,9 @@ There must still be installed road coverage for the whole journey, including any
 
 ### Combined regions checks
 
+Passed: the operator confirmed cross-region routes on a phone on 26 December 2026. Repeat after a
+change to package composition or the native router.
+
 ```bash
 adb push offline-routing-build/nord-est-combined/nord-est-ovest.zip /sdcard/Download/
 adb push offline-routing-build/nord-est-combined/nord-est-est.zip /sdcard/Download/
@@ -197,19 +203,25 @@ adb shell dumpsys meminfo org.compass.cng
 ```
 
 Android instrumentation exercises a native route over two linked private tile
-directories with a synthetic graph. Real regional package coverage and routing
-on a physical phone remain operator acceptance checks.
+directories with a synthetic graph. It does not replace the phone checks above for real
+regional packages.
 
 ## Offline search availability
 
-Place search now uses the existing backend-availability signal, just like CNG features.
-Search buttons for origin, destination and ordinary stops are disabled when the network or
-server is unavailable. An already open search disables its field, submit, result selection
+Place search is available when the backend is reachable or when at least one installed area
+has a [street index](#offline-street-and-locality-search). If the backend is lost with an index
+installed, search stays enabled for streets and localities, old suggestions are cleared and the
+current query continues on the local index.
+
+Only when the installed areas have no street index (or no area is installed) does losing the
+network or server disable the search buttons for origin, destination and ordinary stops. In
+that case an already open search disables its field, submit, result selection
 and pagination; the microphone control is disposed and recording cancelled. A short message points
 to favorites, current location and map selection, which remain available offline.
 
-The ViewModel also rejects search/resolution actions, cancels pending debounce and HTTP work,
-clears old suggestions and invalidates their revision on backend loss. The typed query and
+On backend loss the ViewModel always cancels pending debounce and HTTP work, clears old
+suggestions and invalidates their revision; without an index it also rejects search and
+resolution actions. The typed query and
 existing route are retained. Local waypoint routing is not cancelled by this search guard.
 Backend recovery re-enables search without automatically submitting the retained query.
 A change in the default network or its validation triggers the readiness probe immediately.
@@ -218,6 +230,9 @@ The cloud icon next to Options disappears once the server responds. The probe al
 visible. Each probe has a five-second deadline.
 
 ### Search availability checks
+
+These checks cover the case without a street index: remove the areas that have one first, or use
+an older package. With an index, follow the [street search checks](#street-search-device-checks).
 
 1. Enable airplane mode: both endpoint **Ricerca** buttons and the ordinary-stop **Cerca**
    action must be disabled. Favorites, current GPS position and map selection stay usable.

@@ -2,9 +2,9 @@
 
 ## Status
 
-Implemented for Android 0.28.55. [ADR 0028](0028-fastconformer-italian-voice.md) replaces the Whisper model choice. Physical-device recognition, audio routing and performance
-acceptance remain pending; compilation and fixture tests do not establish those results.
-The operator reported poor recognition on FP4 on 6 November 2026: the quality gate has failed.
+Implemented for Android 0.28.55. [ADR 0028](0028-fastconformer-italian-voice.md) replaces the Whisper model choice.
+The operator reported poor recognition on FP4 on 6 November 2026, so Whisper failed the quality gate.
+The operator confirmed phone acceptance of its FastConformer replacement on 26 December 2026.
 See [0.28.56 investigation and general favorite matching](../voice.md).
 
 ## Existing architecture inspected before implementation
