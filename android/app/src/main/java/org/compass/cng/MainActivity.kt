@@ -2,6 +2,7 @@ package org.compass.cng
 
 import android.media.AudioManager
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -31,10 +32,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.view.WindowCompat
@@ -204,6 +207,12 @@ class MainActivity : ComponentActivity() {
                 SideEffect {
                     systemBars.isAppearanceLightStatusBars = !darkTheme
                     systemBars.isAppearanceLightNavigationBars = !darkTheme
+                }
+                // The window theme follows the system; keep it on the app theme so that no frame
+                // between two screens exposes a background of the opposite brightness.
+                val windowBackground = MaterialTheme.colorScheme.background.toArgb()
+                LaunchedEffect(windowBackground) {
+                    window.setBackgroundDrawable(ColorDrawable(windowBackground))
                 }
                 if (plannerState.manualFuelPreference == null) {
                     FuelOnboarding(plannerState.message, routePlannerViewModel::updateManualFuel)

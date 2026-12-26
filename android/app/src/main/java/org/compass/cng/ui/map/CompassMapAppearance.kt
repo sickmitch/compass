@@ -25,6 +25,8 @@ internal data class CompassMapAppearance(
     val theme: CompassMapTheme,
     val styleUrl: String,
     val palette: CompassMapPalette,
+    /** Covers a new map until its style is drawn; matches the bundled style background. */
+    val loadColor: Int,
 )
 
 @Composable
@@ -52,6 +54,7 @@ internal fun resolveCompassMapAppearance(
             markerStroke = 0xFFFFFFFF.toInt(),
             markerText = 0xFFFFFFFF.toInt(),
         ),
+        loadColor = 0xFFF5F3ED.toInt(),
     )
     CompassMapTheme.NIGHT -> CompassMapAppearance(
         theme = theme,
@@ -66,6 +69,7 @@ internal fun resolveCompassMapAppearance(
             markerStroke = 0xFF071A12.toInt(),
             markerText = 0xFF071A12.toInt(),
         ),
+        loadColor = 0xFF090C0A.toInt(),
     )
 }
 

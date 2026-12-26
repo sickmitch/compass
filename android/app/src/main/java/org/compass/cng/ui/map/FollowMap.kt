@@ -56,7 +56,7 @@ fun FollowMap(
     val appearance = compassMapAppearance()
     val enforcement = rememberEnforcementState(location)
     val currentEnforcement by rememberUpdatedState(enforcement)
-    val mapView = rememberMapViewWithLifecycle()
+    val mapView = rememberMapViewWithLifecycle(appearance.loadColor)
     val puckAnimator = remember { MapPuckAnimator() }
     val scaleGestureActive = remember(mapView) { mutableStateOf(false) }
     val manualFollowZoom = remember(mapView) { mutableStateOf<Double?>(null) }

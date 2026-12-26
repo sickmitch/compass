@@ -107,7 +107,7 @@ fun NavigationMap(
     val appearance = compassMapAppearance()
     val enforcement = rememberEnforcementState(state.rawLocation)
     val currentEnforcement by rememberUpdatedState(enforcement)
-    val mapView = rememberMapViewWithLifecycle()
+    val mapView = rememberMapViewWithLifecycle(appearance.loadColor)
     val cameraController = remember(cameraConfig) { NavigationCameraController(cameraConfig) }
     val puck = remember(mapView) { NavigationPuckView(mapView.context) }
     val geometryKey = remember(route.geometry) { Any() }
