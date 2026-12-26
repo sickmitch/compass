@@ -289,7 +289,6 @@ def test_ranked_candidates_exposes_arrival_availability_price_and_score(
         "required_request_fields": [
             "departure_at",
             "destination",
-            "effective_cng_range_km",
             "maximum_detour_minutes",
             "origin",
         ],
