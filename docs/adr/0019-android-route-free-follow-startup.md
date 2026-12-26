@@ -1,6 +1,6 @@
 # ADR 0019: Android route-free GPS-follow startup
 
-- Status: accepted for implementation; physical-device gate pending
+- Status: accepted and implemented; the operator confirmed the physical-device gate on 2026-12-26
 - Date: 2026-09-07
 
 ## Context

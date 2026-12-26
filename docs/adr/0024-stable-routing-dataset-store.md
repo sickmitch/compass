@@ -1,6 +1,6 @@
 # ADR 0024: stable routing storage with immutable graph generations
 
-Status: accepted for implementation; operator acceptance pending.
+Status: accepted and implemented. The operator confirmed acceptance on 26 December 2026.
 
 ## Problem
 

@@ -140,8 +140,9 @@ adb logcat -d -t 300 -s CompassNavigation:I CompassPlanner:I CompassApi:I Androi
 Use `debug` for the debug package. Review logs privately and return only sanitized
 status codes, durations, version, scenario and error categories. Never share exact trips.
 Test while stationary, by replay or with a passenger. The operator
-confirmed phone acceptance of cross-region routes, offline street search, package downloads and
-voice recognition on 26 December 2026. Frame timing (below) is still unmeasured.
+confirmed phone acceptance of cross-region routes, offline street search, package downloads,
+voice recognition, vehicle profiles, route-free startup, on-device rerouting and map smoothness
+on 26 December 2026.
 
 ### Navigation motion
 
@@ -162,9 +163,10 @@ in speed, turns, missing fixes and route replacement. A replay with a
 updates on the development machine. That measures the motion engine only.
 The API 35 emulator verifies that MapLibre follows the predicted position,
 projects the target at the existing anchor, and stops when the renderer is
-hidden. Frame timing on a physical Fairphone still needs measurement.
+hidden. The operator rated map smoothness on the Fairphone as excellent on
+26 December 2026; no frame-time figures were recorded.
 
-To validate on a physical device, use a route with a stop, a turn and a
+To check for regressions on a physical device, use a route with a stop, a turn and a
 roundabout in both map themes. Check that the puck remains anchored in Follow
 and North up, that pinch zoom survives the next fix, and that Overview, pan
 and recenter work. Lose GPS briefly, resume and trigger a reroute. The puck

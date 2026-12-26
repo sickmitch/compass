@@ -1,6 +1,6 @@
 # ADR 0016: Local vehicle profiles and explicit gasoline fallback
 
-Status: Accepted design; physical-device/live gate pending.
+Status: accepted and implemented. The operator confirmed the physical-device/live gate on 26 December 2026.
 
 ## Context
 
