@@ -12,12 +12,12 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.7.1 |
+| Component | Compatibility for backend 0.8.0 |
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
 | Images | Use API and scheduler from the same backend release. The watchdog uses the scheduler image. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
-| Database | Revision `0007` is the Alembic head for this release (introduced in 0.4.0). An installation already at that revision can switch images without schema changes; one at `0006` must first run the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione). The next release adds `0008` ([gasoline and diesel](fuels-and-vehicles.md#migrazione-0008-benzina-e-gasolio)). Future releases must record the migration and rollback constraints. |
+| Database | Revision `0008` is the Alembic head for this release ([gasoline and diesel](fuels-and-vehicles.md#migrazione-0008-benzina-e-gasolio)). An installation at `0007` must run it before the new ETL image starts; one at `0006` must follow the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione), which reaches the same head. Future releases must record the migration and rollback constraints. |
 | Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity. The ZIPs are assets of the `offline-packages` prerelease and the catalog is on the `offline-assets` branch. Backend releases never publish offline assets. |
 
 The old Docker image variables and image tags can be removed from deployment configuration
@@ -93,8 +93,8 @@ currently running image IDs before replacing the containers:
 cd ~/docker/compass
 git rev-parse HEAD
 docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' compass-api compass-scheduled-updates
-git fetch origin tag backend/v0.7.1
-git switch --detach backend/v0.7.1
+git fetch origin tag backend/v0.8.0
+git switch --detach backend/v0.8.0
 ```
 
 In the existing `.env`, remove any `COMPASS_IMAGE`, `COMPASS_BACKEND_VERSION` or
@@ -112,12 +112,13 @@ and check their digests against the release notes:
 docker compose --profile routing config --quiet
 docker compose --profile routing pull --policy always api scheduled-updates
 docker image inspect --format '{{json .RepoDigests}}' \
-  ghcr.io/sickmitch/compass-api:0.7.1 ghcr.io/sickmitch/compass-scheduler:0.7.1
+  ghcr.io/sickmitch/compass-api:0.8.0 ghcr.io/sickmitch/compass-scheduler:0.8.0
 docker compose exec -T db sh -ec \
   'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
 ```
 
-Expect `0007` for backend 0.4.0 through 0.7.1. If the revision differs, verify schema and migration
+Before the 0.8.0 migration expect `0007`, the revision of backend 0.4.0 through 0.7.1; after it
+expect `0008`. If the revision differs, verify schema and migration
 compatibility using the [database procedure](../SECURITY_DEPLOYMENT.md#compose-and-ingress)
 before proceeding. Run any required migrations with the existing migration role and
 database backup. After operator approval recreate only application services:
@@ -129,8 +130,8 @@ curl -fsS http://127.0.0.1:8000/health/live
 ```
 
 Adjust the loopback URL if the host uses a different private bind. Expect version
-`0.7.1` and healthy services. Use an existing authenticated client to verify the API
-version endpoint reports `{"backend_version":"0.7.1","api_version":"v1"}`.
+`0.8.0` and healthy services. Use an existing authenticated client to verify the API
+version endpoint reports `{"backend_version":"0.8.0","api_version":"v1"}`.
 
 ## Rollback
 
