@@ -34,6 +34,7 @@ from compass.config import Settings, get_api_settings, get_settings
 from compass.db import get_session
 from compass.freshness.service import load_data_freshness
 from compass.logging import configure_logging
+from compass.queries import run_query
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import RoutingProvider
 from compass.search.dependencies import close_destination_search_runtime
@@ -46,7 +47,10 @@ validation_logger = logging.getLogger("compass.api.validation")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    async with httpx.AsyncClient() as client:
+    connections = get_settings().valhalla_max_connections
+    async with httpx.AsyncClient(
+        limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections)
+    ) as client:
         _app.state.routing_http_client = client
         try:
             yield
@@ -194,7 +198,7 @@ async def ready(
 ) -> HealthResponse:
     database_state: Literal["ready", "unavailable"] = "ready"
     try:
-        session.execute(text("SELECT 1"))
+        await run_query(session, lambda active: active.execute(text("SELECT 1")).scalar_one())
     except SQLAlchemyError:
         database_state = "unavailable"
 
@@ -204,8 +208,9 @@ async def ready(
     data_state: Literal["ready", "degraded", "unavailable"] = "unavailable"
     if database_state == "ready":
         try:
-            freshness = load_data_freshness(
+            freshness = await run_query(
                 session,
+                load_data_freshness,
                 mimit_threshold_seconds=settings.mimit_data_freshness_hours * 3600,
                 osm_threshold_seconds=settings.osm_data_freshness_hours * 3600,
                 reconciliation_threshold_seconds=(

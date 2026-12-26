@@ -2,7 +2,6 @@ from dataclasses import replace
 from datetime import timedelta
 
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from compass.candidates.domain import (
     CorridorCandidateResult,
@@ -48,6 +47,7 @@ from compass.predictive.mixed_fuel import (
     PrimaryFuel,
     plan_mixed_fuel_trip,
 )
+from compass.queries import run_query
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
 from compass.ranking.opening_hours import evaluate_opening_hours
 from compass.ranking.service import (
@@ -138,9 +138,9 @@ async def evaluate_predictive_cng_candidates(
         reserve_fuel is not None and bool(network.candidates)
     )
     if needs_enrichments:
-        enrichments = await run_in_threadpool(
-            load_candidate_enrichments,
+        enrichments = await run_query(
             session,
+            load_candidate_enrichments,
             (candidate.station.station_id for candidate in network.candidates),
             fuel_type=network_request.corridor_request.fuel_type,
         )

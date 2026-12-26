@@ -1,5 +1,4 @@
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from compass.candidates.domain import (
     CorridorCandidateRequest,
@@ -11,6 +10,7 @@ from compass.candidates.geometry import decode_polyline6, route_linestring_wkt
 from compass.candidates.repository import PostgisCandidateRepository
 from compass.candidates.selection import select_along_route
 from compass.fuels import GAS_FUELS
+from compass.queries import run_query
 from compass.routing.domain import BaseRoute, RoutingProvider
 
 
@@ -31,11 +31,11 @@ async def find_corridor_candidates(
         base_route.encoded_polyline,
         max_points=max_route_geometry_points,
     )
-    # The synchronous PostGIS query must not block the event loop.
     first_leg_complete = False
     if request.fuel_type in GAS_FUELS:
-        query = await run_in_threadpool(
-            PostgisCandidateRepository(session).within_corridor,
+        query = await run_query(
+            session,
+            lambda active, **filters: PostgisCandidateRepository(active).within_corridor(**filters),
             route_wkt=route_linestring_wkt(route_coordinates),
             radius_meters=corridor.radius_km * 1000,
             limit=policy.candidate_limit,
@@ -44,8 +44,9 @@ async def find_corridor_candidates(
         )
         candidates = query.candidates
     else:
-        query = await run_in_threadpool(
-            PostgisCandidateRepository(session).along_route,
+        query = await run_query(
+            session,
+            lambda active, **filters: PostgisCandidateRepository(active).along_route(**filters),
             route_wkt=route_linestring_wkt(route_coordinates),
             radius_meters=corridor.radius_km * 1000,
             excluded_mimit_station_ids=request.excluded_mimit_station_ids,

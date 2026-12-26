@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -73,7 +74,7 @@ def _station(*, active: bool = True, with_location: bool = True) -> StationDetai
 
 
 async def _override_session() -> AsyncIterator[object]:
-    yield object()
+    yield Mock()
 
 
 def _request(method: str, path: str, **kwargs: object) -> httpx.Response:

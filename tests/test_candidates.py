@@ -1,7 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -278,7 +278,7 @@ def test_spatial_service_routes_once_and_exposes_pruning_metrics(
         "compass.candidates.service.PostgisCandidateRepository",
         FakeRepository,
     )
-    session = SimpleNamespace()
+    session = Mock()
 
     result = asyncio.run(
         find_corridor_candidates(

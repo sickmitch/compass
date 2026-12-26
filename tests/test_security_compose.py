@@ -48,7 +48,8 @@ def test_production_service_boundaries(bind_address):
     assert api_config["read_only"]
     serve = (Path(api_config["source"]) / "serve.sh").read_text()
     assert "--no-proxy-headers" in serve and "--workers 1" in serve
-    assert "--limit-concurrency 128" in serve
+    assert '--limit-concurrency "${API_LIMIT_CONCURRENCY:-128}"' in serve
+    assert api["environment"]["API_LIMIT_CONCURRENCY"] == "128"
     assert api["read_only"] and api["cap_drop"] == ["ALL"]
     for name in ("db", "valhalla", "etl", "migrate"):
         assert "proxy" not in services[name]["networks"]

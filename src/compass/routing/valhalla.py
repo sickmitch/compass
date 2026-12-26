@@ -56,7 +56,8 @@ class ValhallaRoutingAdapter:
             connect=connect_timeout_seconds,
             read=read_timeout_seconds,
             write=read_timeout_seconds,
-            pool=connect_timeout_seconds,
+            # A full pool means busy, not unreachable: wait as long as for a slow answer.
+            pool=read_timeout_seconds,
         )
         self._headers = {"User-Agent": user_agent}
         self._speed_limits_enabled = speed_limits_enabled

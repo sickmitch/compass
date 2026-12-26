@@ -9,7 +9,6 @@ from pydantic import Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from compass.api.contracts import (
     ErrorResponse,
@@ -34,6 +33,7 @@ from compass.db import get_session
 from compass.fuels import FUELS, FuelType
 from compass.navigation.domain import build_navigation_timing, fuel_stop_arrival_times
 from compass.predictive.domain import MAX_CNG_ITINERARY_STOPS
+from compass.queries import run_query
 from compass.ranking.domain import CurrentCngPrice
 from compass.ranking.opening_hours import evaluate_opening_hours
 from compass.ranking.service import evaluate_price
@@ -280,8 +280,8 @@ async def _nearby_station_rows(
         "fuel_type": fuel_type, "radius": radius_meters, "limit": limit,
         "query": query.strip().lower(),
     }
-    return await run_in_threadpool(
-        lambda: session.execute(_NEARBY_STATIONS_SQL, parameters).all()
+    return await run_query(
+        session, lambda active: active.execute(_NEARBY_STATIONS_SQL, parameters).all()
     )
 
 
@@ -424,8 +424,8 @@ async def station_detail(
     if arrival_at is not None and (arrival_at.tzinfo is None or arrival_at.utcoffset() is None):
         return error_response(422, "invalid_request", "arrival_at must include a UTC offset.")
     try:
-        station = await run_in_threadpool(
-            load_station_detail, session, mimit_station_id, fuel_type
+        station = await run_query(
+            session, load_station_detail, mimit_station_id, fuel_type
         )
     except SQLAlchemyError:
         return database_unavailable_response()
@@ -456,8 +456,8 @@ async def route_with_cng_stop(
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> RouteWithCngStopResponse | JSONResponse:
     try:
-        station = await run_in_threadpool(
-            load_station_detail, session, request.mimit_station_id, request.fuel_type
+        station = await run_query(
+            session, load_station_detail, request.mimit_station_id, request.fuel_type
         )
     except SQLAlchemyError:
         return database_unavailable_response()
@@ -566,8 +566,8 @@ async def route_with_cng_itinerary(
 ) -> RouteWithCngItineraryResponse | JSONResponse:
     station_ids = tuple(request.mimit_station_ids)
     try:
-        stations_by_id = await run_in_threadpool(
-            load_station_route_points, session, station_ids, request.fuel_type
+        stations_by_id = await run_query(
+            session, load_station_route_points, station_ids, request.fuel_type
         )
     except SQLAlchemyError:
         return database_unavailable_response()

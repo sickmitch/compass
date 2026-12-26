@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -173,7 +174,7 @@ def _rank(
     monkeypatch.setattr("compass.ranking.service.load_candidate_enrichments", fake_load)
     return asyncio.run(
         rank_cng_candidates(
-            SimpleNamespace(),  # type: ignore[arg-type]
+            Mock(),
             SimpleNamespace(),  # type: ignore[arg-type]
             RankedCandidatesRequest(
                 network_request=_network_request(), include_closed=include_closed
@@ -256,7 +257,7 @@ def test_no_eligible_candidate_skips_enrichment_query(
     monkeypatch.setattr("compass.ranking.service.evaluate_cng_detours", fake_evaluate)
     result = asyncio.run(
         rank_cng_candidates(
-            SimpleNamespace(),  # type: ignore[arg-type]
+            Mock(),
             SimpleNamespace(),  # type: ignore[arg-type]
             RankedCandidatesRequest(network_request=_network_request()),
             corridor_policy=CorridorPolicy(),

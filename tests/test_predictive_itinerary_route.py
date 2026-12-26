@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -19,7 +20,7 @@ from compass.stations.domain import StationRoutePoint
 
 
 async def _override_session() -> AsyncIterator[object]:
-    yield object()
+    yield Mock()
 
 
 def _post(payload: dict[str, object]) -> httpx.Response:

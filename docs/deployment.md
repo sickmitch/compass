@@ -200,6 +200,23 @@ swap-in and swap-out. On rootless Docker, verify the CPU, memory and PID control
 are delegated and effective. Valhalla logs the configured worker count; PID counts
 include pipeline stages and native support threads.
 
+### Capacity of the API process
+
+A request holds a database connection only while a query runs, not while it waits for Valhalla.
+Admission uses its own small pool, so busy queries do not refuse other requests. Set these in the
+private `.env` and recreate the API:
+
+| Variable | Default | Bounds |
+| --- | ---: | --- |
+| `DATABASE_POOL_SIZE` | 8 | Connections for queries |
+| `DATABASE_POOL_TIMEOUT_SECONDS` | 3 | Wait for a free connection before a 503 |
+| `SECURITY_DATABASE_POOL_SIZE` | 4 | Connections for admission |
+| `VALHALLA_MAX_CONNECTIONS` | 100 | Simultaneous routing calls; more wait |
+| `API_LIMIT_CONCURRENCY` | 128 | Open client connections, idle ones included, before a 503 |
+
+Keep both pools below PostgreSQL's `max_connections`, with room for the ETL and maintenance.
+Measure changes with the [load test](load-testing.md).
+
 ## Valhalla graph bootstrap and recovery
 
 Valhalla always uses the named persistent volume **`compass_valhalla_datasets`**.

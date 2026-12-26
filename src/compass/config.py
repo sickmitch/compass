@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     database_url: str = "postgresql+psycopg://compass:compass-local-only@localhost:5432/compass"
+    # Production connections of each API process. Admission has its own pool.
+    database_pool_size: int = Field(default=8, ge=1, le=1_000)
+    database_pool_timeout_seconds: float = Field(default=3, gt=0, le=60)
+    security_database_pool_size: int = Field(default=4, ge=1, le=100)
     environment: Literal["development", "production"] = "development"
     auth_mode: Literal["basic", "oidc"] = "basic"
     oidc_issuer: str = ""
@@ -35,8 +39,8 @@ class Settings(BaseSettings):
     security_routing_per_minute: int = Field(default=30, ge=1, le=1000)
     security_search_per_minute: int = Field(default=30, ge=1, le=1000)
     security_google_daily_budget: int = Field(default=10000, ge=1, le=1000000)
-    security_concurrency: int = Field(default=8, ge=1, le=128)
-    security_user_concurrency: int = Field(default=2, ge=1, le=16)
+    security_concurrency: int = Field(default=8, ge=1, le=10_000)
+    security_user_concurrency: int = Field(default=2, ge=1, le=1_000)
     security_request_timeout_seconds: int = Field(default=90, ge=1, le=300)
     security_max_body_bytes: int = Field(default=2097152, ge=1024, le=8388608)
     security_allowed_hosts: str = "localhost,127.0.0.1,testserver"
@@ -63,6 +67,8 @@ class Settings(BaseSettings):
     valhalla_url: str = "http://valhalla:8002"
     valhalla_connect_timeout_seconds: float = Field(default=5, gt=0)
     valhalla_read_timeout_seconds: float = Field(default=60, gt=0)
+    # Upper bound for each API process; requests beyond it wait for a free connection.
+    valhalla_max_connections: int = Field(default=100, ge=1, le=10_000)
     valhalla_route_language: str = Field(default="it-IT", pattern=r"^[A-Za-z]{2}(-[A-Za-z]{2})?$")
     valhalla_matrix_batch_size: int = Field(default=40, gt=0, le=100)
     valhalla_speed_limits_enabled: bool = True
