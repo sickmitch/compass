@@ -23,11 +23,24 @@ def test_production_service_boundaries(bind_address):
         env["API_BIND_ADDRESS"] = bind_address
     services = json.loads(subprocess.check_output(args, cwd=root, env=env))["services"]
     assert "api-test" not in services
-    assert {name for name, service in services.items() if service.get("ports")} == {"api"}
+    # The balancer is the public entrance; the gateway serves other hosts on a private link.
+    published = {name: service["ports"] for name, service in services.items()
+                 if service.get("ports")}
+    assert set(published) == {"balancer", "gateway"}
+    assert all(port["host_ip"] == "127.0.0.1" for port in published["gateway"])
+    assert services["gateway"]["profiles"] == ["hosts"]
+    assert [name for name, service in services.items()
+            if "proxy" in (service.get("networks") or {})] == ["balancer"]
+    assert services["balancer"]["networks"]["proxy"]["aliases"] == ["compass-api"]
+    for name in ("api", "valhalla"):
+        replica = services[f"{name}-2"]
+        assert replica["profiles"] == ["replicas"]
+        assert {**replica, "container_name": "", "profiles": []} == {
+            **services[name], "container_name": "", "profiles": []}
     assert {name: service.get("container_name") for name, service in services.items()} == {
         name: f"compass-{name}" for name in services
     }
-    port, = services["api"]["ports"]
+    port, = published["balancer"]
     assert (port["host_ip"], str(port["published"]), port["target"], port["protocol"]) == (
         bind_address or "127.0.0.1", "8000", 8000, "tcp"
     )
@@ -43,7 +56,7 @@ def test_production_service_boundaries(bind_address):
     assert api["environment"]["API_AUTH_ENABLED"] == "true"
     assert api["environment"]["SECURITY_LIMITS_ENABLED"] == "true"
     assert "API_AUTH_PASSWORD" not in api["environment"]
-    assert set(api["networks"]) == {"proxy", "compass-backend"}
+    assert set(api["networks"]) == {"compass-backend"}
     assert len({services[name]["environment"]["DATABASE_URL"]
                 for name in ("api", "migrate", "etl")}) == 3
     assert api["command"] == ["sh", "/etc/compass/api/serve.sh"]
@@ -55,13 +68,18 @@ def test_production_service_boundaries(bind_address):
     assert api["environment"]["API_WORKERS"] == "0"
     assert api["depends_on"]["valkey"]["condition"] == "service_healthy"
     assert api["environment"]["SHARED_STATE_URL"] == "valkey://:CHANGE_ME@valkey:6379/0"
+    assert api["environment"]["DATABASE_POOLER"] == "pgbouncer:6432"
+    assert api["environment"]["VALHALLA_URL"] == "http://valhalla-balancer:8002"
+    assert services["etl"]["environment"]["VALHALLA_URL"] == "http://valhalla:8002"
+    assert "DATABASE_POOLER" not in services["etl"]["environment"]
     valkey = services["valkey"]
     assert set(valkey["networks"]) == {"compass-backend"} and not valkey.get("ports")
     assert valkey["read_only"] and valkey["cap_drop"] == ["ALL"] and valkey["user"] != "0"
     assert "@sha256:" in valkey["image"]
     assert "VALKEY_PASSWORD" not in api["environment"]
     assert api["read_only"] and api["cap_drop"] == ["ALL"]
-    for name in ("db", "valkey", "valhalla", "etl", "migrate"):
+    for name in ("db", "valkey", "pgbouncer", "valhalla", "valhalla-balancer", "gateway",
+                 "graph-share", "api", "etl", "migrate"):
         assert "proxy" not in services[name]["networks"]
     scheduler = services["scheduled-updates"]
     assert scheduler["network_mode"] == "none"

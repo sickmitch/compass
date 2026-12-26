@@ -7,6 +7,35 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `compass-balancer` distributes requests over the API containers and keeps the address
+  `compass-api:8000` for the ingress. `compass-valhalla-balancer` does the same for the routers
+  ([scaling](docs/scaling.md), [ADR 0042](docs/adr/0042-replicas-and-load-distribution.md)).
+- The `replicas` profile starts `compass-api-2` and `compass-valhalla-2`. Map updates then recreate one
+  router at a time.
+- `compass-pgbouncer` shares PostgreSQL connections among all API processes. `DATABASE_READ_HOSTS`
+  sends queries to read replicas.
+- More hosts can share the load through `compass-gateway`, on a private encrypted link. `map-sync`
+  copies the confirmed graph to them and verifies it.
+
+### Changed
+
+- The API no longer publishes port 8000 and leaves the `proxy` network: the balancer takes both. **Build
+  `pgbouncer` and `balancer` before deploying** ([release procedure](docs/backend-release.md#deploy-an-approved-release)).
+- The requests allowed per minute on the whole server, and the simultaneous offline downloads, grow
+  with the live API processes. `SECURITY_GLOBAL_PER_MINUTE` and `SECURITY_DOWNLOAD_CONCURRENCY` fix them.
+- The watchdog also monitors the balancers and PgBouncer.
+
+### Fixed
+
+- An API that stops no longer drops the requests that arrive meanwhile. It leaves the balancer first,
+  then finishes its running work.
+- A wrong setting stops the API container with one clear error, instead of restarting its processes
+  forever.
+
+The API contract and the database schema are unchanged.
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

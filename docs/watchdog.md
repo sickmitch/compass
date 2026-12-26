@@ -1,8 +1,9 @@
 # Stack watchdog
 
 `watchdog` starts with the `routing` profile and uses the same published image as
-`scheduled-updates`. It observes the regular Compose containers for `db`,
-`valhalla`, `api` and `scheduled-updates` by project and service label. It runs
+`scheduled-updates`. It observes the regular Compose containers for `db`, `pgbouncer`,
+`valkey`, `valhalla`, `valhalla-balancer`, `api`, `balancer` and `scheduled-updates` by
+project and service label. [Replicas](scaling.md#start-the-replicas) are not monitored. It runs
 independently of their health. Startup grace is 180 seconds and recovery requires
 three consecutive failures for the same service. Healthcheck startup budgets are
 respected. A Docker inspection error interrupts the sequence of observations.
@@ -10,7 +11,7 @@ respected. A Docker inspection error interrupts the sequence of observations.
 During recovery the watchdog stops the scheduler first and PostgreSQL last.
 PostgreSQL receives its configured stop signal with escalation disabled. Docker
 commands have bounded client waits. The watchdog starts the DB and router first.
-The API waits for the DB, and the scheduler waits for the DB and router. Existing
+The API waits for the DB, PgBouncer and Valkey, and the scheduler waits for the DB and router. Existing
 containers are started by ID. To recreate a missing container, the watchdog uses
 the synchronized Compose files for the exact project, checks that the image,
 named volumes and networks exist locally, and starts only the requested service.

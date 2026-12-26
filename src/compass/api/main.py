@@ -37,6 +37,7 @@ from compass.logging import configure_logging
 from compass.queries import run_query
 from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import RoutingProvider
+from compass.runtime import draining
 from compass.search.dependencies import close_destination_search_runtime
 from compass.security.middleware import AdmissionMiddleware
 from compass.security.oidc import OidcUnavailableError
@@ -190,9 +191,12 @@ class HealthResponse(BaseModel):
 
 
 @app.get("/health/live", response_model=HealthResponse, tags=["health"])
-async def live() -> HealthResponse:
+async def live(response: Response) -> HealthResponse:
+    leaving = draining()
+    if leaving:
+        response.status_code = 503
     return HealthResponse(
-        status="ok",
+        status="not_ready" if leaving else "ok",
         database="not_checked",
         routing="not_checked",
         data="not_checked",

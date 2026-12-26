@@ -13,7 +13,8 @@ from compass import __version__
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[1]
-SERVICES = ("db", "valkey", "valhalla", "api", "scheduled-updates")
+SERVICES = ("db", "pgbouncer", "valkey", "valhalla", "valhalla-balancer", "api", "balancer",
+            "scheduled-updates")
 
 
 def wait_for(check, *, timeout=60):

@@ -19,6 +19,8 @@ from sqlalchemy import text
 from compass.shared_state import SharedStateUnavailable, ValkeyState
 
 DURABLE_SECONDS = 86400
+GLOBAL_PER_MINUTE = 3000
+DOWNLOADS_PER_PROCESS = 4
 
 
 class LimitExceeded(Exception):
@@ -32,14 +34,17 @@ class LimitsUnavailable(Exception):
 
 @dataclass(frozen=True)
 class Budget:
+    """A number of requests. With ``per_process`` it grows with the live API processes."""
+
     key: str
     limit: int
     seconds: int = 60
+    per_process: bool = False
 
 
 @dataclass(frozen=True)
 class Slot:
-    """A concurrency limit. With ``per_process`` it grows with the live API processes."""
+    """A concurrency limit. If 0, ``per_process`` slots for each live API process."""
 
     key: str
     limit: int
@@ -106,8 +111,9 @@ class SharedLimits:
     async def acquire(self, budgets=(), slots=(), ttl=120) -> Lease | None:
         """Take every budget and slot, or raise and leave them unchanged."""
         lasting = [budget for budget in budgets if budget.seconds >= DURABLE_SECONDS]
-        brief = [(b.key, b.limit, b.seconds) for b in budgets if b.seconds < DURABLE_SECONDS]
-        taken = [(slot.key, slot.limit, slot.per_process) for slot in slots]
+        brief = [(b.key, b.limit * (self.state.processes if b.per_process else 1), b.seconds)
+                 for b in budgets if b.seconds < DURABLE_SECONDS]
+        taken = [(s.key, s.limit, 0 if s.limit else s.per_process) for s in slots]
         try:
             lease = await self._acquire(brief, taken, slots, ttl) if brief or taken else None
             if lasting:
@@ -185,7 +191,8 @@ async def account_provider_request(request):
     await limits.acquire(
         budgets=(
             Budget("provider:global:day", settings.security_google_daily_budget, 86400),
-            Budget("provider:global:minute", settings.security_global_per_minute),
+            Budget("provider:global:minute",
+                   settings.security_global_per_minute or GLOBAL_PER_MINUTE),
             Budget("provider:user:" + owner, settings.security_search_per_minute),
         )
     )

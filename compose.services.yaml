@@ -21,6 +21,28 @@ x-restricted-service: &restricted-service
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+x-balancer: &balancer
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  image: compass-balancer:3.4.10-alpine3.25
+  pull_policy: never
+  build: ./deploy/balancer
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 5s
+  volumes:
+    - ./config/balancer:/etc/compass/balancer:ro
+  restart: unless-stopped
+  user: "99:99"
+  tmpfs: ["/tmp:size=1m,noexec,nosuid,nodev"]
+  pids_limit: 64
+  mem_limit: ${BALANCER_MEMORY:-256m}
+  cpus: ${BALANCER_CPUS:-2.0}
+
 services:
   db:
     container_name: compass-db
@@ -79,6 +101,37 @@ services:
     mem_limit: ${VALKEY_MEMORY:-256m}
     cpus: ${VALKEY_CPUS:-1.0}
 
+  pgbouncer:
+    <<: *restricted-service
+    container_name: compass-pgbouncer
+    # Lets any number of API processes share a bounded number of PostgreSQL connections.
+    image: compass-pgbouncer:1.26.2-noble
+    pull_policy: never
+    build: ./deploy/pgbouncer
+    environment:
+      DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set a least-privilege runtime DSN}
+      DATABASE_READ_HOSTS: ${DATABASE_READ_HOSTS:-}
+      DATABASE_POOLER_CONNECTIONS: ${DATABASE_POOLER_CONNECTIONS:-60}
+      DATABASE_POOLER_CLIENTS: ${DATABASE_POOLER_CLIENTS:-5000}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/6432"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - ./config/pgbouncer:/etc/compass/pgbouncer:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - compass-backend
+    tmpfs: ["/tmp:size=1m,noexec,nosuid,nodev,mode=1777"]
+    pids_limit: 32
+    mem_limit: ${PGBOUNCER_MEMORY:-128m}
+    cpus: ${PGBOUNCER_CPUS:-1.0}
+
   migrate:
     <<: *restricted-service
     profiles: ["jobs"]
@@ -95,11 +148,58 @@ services:
       - compass-backend
     tmpfs: ["/tmp:size=32m,noexec,nosuid,nodev"]
 
-  api:
-    <<: *restricted-service
-    container_name: compass-api
+  # The public entrance. It keeps the address compass-api:8000 for the ingress.
+  balancer:
+    <<: *balancer
+    container_name: compass-balancer
+    command: ["api"]
     ports:
       - "${API_BIND_ADDRESS:-127.0.0.1}:8000:8000"
+    environment:
+      API_NODES: ${API_NODES:-api:8000 api-2:8000}
+      # Only the nodes that hold ./offline_assets.
+      API_PACKAGE_NODES: ${API_PACKAGE_NODES:-api:8000 api-2:8000}
+      BALANCER_CONNECTIONS: ${BALANCER_CONNECTIONS:-10000}
+    depends_on:
+      # Also frees port 8000 when an older API published it.
+      api:
+        condition: service_started
+    networks:
+      compass-backend:
+      proxy:
+        aliases: [compass-api]
+
+  valhalla-balancer:
+    <<: *balancer
+    container_name: compass-valhalla-balancer
+    profiles: ["routing"]
+    command: ["valhalla"]
+    environment:
+      VALHALLA_NODES: ${VALHALLA_NODES:-valhalla:8002 valhalla-2:8002}
+      BALANCER_CONNECTIONS: ${BALANCER_CONNECTIONS:-10000}
+    networks:
+      - compass-backend
+
+  # The only entrance for other hosts. Bind it to a private encrypted link, never to a public address.
+  gateway:
+    <<: *balancer
+    container_name: compass-gateway
+    profiles: ["hosts"]
+    command: ["gateway"]
+    environment:
+      BALANCER_CONNECTIONS: ${BALANCER_CONNECTIONS:-10000}
+    ports:
+      - "${PRIVATE_LINK_ADDRESS:-127.0.0.1}:6379:6379"
+      - "${PRIVATE_LINK_ADDRESS:-127.0.0.1}:6432:6432"
+      - "${PRIVATE_LINK_ADDRESS:-127.0.0.1}:8001:8001"
+      - "${PRIVATE_LINK_ADDRESS:-127.0.0.1}:8002:8002"
+      - "${PRIVATE_LINK_ADDRESS:-127.0.0.1}:8003:8003"
+    networks:
+      - compass-backend
+
+  api: &api
+    <<: *restricted-service
+    container_name: compass-api
     image: *backend-image
     build:
       context: .
@@ -117,6 +217,8 @@ services:
       GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
     depends_on:
       db:
+        condition: service_healthy
+      pgbouncer:
         condition: service_healthy
       valkey:
         condition: service_healthy
@@ -137,13 +239,19 @@ services:
     restart: unless-stopped
     networks:
       - compass-backend
-      - proxy
     command: ["sh", "/etc/compass/api/serve.sh"]
+    # Leave the balancer, then finish the running plans.
+    stop_grace_period: 40s
     user: "10001:10001"
     tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
     pids_limit: ${API_PIDS_LIMIT:-512}
     mem_limit: ${API_MEMORY:-1536m}
     cpus: ${API_CPUS:-3.0}
+
+  api-2:
+    <<: *api
+    container_name: compass-api-2
+    profiles: ["replicas"]
 
   valhalla-tiles:
     init: true
@@ -182,11 +290,13 @@ services:
       - ./tools/valhalla-datasets.py:/usr/local/bin/valhalla-datasets.py:ro
       - valhalla_data:/custom_files
       - ./tools/configure-valhalla-runtime.py:/usr/local/bin/configure-valhalla-runtime.py:ro
+    environment:
+      GRAPH_SOURCE_URL: ${GRAPH_SOURCE_URL:-}
     restart: "no"
     networks:
       - compass-backend
 
-  valhalla:
+  valhalla: &valhalla
     container_name: compass-valhalla
     profiles: ["routing"]
     <<: [*valhalla-runtime, *restricted-service]
@@ -215,6 +325,36 @@ services:
     pids_limit: ${VALHALLA_RUNTIME_PIDS_LIMIT:-128}
     mem_limit: ${VALHALLA_RUNTIME_MEMORY:-4g}
     cpus: ${VALHALLA_RUNTIME_CPUS:-6.0}
+
+  valhalla-2:
+    <<: *valhalla
+    container_name: compass-valhalla-2
+    profiles: ["replicas"]
+
+  # Offers the confirmed graph to the other hosts, through the gateway.
+  graph-share:
+    <<: [*valhalla-runtime, *restricted-service]
+    container_name: compass-graph-share
+    profiles: ["hosts"]
+    entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
+    command: ["share"]
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    volumes:
+      - ./tools/valhalla-datasets.py:/usr/local/bin/valhalla-datasets.py:ro
+      - valhalla_data:/custom_files:ro
+    restart: unless-stopped
+    networks:
+      - compass-backend
+    user: "10001:10001"
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
+    pids_limit: 64
+    mem_limit: ${GRAPH_SHARE_MEMORY:-256m}
+    cpus: ${GRAPH_SHARE_CPUS:-1.0}
 
   offline-assets:
     init: true
@@ -276,6 +416,7 @@ services:
     env_file: ${COMPASS_CONFIG_ENV_DIR:-./config/env}/scheduled-updates.env
     environment:
       COMPASS_DOCKER_SOCKET: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}
+      GRAPH_SOURCE_URL: ${GRAPH_SOURCE_URL:-}
     volumes:
       - type: bind
         source: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
@@ -160,6 +161,8 @@ def compose(*args: str, capture: bool | None = None) -> str:
         "routing-build",
         "--profile",
         "offline-build",
+        "--profile",
+        "replicas",
         *args,
         env=dict(
             os.environ,
@@ -239,13 +242,20 @@ def probe_route(container: str) -> None:
         raise RuntimeError("Graph failed routing validation")
 
 
-def restart_router(*, verify: bool = True) -> str:
-    compose("up", "-d", "--no-deps", "--force-recreate", "valhalla")
-    current = compose("ps", "-q", "valhalla")
-    if verify:
-        wait_healthy(current)
-        probe_route(current)
-    return current
+def routers() -> list[str]:
+    """The main router, then the replicas that exist on this host."""
+    services = set(compose("ps", "-a", "--format", "{{.Service}}").split())
+    return ["valhalla", *sorted(name for name in services if re.fullmatch(r"valhalla-\d+", name))]
+
+
+def restart_router(*, verify: bool = True) -> None:
+    """Recreate one router at a time: the others keep answering through the balancer."""
+    for service in routers():
+        compose("up", "-d", "--no-deps", "--force-recreate", service)
+        if verify:
+            current = compose("ps", "-q", service)
+            wait_healthy(current)
+            probe_route(current)
 
 
 def activate_graph(generation: str, old_state: dict, *, restart: bool = True) -> None:
@@ -278,9 +288,9 @@ def activate_graph(generation: str, old_state: dict, *, restart: bool = True) ->
                     elif old_state["active"] is not None:
                         restart_router(verify=not shutdown_requested())
                     elif shutdown_requested():
-                        compose("stop", "--timeout", "-1", "valhalla")
+                        compose("stop", "--timeout", "-1", *routers())
                     else:
-                        compose("stop", "valhalla")
+                        compose("stop", *routers())
         raise
     finally:
         with cleanup_commands():
@@ -297,8 +307,27 @@ def update_map() -> None:
     refresh_osm_for_graph()
     old_state = dataset("recover")
     generation = f"map-{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:12]}"
+    publish_graph(generation, old_state, lambda: compose(
+        "run", "--rm", "--no-deps", "valhalla-tiles", "build", "--generation", generation,
+    ))
+
+
+def sync_map() -> None:
+    """Copy the graph that another host has confirmed, instead of building one here."""
+    old_state = dataset("recover")
+    generation = dataset("source")["generation"]
+    if generation == old_state["active"]:
+        print(f"Map already current: {generation}", flush=True)
+        return
+    # After a rollback on the other host, its graph may still be here as the previous one.
+    publish_graph(generation, old_state, lambda: (
+        None if generation == old_state["previous"] else dataset("fetch", generation)
+    ))
+
+
+def publish_graph(generation: str, old_state: dict, prepare: Callable[[], object]) -> None:
     try:
-        compose("run", "--rm", "--no-deps", "valhalla-tiles", "build", "--generation", generation)
+        prepare()
         activate_graph(generation, old_state)
     except ShutdownRequested:
         raise
@@ -362,7 +391,7 @@ def execute(job: str, source_volume: str | None = None) -> None:
     check_shutdown()
     STATE.mkdir(mode=0o700, exist_ok=True)
     # Map activation and association must not race, including manual scheduler runs.
-    routing_jobs = {"map", "map-import", "map-rollback", "enforcement"}
+    routing_jobs = {"map", "map-import", "map-rollback", "map-sync", "enforcement"}
     lock_name = "routing-maintenance" if job in routing_jobs else job
     with (STATE / f"{lock_name}.lock").open("w") as lock:
         try:
@@ -374,6 +403,7 @@ def execute(job: str, source_volume: str | None = None) -> None:
         actions = {"map": update_map, "map-rollback": rollback_map, "cng": update_cng,
                    "offline-assets": update_offline_assets,
                    "enforcement": update_enforcement,
+                   "map-sync": sync_map,
                    "map-import": lambda: import_map(source_volume)}
         errors = []
         for current in jobs:
@@ -419,6 +449,8 @@ def offline_slot(now: datetime) -> datetime:
 
 
 def offline_due(now: datetime) -> bool:
+    if os.environ.get("GRAPH_SOURCE_URL"):
+        return False  # The host that builds the graphs also builds these packages.
     slot = offline_slot(now).astimezone(UTC)
     try:
         recorded = (STATE / "offline-packages.last-success").read_text().strip()
@@ -440,6 +472,8 @@ def due_jobs(now: datetime) -> list[tuple[str, str]]:
     if local.minute != 0:
         return []
     slot = local.strftime("%Y-%m-%dT%H")
+    if os.environ.get("GRAPH_SOURCE_URL"):
+        return [("map-sync", slot)]
     if local.hour == 3:
         return [("map", slot)]
     if 7 <= local.hour <= 20:
@@ -593,9 +627,12 @@ def serve_until_shutdown() -> None:
             print(f"Scheduler unavailable: {error}; retry in 30 seconds", flush=True)
             interruptible_wait(30)
     check_shutdown()
-    print("Scheduler ready: Europe/Rome; map 03:00 then enforcement; CNG hourly 07:00–20:00; "
-          "offline-assets Sunday 01:00",
-          flush=True)
+    if os.environ.get("GRAPH_SOURCE_URL"):
+        print("Scheduler ready: copies the graph of the main host every hour", flush=True)
+    else:
+        print("Scheduler ready: Europe/Rome; map 03:00 then enforcement; CNG hourly 07:00–20:00; "
+              "offline-assets Sunday 01:00",
+              flush=True)
     running = {}
     with ThreadPoolExecutor(max_workers=3) as executor:
         try:
@@ -635,7 +672,8 @@ def serve_until_shutdown() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("job", choices=["map", "map-import", "map-status", "map-rollback",
-                                        "cng", "enforcement", "offline-assets", "serve", "health"])
+                                        "map-sync", "cng", "enforcement", "offline-assets",
+                                        "serve", "health"])
     parser.add_argument("--source-volume",
                         help="Existing Docker volume to copy once (map-import only)")
     args = parser.parse_args()

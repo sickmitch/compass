@@ -31,6 +31,7 @@ Install the production APK from [GitHub Releases](https://github.com/sickmitch/c
 | [Architecture](docs/architecture.md) | Component boundaries and data flow |
 | [Public deployment](SECURITY_DEPLOYMENT.md) | Single Compose deployment, Keycloak login, restricted database roles and cutover checks |
 | [Deployment](docs/deployment.md) | Docker setup, data imports, graph operations and diagnostics |
+| [Scaling](docs/scaling.md) | Whole-host limits, replicas and more hosts |
 | [Load testing](docs/load-testing.md) | Simultaneous plan stress test and how to read it |
 | [Scheduled updates](docs/scheduled-updates.md) | Stable map storage; maps then velox/Tutor nightly from 03:00; CNG hourly 07:00–20:00; offline ZIPs Sunday 01:00, Europe/Rome |
 | [API](docs/api.md) / [OpenAPI](docs/openapi.json) | Requests, responses, units and errors |

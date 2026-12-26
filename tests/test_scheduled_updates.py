@@ -775,3 +775,63 @@ def test_shutdown_during_graph_activation_restores_the_confirmed_graph(monkeypat
         ("abort", "new"), ("restart", False),
     ]
     assert calls[-1][0] == "stop" and calls[-1][1].startswith("compass-map-check-")
+
+
+def test_replicas_are_recreated_one_at_a_time(monkeypatch):
+    calls = []
+
+    def compose(*args, **_kwargs):
+        if args[:2] == ("ps", "-a"):
+            return "valhalla-2\nvalhalla\nvalhalla-balancer\nvalhalla-config\napi-2\nvalhalla-10"
+        calls.append(args[-1] if args[0] == "up" else f"id-{args[-1]}")
+        return f"id-{args[-1]}"
+
+    def healthy(container):
+        calls.append(f"healthy {container}")
+        if container == "id-valhalla-2":
+            raise TimeoutError
+
+    monkeypatch.setattr(module, "compose", compose)
+    monkeypatch.setattr(module, "wait_healthy", healthy)
+    monkeypatch.setattr(module, "probe_route", lambda container: calls.append(f"probe {container}"))
+    assert module.routers() == ["valhalla", "valhalla-10", "valhalla-2"]
+    monkeypatch.setattr(module, "routers", lambda: ["valhalla", "valhalla-2", "valhalla-3"])
+    with pytest.raises(TimeoutError):
+        module.restart_router()
+    # A replica that fails stops the update before it reaches the next one.
+    assert calls == ["valhalla", "id-valhalla", "healthy id-valhalla", "probe id-valhalla",
+                     "valhalla-2", "id-valhalla-2", "healthy id-valhalla-2"]
+
+
+@pytest.mark.parametrize(("active", "previous", "expected"), [
+    ("map-new", None, []),
+    ("map-old", None, ["fetch", "activate"]),
+    ("map-old", "map-new", ["activate"]),
+    (None, None, ["fetch", "activate"]),
+])
+def test_graph_of_the_main_host_is_copied_only_when_it_changes(
+    monkeypatch, active, previous, expected,
+):
+    calls = []
+    state = {"active": active, "previous": previous}
+
+    def dataset(action, generation=None):
+        if action == "source":
+            return {"generation": "map-new"}
+        if action == "fetch":
+            calls.append(action)
+        return dict(state)
+
+    monkeypatch.setattr(module, "dataset", dataset)
+    monkeypatch.setattr(module, "activate_graph", lambda generation, old: calls.append("activate"))
+    module.sync_map()
+    assert calls == expected
+
+
+def test_a_host_that_copies_graphs_runs_no_other_job(monkeypatch):
+    from datetime import UTC, datetime
+
+    monkeypatch.setenv("GRAPH_SOURCE_URL", "http://192.0.2.1:8003")
+    now = datetime(2026, 1, 4, 2, 0, tzinfo=UTC)  # 03:00 in Rome, on a Sunday
+    assert [job for job, _slot in module.due_jobs(now)] == ["map-sync"]
+    assert module.offline_due(now) is False

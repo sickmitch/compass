@@ -249,6 +249,10 @@ docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.p
 The rollback command changes the active map and recomputes enforcement associations, so use
 it only when rollback is intended. It fails clearly when no previous generation is available.
 
+On a host with `GRAPH_SOURCE_URL`, the scheduler builds nothing. Its only job is `map-sync`, every hour:
+it copies the graph confirmed on the first host, verifies it and activates it like a new build
+([add a host](scaling.md#add-a-host)). With replicas, every activation recreates one router at a time.
+
 ## Compose integration and privileges
 
 The scheduler mounts the Compose file, private .env and two Valhalla scripts individually and read-only under `/workspace`. It also mounts the Docker socket. It discovers

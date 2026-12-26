@@ -10,7 +10,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-SERVICES = ("db", "valkey", "valhalla", "api", "scheduled-updates")
+# In start order. Replicas are not here: the balancers already work around a lost one.
+SERVICES = ("db", "pgbouncer", "valkey", "valhalla", "valhalla-balancer", "api", "balancer",
+            "scheduled-updates")
+REQUIRES = {"api": ("db", "pgbouncer", "valkey"), "scheduled-updates": ("db", "valhalla")}
 LABEL = "com.docker.compose."
 ROOT = Path("/workspace")
 INSPECT_FORMAT = (

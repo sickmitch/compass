@@ -1,7 +1,6 @@
 # ADR 0041: Scalable API and shared state
 
-Status: Accepted. The shared state and the automatic sizing are implemented. Replicas, connection
-pooling and several hosts follow.
+Status: Accepted. Extended by [ADR 0042](0042-replicas-and-load-distribution.md).
 
 ## Context
 

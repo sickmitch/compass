@@ -9,6 +9,7 @@
 | Routing adapter | Valhalla HTTP requests, costing options, units, geometry validation and error translation |
 | CNG domain services | Corridor pruning, road-network detours, reserve reachability, opening status and explainable ranking |
 | FastAPI | Strict versioned request/response contracts, authentication and dependency health |
+| HAProxy, PgBouncer and Valkey | Load distribution, database connections and state shared by API processes ([scaling](scaling.md)) |
 | Android | Interaction, saved profiles/routes, GPS guidance, presentation and update consent |
 
 The backend returns domain data rather than widget placement or colors. Provider-specific

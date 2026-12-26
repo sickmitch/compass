@@ -1,11 +1,14 @@
 """The API sizes itself from the limits of its container."""
 
+import os
 import runpy
+import signal
+import sys
 from pathlib import Path
 
 import pytest
 
-from compass.runtime import Resources, available_resources, capacity, command
+from compass.runtime import Resources, available_resources, capacity, command, serve
 
 GIB = 1024**3
 
@@ -58,5 +61,47 @@ def test_resource_profile_uses_the_host_without_overcommitting_memory():
         used = sum(int(value[:-1]) for name, value in values.items() if name.endswith("_MEMORY"))
         assert used <= (memory - 14 - 3) * 1024
         assert int(values["VALHALLA_RUNTIME_CPUS"]) == cpus * 3 // 4
+    halved = module["profile"](64, 256, 14, 2)
+    assert int(halved["VALHALLA_RUNTIME_CPUS"]) == 24
+    with pytest.raises(ValueError, match="2 API and routing"):
+        module["profile"](8, 32, 14, 2)
     with pytest.raises(ValueError, match="build-gib"):
         module["profile"](8, 16, 14)
+
+
+def test_a_stopping_api_reports_it_before_it_stops(tmp_path, monkeypatch):
+    # A stand-in for Uvicorn that records whether the marker exists when it is asked to stop.
+    seen = tmp_path / "seen"
+    child = (
+        "import os, pathlib, signal, sys, time\n"
+        "from compass.runtime import draining\n"
+        "def stop(*_):\n"
+        f"    pathlib.Path({str(seen)!r}).write_text(str(draining()))\n"
+        "    sys.exit(7)\n"
+        "signal.signal(signal.SIGTERM, stop)\n"
+        "assert not draining()\n"
+        "os.kill(os.getppid(), signal.SIGTERM)\n"
+        "time.sleep(20)\n"
+    )
+    monkeypatch.setattr("compass.runtime.DRAIN_SECONDS", 0.2)
+    previous = [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)]
+    try:
+        assert serve([sys.executable, "-c", child], os.environ) == 7
+        assert seen.read_text() == "True"
+        assert serve([sys.executable, "-c", "raise SystemExit(3)"], os.environ) == 3
+    finally:
+        for number, handler in zip((signal.SIGTERM, signal.SIGINT), previous, strict=True):
+            signal.signal(number, handler)
+
+
+def test_liveness_fails_while_draining(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from compass.api.main import app
+
+    marker = tmp_path / "draining"
+    monkeypatch.setenv("COMPASS_DRAIN_FILE", str(marker))
+    client = TestClient(app)
+    assert client.get("/health/live").status_code == 200
+    marker.touch()
+    assert client.get("/health/live").status_code == 503
