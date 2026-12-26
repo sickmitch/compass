@@ -7,6 +7,24 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `DATABASE_POOL_SIZE`, `DATABASE_POOL_TIMEOUT_SECONDS`, `SECURITY_DATABASE_POOL_SIZE`,
+  `VALHALLA_MAX_CONNECTIONS` and `API_LIMIT_CONCURRENCY` set the
+  [capacity of the API process](docs/deployment.md#capacity-of-the-api-process). The defaults keep
+  the previous values. `SECURITY_CONCURRENCY` and `SECURITY_USER_CONCURRENCY` accept higher values.
+- `scripts/stress-plans.py` measures simultaneous CNG and LPG plans
+  ([load testing](docs/load-testing.md)).
+
+### Fixed
+
+- A plan no longer keeps a database connection while it waits for Valhalla. A few simultaneous plans
+  could use every connection and refuse unrelated requests with 503.
+- Admission has its own database connections (4 by default, in addition to the existing 8).
+- Readiness, data freshness and enforcement association queries no longer block other requests.
+
+The API contract and the database schema are unchanged.
+
 ## [0.10.0] - 2026-12-26
 
 ### Added

@@ -5,7 +5,6 @@ from decimal import Decimal
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from compass.candidates.domain import CorridorPolicy
 from compass.detours.domain import NetworkCostBasis, NetworkDetourPolicy, NetworkDetourResult
@@ -18,6 +17,7 @@ from compass.models import (
     StationOsmLink,
     StationPrice,
 )
+from compass.queries import run_query
 from compass.ranking.domain import (
     CandidateEnrichment,
     CurrentCngPrice,
@@ -56,9 +56,9 @@ async def rank_cng_candidates(
         base_route=base_route,
     )
     # Enrichment loading is a synchronous database query.
-    return await run_in_threadpool(
-        rank_network_candidates,
+    return await run_query(
         session,
+        rank_network_candidates,
         network_result,
         include_closed=request.include_closed,
         ranking_policy=ranking_policy,

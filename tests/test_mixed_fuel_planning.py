@@ -3,7 +3,7 @@
 import asyncio
 import random
 from itertools import combinations
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -121,7 +121,7 @@ class Trip:
         destination = _at(LENGTH_KM)
         policy = policy or {}
         return asyncio.run(evaluate_predictive_cng_candidates(
-            None, self.provider,
+            Mock(), self.provider,
             PredictiveCandidatesRequest(
                 ranked_request=RankedCandidatesRequest(
                     network_request=NetworkDetourRequest(
@@ -379,7 +379,7 @@ def _post(payload, provider=None):
         ) as client:
             return await client.post("/api/v1/cng/predictive-candidates", json=payload)
 
-    app.dependency_overrides[get_session] = lambda: SimpleNamespace()
+    app.dependency_overrides[get_session] = lambda: Mock()
     app.dependency_overrides[get_routing_provider] = lambda: provider
     app.dependency_overrides[get_api_settings] = lambda: Settings(_env_file=None)
     try:

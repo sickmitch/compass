@@ -19,6 +19,7 @@ from compass.enforcement.road_context import (
     RoadContextUnavailable,
     match_context,
 )
+from compass.queries import run_query
 
 router = APIRouter(prefix="/api/v1/enforcement", tags=["enforcement"])
 
@@ -106,13 +107,13 @@ async def association_evidence(
     response.headers["Cache-Control"] = "no-store"
     try:
         identity = await graph_identity(request.app.state.routing_http_client, get_settings())
-        row = session.execute(text("""
+        row = await run_query(session, lambda active: active.execute(text("""
             SELECT c.raw,c.import_id AS current_import_id,a.import_id,a.graph_identity,
                    a.state,a.reason,a.evidence
             FROM enforcement_controls c
             LEFT JOIN enforcement_associations a ON a.source_key=c.source_key
             WHERE c.source_key=:key AND c.active
-        """), {"key": source_key}).mappings().one_or_none()
+        """), {"key": source_key}).mappings().one_or_none())
     except (SQLAlchemyError, httpx.HTTPError, ValueError, TypeError, AttributeError):
         return error_response(503, "association_unavailable", "Association evidence unavailable.")
     if row is None:
@@ -139,7 +140,6 @@ async def map_package(
     radius_meters: Annotated[int, Query(ge=100, le=10_000)] = 2_000,
 ):
     import httpx
-    from starlette.concurrency import run_in_threadpool
 
     from compass.enforcement.association import graph_identity
 
@@ -148,8 +148,8 @@ async def map_package(
     client = request.app.state.routing_http_client
     try:
         identity = await graph_identity(client, settings)
-        result = await run_in_threadpool(
-            read_package, session, identity, latitude, longitude, radius_meters,
+        result = await run_query(
+            session, read_package, identity, latitude, longitude, radius_meters,
         )
         if identity != await graph_identity(client, settings):
             return error_response(503, "enforcement_graph_changed", "Road graph changed; retry.")

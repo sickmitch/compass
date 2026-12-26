@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from itertools import permutations
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -298,7 +299,7 @@ def _evaluate(monkeypatch, kms, *, remaining_km, full_km=130, reserve_km=30, tru
 
     provider.route = route
     return asyncio.run(evaluate_predictive_cng_candidates(
-        None, provider,
+        Mock(), provider,
         PredictiveCandidatesRequest(
             ranked_request=RankedCandidatesRequest(network_request=NetworkDetourRequest(
                 corridor_request=CorridorCandidateRequest(
@@ -367,7 +368,7 @@ def test_corridor_service_keeps_the_gas_query_and_spreads_liquid_candidates(monk
                         lambda *args, **kwargs: (ORIGIN, Coordinate(40.5, 9.0)))
     for fuel_type in FuelType:
         result = asyncio.run(find_corridor_candidates(
-            None, None,
+            Mock(), None,
             CorridorCandidateRequest(RouteRequest(ORIGIN, Coordinate(40.5, 9.0)), 100,
                                      fuel_type=fuel_type),
             policy=CorridorPolicy(candidate_limit=50), max_route_geometry_points=100,
@@ -418,7 +419,7 @@ def _post(path, payload):
 ])
 def test_invalid_range_combinations_are_rejected(path, payload):
     overrides = {get_api_settings: lambda: Settings(_env_file=None),
-                 get_session: lambda: None, get_routing_provider: lambda: None}
+                 get_session: lambda: Mock(), get_routing_provider: lambda: None}
     app.dependency_overrides.update(overrides)
     try:
         assert _post(path, ROUTE | payload).status_code == 422
@@ -447,7 +448,7 @@ def test_liquid_ranked_request_works_without_any_range(monkeypatch):
 
     monkeypatch.setattr("compass.candidates.service.PostgisCandidateRepository", Repository)
     overrides = {get_api_settings: lambda: Settings(_env_file=None),
-                 get_session: lambda: None, get_routing_provider: lambda: Provider()}
+                 get_session: lambda: Mock(), get_routing_provider: lambda: Provider()}
     app.dependency_overrides.update(overrides)
     try:
         response = _post("/api/v1/cng/ranked-candidates", ROUTE | {"fuel_type": "gasoline"})

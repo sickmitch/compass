@@ -7,7 +7,6 @@ import httpx
 from pydantic import Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from compass.api.contracts import StrictModel
 from compass.candidates.geometry import decode_polyline6, encode_polyline6
@@ -16,6 +15,7 @@ from compass.enforcement.association import graph_identity
 from compass.enforcement.identity import physical_control_key
 from compass.enforcement.packages import directed_path
 from compass.enforcement.road_context import RoadContextRequest, distance, match_context
+from compass.queries import run_query
 from compass.routing.domain import Coordinate, RoutingProviderError
 
 
@@ -201,8 +201,8 @@ async def check_approach(body: RoadContextRequest, client: httpx.AsyncClient,
     response.raise_for_status()
     if not unique_road(response.json(), last, bearing, edge):
         return ApproachResult(state="uncertain", reason="competing_or_unresolved_roads")
-    rows = await run_in_threadpool(read_controls, session, identity, last,
-                                   edge.osm_way_id, edge.forward)
+    rows = await run_query(session, read_controls, identity, last,
+                           edge.osm_way_id, edge.forward)
     if len(rows) > 100:
         return ApproachResult(state="uncertain", reason="too_many_controls")
     alerts = []

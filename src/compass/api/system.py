@@ -13,6 +13,7 @@ from compass.api.contracts import ErrorResponse, StrictModel, error_response
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
 from compass.freshness.service import load_data_freshness
+from compass.queries import run_query
 
 API_VERSION = "v1"
 router = APIRouter(prefix=f"/api/{API_VERSION}", tags=["operations"])
@@ -53,8 +54,9 @@ async def data_freshness(
     settings: Annotated[Settings, Depends(get_api_settings)],
 ) -> DataFreshnessResponse | JSONResponse:
     try:
-        report = load_data_freshness(
+        report = await run_query(
             session,
+            load_data_freshness,
             mimit_threshold_seconds=settings.mimit_data_freshness_hours * 3600,
             osm_threshold_seconds=settings.osm_data_freshness_hours * 3600,
             reconciliation_threshold_seconds=(settings.reconciliation_data_freshness_hours * 3600),

@@ -5,7 +5,6 @@ from datetime import timedelta
 from itertools import pairwise
 
 from sqlalchemy.orm import Session
-from starlette.concurrency import run_in_threadpool
 
 from compass.candidates.domain import CorridorPolicy
 from compass.detours.domain import (
@@ -28,6 +27,7 @@ from compass.predictive.mixed_search import (
     TripLegs,
     search_mixed_itinerary,
 )
+from compass.queries import run_query
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
 from compass.ranking.opening_hours import evaluate_opening_hours
 from compass.ranking.service import evaluate_price, load_candidate_enrichments
@@ -115,9 +115,9 @@ async def plan_mixed_fuel_trip(
             mandatory_waypoints=mandatory_waypoints,
         )
         reserve_limited = result.spatial_result.metrics.candidate_limit_applied
-        reserve_enrichments.update(await run_in_threadpool(
-            load_candidate_enrichments,
+        reserve_enrichments.update(await run_query(
             session,
+            load_candidate_enrichments,
             [candidate.station.station_id for candidate in result.candidates],
             fuel_type=reserve.fuel_type,
         ))

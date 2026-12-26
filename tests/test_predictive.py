@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -243,7 +244,7 @@ def _evaluate(
     )
     result = asyncio.run(
         evaluate_predictive_cng_candidates(
-            SimpleNamespace(),  # type: ignore[arg-type]
+            Mock(),
             SimpleNamespace(route=fake_route, matrix=fake_matrix),  # type: ignore[arg-type]
             _request(
                 remaining_km,
@@ -570,7 +571,7 @@ def test_predictive_api_exposes_range_basis_reachability_and_ranked_candidates(
     result, _, _, _ = _evaluate(monkeypatch, remaining_km=120)
 
     async def override_session() -> AsyncIterator[object]:
-        yield object()
+        yield Mock()
 
     async def override_provider() -> object:
         return object()
@@ -645,7 +646,7 @@ def test_predictive_api_forwards_gasoline_fallback_ranges(
     )
 
     async def override_session() -> AsyncIterator[object]:
-        yield object()
+        yield Mock()
 
     async def override_provider() -> object:
         return object()

@@ -108,9 +108,13 @@ class PostgresLimits:
 
 @lru_cache
 def get_limits():
-    from compass.db import engine
+    from compass.config import get_settings
+    from compass.db import create_database_engine
 
-    return PostgresLimits(engine)
+    # Its own pool: queries that keep the main one busy must not turn into refused requests.
+    return PostgresLimits(
+        create_database_engine(pool_size=get_settings().security_database_pool_size)
+    )
 
 
 def identity_key(settings, value):
