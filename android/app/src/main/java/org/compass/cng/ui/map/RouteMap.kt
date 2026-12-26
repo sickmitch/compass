@@ -23,6 +23,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
@@ -53,8 +54,8 @@ fun RouteMap(
     intermediateStops: List<Coordinate> = emptyList(),
     highlightedIntermediateStop: Coordinate? = null,
 ) {
-    val mapView = rememberMapViewWithLifecycle()
     val appearance = compassMapAppearance()
+    val mapView = rememberMapViewWithLifecycle(appearance.loadColor)
 
     AndroidView(
         factory = { mapView },
@@ -215,8 +216,8 @@ fun RoutePointPickerMap(
     onCoordinateSelected: (Coordinate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val mapView = rememberMapViewWithLifecycle()
     val appearance = compassMapAppearance()
+    val mapView = rememberMapViewWithLifecycle(appearance.loadColor)
     val currentSelectionHandler by rememberUpdatedState(onCoordinateSelected)
 
     AndroidView(factory = { mapView }, modifier = modifier)
@@ -311,10 +312,17 @@ private fun addEndpointLayer(
 private const val POINT_PICKER_ID_PREFIX = "point-picker"
 
 @Composable
-internal fun rememberMapViewWithLifecycle(): MapView {
+internal fun rememberMapViewWithLifecycle(loadColor: Int): MapView {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val mapView = remember { MapView(context) }
+    val mapView = remember {
+        // MapLibre covers a new map with a near-white color until its style is drawn, which
+        // flashes at night whenever a screen change creates another map.
+        MapView(
+            context,
+            MapLibreMapOptions.createFromAttributes(context).foregroundLoadColor(loadColor),
+        )
+    }
 
     DisposableEffect(lifecycle, mapView) {
         mapView.onCreate(Bundle())

@@ -1,5 +1,6 @@
 package org.compass.cng.ui.map
 
+import java.io.File
 import org.compass.cng.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -27,6 +28,22 @@ class CompassMapAppearanceTest {
         assertNotEquals(day.palette.markerStroke, night.palette.markerStroke)
         assertNotEquals(day.palette.cng, day.palette.selectedCng)
         assertNotEquals(night.palette.cng, night.palette.selectedCng)
+    }
+
+    @Test
+    fun loadColorMatchesTheBundledStyleBackground() {
+        CompassMapTheme.entries.forEach { theme ->
+            val appearance = resolveCompassMapAppearance(
+                theme = theme,
+                dayStyleUrl = "compass-day.json",
+                nightStyleUrl = "compass-night.json",
+            )
+            val style = File("src/main/assets/${appearance.styleUrl}").readText()
+            val background = requireNotNull(
+                Regex("\"background-color\"\\s*:\\s*\"#([0-9a-fA-F]{6})\"").find(style),
+            ).groupValues[1]
+            assertEquals(0xFF000000.toInt() or background.toInt(16), appearance.loadColor)
+        }
     }
 
     @Test
