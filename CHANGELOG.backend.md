@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 ### Added
 
 - Predictive plans for CNG and LPG accept `mixed_fuel`, the gasoline or diesel tank of the vehicle.
