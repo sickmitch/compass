@@ -178,6 +178,33 @@ class OfflineAssetClientTest {
         }
     }
 
+    @Test fun readsAndDownloadsGasolineAndDieselBesideTheZip() = runBlocking<Unit> {
+        https().use { origin ->
+            val data = byteArrayOf(0x1f, 0x8b.toByte(), 8, 0) + "liquid".toByteArray()
+            val sha = item(data).sha256
+            fun liquid(name: String) = """"liquid_fuels":{"$name":{"bytes":${data.size},"sha256":"$sha"}},"""
+            val zip = item(zipBytes("data"))
+            origin.enqueue(MockResponse().setBody(manifest(zip, baseUrl = base(origin),
+                extra = liquid("centro_22112026_liquid-fuels.json.gz"))))
+            val catalog = client(origin).catalog()
+            origin.takeRequest(5, TimeUnit.SECONDS)
+            val fuels = catalog.packages.associate { it.area to it.liquidFuels }
+            assertEquals(1, fuels.values.count { it != null })
+
+            val directory = temporary.newFolder()
+            origin.enqueue(MockResponse().setBody(Buffer().write(data)))
+            val file = client(origin).downloadLiquidFuels(fuels.getValue("centro")!!, catalog.base_url!!, directory)
+            assertArrayEquals(data, file.readBytes())
+            assertTrue(origin.takeRequest(5, TimeUnit.SECONDS)!!.path!!.endsWith("/centro_22112026_liquid-fuels.json.gz"))
+
+            // An entry this app cannot use must not hide the maps.
+            origin.enqueue(MockResponse().setBody(manifest(zip, baseUrl = base(origin), extra = liquid("centro_new.bin"))))
+            val lenient = client(origin).catalog()
+            assertEquals(4, lenient.packages.size)
+            assertTrue(lenient.packages.all { it.liquidFuels == null })
+        }
+    }
+
     @Test fun rejectsSchemaOneAndInvalidBaseUrlInCatalog() = runBlocking<Unit> {
         https().use { origin ->
             val item = item(zipBytes("data"))

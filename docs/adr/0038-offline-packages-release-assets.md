@@ -40,6 +40,10 @@ so the first run after deployment republishes the current slot's local set witho
 The offline image no longer contains git or git-lfs; the shared Valhalla Dockerfile takes its
 bootstrap CA bundle from a digest-pinned Alpine stage.
 
+Since backend 0.10.0 a set can also carry one gasoline and diesel file per area, listed under
+`liquid_fuels` in the catalog and handled with the same checks and retention
+([ADR 0040](0040-gasoline-and-diesel.md#offline-data)).
+
 ## Consequences
 
 Release assets have no Git LFS storage or bandwidth quota and no history accumulation.

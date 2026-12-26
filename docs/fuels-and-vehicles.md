@@ -8,10 +8,8 @@ e `fuel:lpg=yes`.
 
 Il backend importa anche `Benzina` e `Gasolio` ordinari, in €/l, senza i prodotti
 premium né l'HVO. L'app li offre dalla versione 0.40.0 e richiede il backend
-0.8.0 o successivo ([ADR 0040](adr/0040-gasoline-and-diesel.md)). I pacchetti
-offline contengono ancora solo CNG e GPL: senza server la ricerca di benzina e
-gasolio non è disponibile. Con un backend precedente l'app mostra le due voci
-disabilitate e ne spiega il motivo.
+0.8.0 o successivo ([ADR 0040](adr/0040-gasoline-and-diesel.md)). Con un backend
+precedente l'app mostra le due voci disabilitate e ne spiega il motivo.
 
 Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
 Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
@@ -68,10 +66,22 @@ mentre una riserva a gasolio non è pianificabile e l'app lo segnala.
 Cambiando carburante primario, Compass toglie le soste del vecchio carburante e
 conserva le altre se il nuovo veicolo può usarle.
 
+### Benzina e gasolio offline
+
+Dalla versione 0.42.0 l'app scarica, insieme a ogni area sottoscritta, un piccolo file
+con gli impianti di benzina e gasolio. Lo pubblica il backend 0.10.0 o successivo. Se
+l'area è già aggiornata, l'app scarica solo questo file. **Impostazioni → Routing
+offline** mostra per ogni area la data dei dati, la dimensione e se c'è un
+aggiornamento. Uno ZIP importato a mano non li contiene: scarica l'area dal catalogo.
+
+Senza server funzionano così i distributori vicini, **Sosta benzina** e **Sosta
+gasolio**. Le stazioni proposte sono distribuite lungo il percorso. Se l'area non ha
+i dati, l'app chiede di aggiornarla.
+
 Per la ricerca offline installa le aree aggiornate. Le offerte locali mostrano
 l'osservazione MIMIT e possono essere superate. Gli orari offline non sono
 valutati all'arrivo. Il piano automatico con riserve, gli orari valutati e la
-ricerca di POI e numeri civici richiedono il backend per entrambi i prodotti. Vie e
+ricerca di POI e numeri civici richiedono il backend per tutti i carburanti. Vie e
 località si cercano anche offline nelle aree con l'indice delle vie.
 
 ## Pubblicazione backend
@@ -178,6 +188,25 @@ spazio del volume database prima della migrazione e nelle settimane successive.
 La retrocessione a `0007` elimina i prezzi di benzina e gasolio e disattiva gli
 impianti che vendono solo quelli. Dopo la retrocessione esegui un refresh `cng`
 con l'immagine precedente prima di riaprire il servizio.
+
+## Pubblicare benzina e gasolio offline
+
+Con il backend 0.10.0 non serve alcuna migrazione. Dopo il deploy, il refresh `cng`
+scrive `liquid-fuel-stations.json` accanto a `fuel-stations.json`. La generazione
+settimanale crea poi un file `<area>_GGMMAAAA_liquid-fuels.json.gz` per area, lo
+carica nella prerelease `offline-packages` e lo indica in `liquid_fuels` nel
+catalogo. Se l'inventario manca, pubblica le aree senza benzina e gasolio.
+
+Il set già pubblicato per la settimana non viene modificato. I file compaiono con lo
+slot successivo oppure con una generazione manuale alla data corrente, che però fa
+riscaricare tutte le aree ai client sottoscritti. Per controllare:
+
+```bash
+curl -fsS --max-time 30 https://raw.githubusercontent.com/sickmitch/compass/refs/heads/offline-assets/offline_packages/latest.json \
+  | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("liquid_fuels"), indent=2))'
+```
+
+Attendi quattro file. Le app precedenti ignorano il campo e continuano a usare gli ZIP.
 
 ## Ripristino
 

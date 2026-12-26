@@ -1,3 +1,4 @@
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -228,9 +229,24 @@ def test_four_real_zip_exports_share_the_same_graph(tmp_path):
         "S\tw3\tVia Fuori\t0\t-10.000000\t-10.000000\t\n"
         f"S\tw4\tStrada Senza Comune\t-1\t{lat:.6f}\t{lon:.6f}\t\n"
     )
+    liquid_path = tmp_path / "liquid-fuel-stations.json"
+    liquid_path.write_text(json.dumps({
+        "schemaVersion": 1, "generatedAt": "2026-12-16T10:00:00+00:00",
+        "fuels": ["diesel", "gasoline"],
+        "stations": [
+            {"id": "2001", "latitude": lat, "longitude": lon, "fuels": ["diesel"]},
+            {"id": "2002", "latitude": 0, "longitude": 0, "fuels": ["gasoline"]},
+        ],
+    }))
     family = module.generate(
-        tmp_path, tmp_path / "export", regions, inventory_path=inventory_path, streets=streets,
+        tmp_path, tmp_path / "export", regions, inventory_path=inventory_path,
+        liquid_path=liquid_path, streets=streets,
     )
+    packed = (tmp_path / "export" / f"{regions[0]['id']}-liquid-fuels.json.gz").read_bytes()
+    assert packed[:4] == b"\x1f\x8b\x08\x00"
+    liquid = json.loads(gzip.decompress(packed))
+    assert liquid["fuels"] == ["diesel", "gasoline"]
+    assert [station["id"] for station in liquid["stations"]] == ["2001"]
     with zipfile.ZipFile(tmp_path / "export" / f"{regions[0]['id']}.zip") as package:
         inventory = package.read("fuel-stations.json")
         manifest = json.loads(package.read("manifest.json"))
@@ -257,6 +273,32 @@ def test_four_real_zip_exports_share_the_same_graph(tmp_path):
                 *(tile["path"] for tile in manifest["tiles"]),
             }
             assert all(tile["path"] in paths for tile in manifest["tiles"])
+
+
+def test_gasoline_and_diesel_files_follow_their_set(tmp_path):
+    for date in ("2026-11-14", "2026-11-21"):
+        folder = stage(tmp_path)
+        for name in module.NAMES:
+            (folder / f"{name}-liquid-fuels.json.gz").write_bytes(b"liquid " + name.encode())
+        record = publish(tmp_path, date + "T10:00:00+01:00")
+    assert set(record["files"]) == {f"{name}_21112026.zip" for name in module.NAMES}
+    assert set(record["liquid_fuels"]) == {
+        f"{name}_21112026_liquid-fuels.json.gz" for name in module.NAMES
+    }
+    module.prune(tmp_path)
+    assert len(list(tmp_path.glob("*_liquid-fuels.json.gz"))) == 4
+    assert not list(tmp_path.glob("*_14112026*"))
+
+    (tmp_path / "centro_21112026_liquid-fuels.json.gz").unlink()
+    with pytest.raises(ValueError, match="missing or changed"):
+        module.read_set(tmp_path, "21112026")
+
+
+def test_incomplete_gasoline_and_diesel_files_are_not_published(tmp_path):
+    (stage(tmp_path) / "centro-liquid-fuels.json.gz").write_bytes(b"liquid")
+    with pytest.raises(FileNotFoundError):
+        publish(tmp_path, "2026-11-21T10:00:00+01:00")
+    assert not list(tmp_path.glob("set-*.json"))
 
 
 def test_cleanup_can_resume_after_partial_deletion(tmp_path):

@@ -15,11 +15,12 @@ fun offlineDisplayName(label: String): String = label.removeSuffix(".zip")
 
 @Serializable
 data class RemoteOfflinePackage(val area: String, val label: String, val filename: String,
-    val bytes: Long, val sha256: String) {
+    val bytes: Long, val sha256: String, val liquidFuels: RemoteLiquidFuels? = null) {
     fun validate() {
         require(area in offlineAreaLabels)
         require(filename.matches(Regex("${Regex.escape(area)}_[0-9]{8}\\.zip")))
         require(bytes in 1..2_000_000_000L && sha256.matches(Regex("[a-f0-9]{64}")))
+        liquidFuels?.validate(area)
     }
 }
 
@@ -77,15 +78,23 @@ internal data class PublishedOfflineManifest(
     val created_at: String,
     val base_url: String,
     val files: Map<String, PublishedOfflineFile>,
+    /** Absent from sets published before backend 0.10.0. */
+    val liquid_fuels: Map<String, PublishedOfflineFile> = emptyMap(),
 ) {
     fun catalog(): RemoteOfflineCatalog {
         require(schema_version == 2 && files.size == offlineAreaLabels.size) { "Catalogo offline non valido" }
         val packages = offlineAreaLabels.map { (area, label) ->
             val (filename, asset) = files.entries.single { it.key.startsWith("${area}_") }
-            RemoteOfflinePackage(area, label, filename, asset.bytes, asset.sha256)
+            RemoteOfflinePackage(area, label, filename, asset.bytes, asset.sha256, liquidFuels(area))
         }
         return RemoteOfflineCatalog(graph_family, created_at, packages, base_url).also { it.validate() }
     }
+
+    /** An unusable entry only hides gasoline and diesel: the maps stay available. */
+    private fun liquidFuels(area: String): RemoteLiquidFuels? = runCatching {
+        liquid_fuels.entries.singleOrNull { it.key.startsWith("${area}_") }
+            ?.let { (name, file) -> RemoteLiquidFuels(name, file.bytes, file.sha256).also { it.validate(area) } }
+    }.getOrNull()
 }
 
 internal fun migrateOfflineSubscriptions(subscriptions: List<OfflineSubscription>): List<OfflineSubscription> {

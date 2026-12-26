@@ -26,6 +26,8 @@ class OfflineRoutingController(
     private val io = Dispatchers.IO.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + io)
     private val fuelInventories = mutableMapOf<String, OfflineFuelInventory?>()
+    /** Decoded on first use, by content hash: thousands of stations that most trips never need. */
+    private val liquidInventories = mutableMapOf<String, OfflineFuelInventory>()
     private var installed: List<InstalledOfflineDataset> = emptyList()
     @Volatile private var streetSearchFiles: List<File> = emptyList()
     private val mutableStatus = MutableStateFlow(OfflineRoutingStatus())
@@ -122,6 +124,15 @@ class OfflineRoutingController(
         }
     }
 
+    /** Adds or replaces the gasoline and diesel data of an installed area, leaving its graph alone. */
+    internal suspend fun installLiquidFuels(datasetId: String, file: File, sha256: String) = withContext(io) {
+        mutex.withLock {
+            val dataset = requireNotNull(installed.firstOrNull { it.directory.name == datasetId }) { "Area non installata" }
+            OfflineLiquidFuels.install(dataset, file, sha256)
+            publish()
+        }
+    }
+
     suspend fun removePackage(id: String) = withContext(io) {
         mutex.withLock {
             ensureActive()
@@ -152,12 +163,26 @@ class OfflineRoutingController(
         points: List<Coordinate>,
     ): List<OfflineFuelInventory> = withContext(io) {
         mutex.withLock {
-            installed.filter { fuel in fuelInventories[it.directory.name]?.fuels.orEmpty() }
-                .groupBy { it.manifest.graphFamily }.values
-                .firstOrNull { group -> points.all { point -> group.any { it.manifest.contains(point) } } }
-                ?.mapNotNull { fuelInventories[it.directory.name] }
-                .orEmpty()
+            if (fuel.isGas) return@withLock coveringAreas(points) {
+                fuelInventories[it.directory.name]?.takeIf { data -> fuel in data.fuels }
+            }
+            coveringAreas(points, ::liquidInventory)
         }
+    }
+
+    /** Data of the first compatible set whose areas, all with data, contain every point. */
+    private fun coveringAreas(
+        points: List<Coordinate>, data: (InstalledOfflineDataset) -> OfflineFuelInventory?,
+    ): List<OfflineFuelInventory> = installed.mapNotNull { dataset -> data(dataset)?.let { dataset to it } }
+        .groupBy { (dataset, _) -> dataset.manifest.graphFamily }.values
+        .firstOrNull { group -> points.all { point -> group.any { (dataset, _) -> dataset.manifest.contains(point) } } }
+        ?.map { it.second }.orEmpty()
+
+    private fun liquidInventory(dataset: InstalledOfflineDataset): OfflineFuelInventory? {
+        val entry = OfflineLiquidFuels.installed(dataset) ?: return null
+        return liquidInventories[entry.sha256] ?: runCatching { OfflineLiquidFuels.read(dataset, entry) }
+            .onFailure { log("offline_liquid_fuels_unreadable kind=${it.javaClass.simpleName}") }
+            .getOrNull()?.also { liquidInventories[entry.sha256] = it }
     }
 
     override suspend fun route(
@@ -239,15 +264,22 @@ class OfflineRoutingController(
                     runCatching { store.readFuelInventory(dataset) }.getOrNull()
             }
         }
+        val liquidFuels = installed.associate { it.directory.name to OfflineLiquidFuels.installed(it) }
+        liquidInventories.keys.retainAll(liquidFuels.values.mapNotNull { it?.sha256 }.toSet())
         streetSearchFiles = runCatching { store.streetSearchFiles(installed) }.getOrDefault(emptyList())
         mutableStatus.value = OfflineRoutingStatus(
             streetSearch = streetSearchFiles.isNotEmpty(),
-            packages = installed.map { OfflineRoutingPackage(
-                it.directory.name, subscriptions.firstOrNull { sub -> sub.datasetId == it.directory.name }
-                    ?.let { sub -> offlineAreaLabels[sub.area] } ?: offlineDisplayName(it.manifest.label), it.manifest.sourceDate, it.manifest.bytes,
-                graphSet = it.manifest.graphFamily?.take(8),
-                fuels = fuelInventories[it.directory.name]?.fuels.orEmpty(),
-            ) } + unavailable.map { OfflineRoutingPackage(it, "Pacchetto non leggibile", "", 0, usable = false) },
+            packages = installed.map {
+                val area = subscriptions.firstOrNull { sub -> sub.datasetId == it.directory.name }?.area
+                OfflineRoutingPackage(
+                    it.directory.name, area?.let(offlineAreaLabels::get) ?: offlineDisplayName(it.manifest.label),
+                    it.manifest.sourceDate, it.manifest.bytes,
+                    graphSet = it.manifest.graphFamily?.take(8),
+                    fuels = fuelInventories[it.directory.name]?.fuels.orEmpty(),
+                    area = area,
+                    liquidFuels = liquidFuels[it.directory.name],
+                )
+            } + unavailable.map { OfflineRoutingPackage(it, "Pacchetto non leggibile", "", 0, usable = false) },
             busy = busy,
             message = message,
         )
@@ -258,6 +290,9 @@ data class OfflineRoutingPackage(
     val id: String, val label: String, val sourceDate: String, val bytes: Long, val usable: Boolean = true,
     val graphSet: String? = null,
     val fuels: Set<org.compass.cng.domain.fuel.FuelType> = emptySet(),
+    /** Set only while the area is subscribed. */
+    val area: String? = null,
+    val liquidFuels: InstalledLiquidFuels? = null,
 )
 
 data class OfflineRoutingStatus(
@@ -271,6 +306,8 @@ data class OfflineRoutingStatus(
 ) {
     val ready: Boolean get() = packages.any { it.usable }
     val fuels get() = packages.flatMap { it.fuels }.toSet()
+    /** Gasoline and diesel can be searched without the server, at least in one area. */
+    val hasLiquidFuels: Boolean get() = packages.any { it.usable && it.liquidFuels != null }
 }
 
 internal fun offlineImportMessage(label: String, position: Int, count: Int, percent: Int?): String {

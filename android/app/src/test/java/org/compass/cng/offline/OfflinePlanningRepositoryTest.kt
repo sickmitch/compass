@@ -105,15 +105,14 @@ class OfflinePlanningRepositoryTest {
         assertEquals(listOf(0, 1, 2), (0..2).map(listOf(a, b)::legIndexBeforeCollapse))
     }
 
-    @Test fun gasolineOfflineReportsTheConnectionInsteadOfAskingToUpdateAreas() = runTest {
+    @Test fun everyFuelAsksToUpdateAreasThatLackItsStations() = runTest {
         available.networkChanged(false)
         val repo = OfflinePlanningRepository(online { error("network") }, local, available)
-        for ((fuel, failure) in listOf(FuelType.GASOLINE to RoutePreviewFailure.NETWORK,
-                FuelType.CNG to RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED)) {
+        for (fuel in listOf(FuelType.GASOLINE, FuelType.CNG)) {
             try {
                 kotlinx.coroutines.withContext(RoutingFuel(fuel)) { repo.nearestFuelStations(a, true, 5) }
                 fail()
-            } catch (e: RoutePreviewException) { assertEquals(failure, e.failure) }
+            } catch (e: RoutePreviewException) { assertEquals(RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED, e.failure) }
         }
     }
 

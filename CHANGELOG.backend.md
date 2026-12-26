@@ -7,6 +7,15 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- The offline publication includes a gasoline and diesel file for each area, listed in the new
+  optional `liquid_fuels` field of the public catalog
+  ([ADR 0040](docs/adr/0040-gasoline-and-diesel.md#offline-data)). The ZIPs and `files` keep their
+  format, so existing Android clients are unaffected. Android 0.42.0 and newer use the new files.
+  They appear with the first set generated after a `cng` refresh of this version. No database
+  migration is required.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

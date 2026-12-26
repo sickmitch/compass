@@ -209,8 +209,11 @@ internal fun alongRouteRevision(routeId: String, legs: List<AlongRouteLeg>): Int
     } and Int.MAX_VALUE
 
 /** Why gasoline and diesel cannot be searched now, or null when they can. */
-internal fun liquidFuelNotice(online: Boolean, backend: BackendSystemInfo?): String? = when {
-    !online -> "Benzina e gasolio richiedono il collegamento al server Compass."
+internal fun liquidFuelNotice(
+    online: Boolean, backend: BackendSystemInfo?, offlineData: Boolean = false,
+): String? = when {
+    !online -> if (offlineData) null else
+        "Benzina e gasolio richiedono il collegamento al server Compass o un’area offline aggiornata."
     // An unknown version is not a refusal: the server answers for itself.
     backend != null && !backend.supportsLiquidFuels ->
         "Il server non supporta ancora benzina e gasolio: aggiorna il backend alla versione 0.8.0."

@@ -74,7 +74,7 @@ class FuelStopScreensTest {
         }
         compose.onNodeWithText("Gasolio").performClick()
         compose.runOnIdle { assertEquals(FuelType.DIESEL, planner.uiState.value.effectiveFuelType) }
-        compose.onNodeWithText("Benzina e gasolio richiedono", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("benzina e gasolio si cercano", substring = true).assertIsDisplayed()
 
         compose.runOnIdle { planner.openVehicleProfiles() }
         button("Aggiungi veicolo").performScrollTo().performClick()

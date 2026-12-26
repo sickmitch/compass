@@ -243,10 +243,15 @@ class RoutePlannerViewModel(
         return false
     }
 
-    /** Gasoline and diesel need a reachable server that knows them; gas can use installed areas. */
+    private fun liquidNotice(allowOffline: Boolean): String? = liquidFuelNotice(
+        cngAvailable.value, mutableUiState.value.backendSystemInfo,
+        allowOffline && offlineRoutingStatus.value.hasLiquidFuels,
+    )
+
+    /** Online, gasoline and diesel need a server that knows them; offline, areas with their data. */
     private fun requireFuelServer(fuel: FuelType, allowOffline: Boolean = false): Boolean {
         if (fuel.isGas) return requireCngServer(allowOffline)
-        val notice = liquidFuelNotice(cngAvailable.value, mutableUiState.value.backendSystemInfo) ?: return true
+        val notice = liquidNotice(allowOffline) ?: return true
         mutableUiState.value = mutableUiState.value.copy(message = notice)
         return false
     }
@@ -295,8 +300,10 @@ class RoutePlannerViewModel(
                     else -> false
                 }
                 val operationFuel = state.selectedRoute?.selectedStop?.fuelType ?: state.activeStopFuel
-                val canUseLocalFuelGraph = manualFuelOperation && operationFuel.isGas &&
-                    offlineRoutingStatus.value.ready
+                val canUseLocalFuelGraph = manualFuelOperation && (
+                    if (operationFuel.isGas) offlineRoutingStatus.value.ready
+                    else offlineRoutingStatus.value.hasLiquidFuels
+                )
                 if (!available && calculatingCng && !canUseLocalFuelGraph) {
                     requestJob?.cancel()
                     mutableUiState.value = mutableUiState.value.copy(operation = null, pendingStation = null)
@@ -325,7 +332,7 @@ class RoutePlannerViewModel(
         if (state.stage != PlannerStage.FOLLOW) return
         requestJob?.cancel()
         if (!state.effectiveFuelType.isGas) {
-            liquidFuelNotice(cngAvailable.value, state.backendSystemInfo)?.let { notice ->
+            liquidNotice(allowOffline = true)?.let { notice ->
                 mutableUiState.value = state.copy(
                     nearbyFuelSearch = NearbyFuelSearch(loading = false, message = notice),
                 )

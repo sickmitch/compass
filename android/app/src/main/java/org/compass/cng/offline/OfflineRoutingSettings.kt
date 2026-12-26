@@ -131,6 +131,9 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                     val detail = listOfNotNull(
                         status,
                         "${dataset.sourceDate} · ${dataset.bytes / (1024 * 1024)} MB".takeIf { dataset.usable },
+                        liquidFuelsDetail(dataset.liquidFuels, remote.catalog.packages.firstOrNull {
+                            it.label == dataset.label
+                        }, dataset.area != null).takeIf { dataset.usable },
                     ).joinToString("\n")
                     SettingsRow(dataset.label, detail, trailing = {
                         TextButton(enabled = !busy, onClick = { pendingRemoval = dataset.id }) { Text("Rimuovi") }
@@ -168,7 +171,7 @@ private fun AreaRow(
 ) {
     val label = offlineAreaLabels.getValue(area.area)
     var menuOpen by remember { mutableStateOf(false) }
-    val size = "${area.bytes / (1024 * 1024)} MB"
+    val size = "${(area.bytes + (area.liquidFuels?.bytes ?: 0)) / (1024 * 1024)} MB"
     SettingsRow(label, if (subscribed) "$size · Aggiornamenti attivi" else size, trailing = {
         if (subscribed) {
             Box {

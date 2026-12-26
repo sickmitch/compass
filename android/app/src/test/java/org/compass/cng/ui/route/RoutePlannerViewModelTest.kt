@@ -460,6 +460,33 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun offlineAreasWithGasolineAndDieselAllowTheirStopsButNotTheAutomaticPlan() = runTest {
+        val availability = org.compass.cng.offline.BackendAvailability().apply { networkChanged(false) }
+        val vm = RoutePlannerViewModel(multiFuelRepository(), backendAvailability = availability,
+            // An older server does not matter while it is out of reach.
+            backendSystemInfoRepository = systemInfo("0.7.1"),
+            offlineRoutingStatus = MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus(
+                packages = listOf(org.compass.cng.offline.OfflineRoutingPackage("r", "Nord-Est", "fixture", 1,
+                    fuels = setOf(FuelType.CNG), liquidFuels = org.compass.cng.offline.InstalledLiquidFuels(
+                        "a".repeat(64), 1, "2026-12-26T08:00:00Z"))))))
+        runCurrent()
+        vm.addIntermediateStop()
+        vm.addCngIntermediateStop(FuelType.DIESEL)
+        assertEquals(PlannerStage.CONFIGURE_CNG, vm.uiState.value.stage)
+        vm.searchCngStations()
+        advanceUntilIdle()
+        assertEquals(PlannerStage.CNG_CANDIDATES, vm.uiState.value.stage)
+
+        vm.updateManualFuel(FuelType.DIESEL)
+        vm.openPredictiveRange()
+        vm.updateEstimatedRemainingRange("150")
+        vm.evaluatePredictiveRange()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.predictiveSuggestion)
+        assertTrue(vm.uiState.value.message!!.contains("collegamento"))
+    }
+
+    @Test
     fun dieselVehicleHasOneRangeOnlyItsOwnStopAndNoGasolineFallback() = runTest {
         val profiles = InMemoryVehicleProfileRepository()
         val repository = multiFuelRepository(

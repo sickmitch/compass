@@ -135,6 +135,8 @@ with `base_url`) on the `offline-assets` branch through the Contents API, using 
 `sha` against concurrent writers. Finally it deletes assets older than the two newest sets,
 never the set cited by the catalog; a cleanup failure is only logged as a warning.
 Verified assets are skipped on retry; incomplete or mismatched uncited ones are replaced.
+Each set also includes one small gasoline and diesel file per area, if the hourly refresh has
+produced their inventory.
 The previous local set remains available until the remote catalog is updated and the local
 catalog is switched. The same lock covers local cleanup. Allow space for the full input
 graph, extracted regional tiles, new ZIPs and the previous local set.

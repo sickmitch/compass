@@ -310,6 +310,9 @@ Ordinary car routes and waypoints work with compatible regional graph packages.
 Versioned fuel inventories in newer packages include MIMIT CNG and LPG
 stations, service modes, prices and observation times alongside the same graph.
 The importer checks the inventory size and SHA-256 before switching packages.
+Gasoline and diesel come in a separate file for each area, listed under `liquid_fuels` in the
+catalog and shown in the settings
+([ADR 0040](adr/0040-gasoline-and-diesel.md#offline-data)).
 Older installed graphs handle ordinary stops. Compass prompts for an area
 update when an offline fuel query needs a missing inventory.
 

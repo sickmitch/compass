@@ -44,7 +44,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         val catalog = refreshLocked(server)
         val subscriptions = routing.subscriptions().filter { it.owner == offlineOwner(server) }
         val pending = catalog.packages.count { item ->
-            subscriptions.any { it.area == item.area } && !isInstalled(item, subscriptions)
+            subscriptions.any { it.area == item.area } && missingBytes(item, subscriptions) > 0
         }
         mutableStatus.value = mutableStatus.value.copy(
             message = offlineCatalogMessage(catalog, subscriptions.size, pending, LocalTime.now()))
@@ -54,6 +54,10 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         sub.area == item.area && sub.sha256 == item.sha256 &&
             routing.status.value.packages.any { it.id == sub.datasetId && it.usable }
     }
+
+    private fun missingBytes(item: RemoteOfflinePackage, subscriptions: List<OfflineSubscription>): Long =
+        (if (isInstalled(item, subscriptions)) 0 else item.bytes) +
+            (missingLiquidFuels(item, subscriptions, routing.status.value.packages)?.bytes ?: 0)
 
     fun subscribe(area: String, enabled: Boolean) {
         if (enabled) manualUpdate(area) else scope.launch { guarded {
@@ -82,7 +86,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             val catalog = refreshLocked(server)
             val subscriptions = routing.subscriptions().filter { it.owner == owner }
             val selected = subscriptions.map { it.area }.toSet() + listOfNotNull(newArea)
-            val bytes = catalog.packages.filter { item -> item.area in selected && !isInstalled(item, subscriptions) }.sumOf { it.bytes }
+            val bytes = catalog.packages.filter { it.area in selected }.sumOf { missingBytes(it, subscriptions) }
             val approved = approval?.takeIf { it.owner == owner && it.bytes >= bytes }
             if (mobileConfirmationRequired(bytes) && approved == null) {
                 mutableStatus.value = mutableStatus.value.copy(confirmation = OfflineMobileConfirmation(owner, bytes, newArea))
@@ -182,7 +186,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
         check(mostRecent == null || created >= mostRecent) { "Catalogo precedente alla versione installata" }
         val directory = File(context.noBackupFilesDir, "offline-downloads/$owner").apply { mkdirs() }
         val wanted = subscriptions.map { sub -> catalog.packages.single { it.area == sub.area } }
-        val transferBytes = wanted.filterNot { isInstalled(it, subscriptions) }.sumOf { it.bytes }
+        val transferBytes = wanted.sumOf { missingBytes(it, subscriptions) }
         fun checkTransfer() {
             check(offlineOwner(connection()) == owner) { "Server cambiato: riprova" }
             if (automatic) {
@@ -193,7 +197,8 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
                 throw OfflineTransferPaused("Download in pausa: conferma l’uso dei dati mobili")
             }
         }
-        val filenames = wanted.map { it.sha256 + ".zip.part" }.toSet()
+        val filenames = wanted.flatMap { listOfNotNull(it.sha256 + ".zip.part",
+            it.liquidFuels?.let { fuels -> fuels.sha256 + OfflineAssetClient.LIQUID_FUELS_PART }) }.toSet()
         directory.listFiles()?.filter { it.name !in filenames }?.forEach { it.delete() }
         val files = linkedMapOf<String, File>()
         for (item in wanted) {
@@ -216,12 +221,37 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             }
         }
         preferences.edit().putString("$owner-asset-generation", created.toString()).apply()
+        syncLiquidFuels(owner, wanted, requireNotNull(catalog.base_url), directory, ::checkTransfer)
         directory.listFiles()?.forEach { it.delete() }
         mutableStatus.value = mutableStatus.value.copy(message = "Aree sottoscritte aggiornate")
         // A delayed Sunday build is retried; an old publication never marks this week's check done.
         val week = offlineUpdateWeek(Instant.now())
         val sunday = week.atZone(java.time.ZoneId.of("Europe/Rome")).minusDays(1).withHour(1).toInstant()
         return created >= sunday
+    }
+
+    /** Runs after the areas are committed, so a failure here never costs the user the maps. */
+    private suspend fun syncLiquidFuels(owner: String, wanted: List<RemoteOfflinePackage>, baseUrl: String,
+        directory: File, checkTransfer: () -> Unit) {
+        val subscriptions = routing.subscriptions().filter { it.owner == owner }
+        for (item in wanted) {
+            val remote = missingLiquidFuels(item, subscriptions, routing.status.value.packages) ?: continue
+            val dataset = subscriptions.firstOrNull { it.area == item.area }?.datasetId ?: continue
+            val label = offlineAreaLabels.getValue(item.area)
+            mutableStatus.value = mutableStatus.value.copy(message = "Benzina e gasolio · $label…", downloadPercent = null)
+            val file = try {
+                client.downloadLiquidFuels(remote, baseUrl, directory, checkTransfer)
+            } catch (error: java.io.IOException) {
+                throw java.io.IOException("Mappe aggiornate, benzina e gasolio no: ${error.message ?: "download interrotto"}", error)
+            }
+            try {
+                routing.installLiquidFuels(dataset, file, remote.sha256)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                throw IllegalStateException("Mappe aggiornate, dati di benzina e gasolio non utilizzabili", error)
+            }
+        }
     }
 
     fun nextAutomaticCheck(now: Instant = Instant.now()): Instant {
@@ -241,7 +271,7 @@ class OfflineAssetManager(private val context: Context, private val routing: Off
             val catalog = if (subscribed || refreshUnsubscribed) refreshLocked(server) else RemoteOfflineCatalog()
             val subscriptions = routing.subscriptions().filter { it.owner == offlineOwner(server) }
             if (deferTransfer != null && catalog.packages.any { item ->
-                subscriptions.any { it.area == item.area } && !isInstalled(item, subscriptions)
+                subscriptions.any { it.area == item.area } && missingBytes(item, subscriptions) > 0
             }) {
                 deferTransfer()
                 false

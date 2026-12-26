@@ -305,6 +305,8 @@ class OfflineDatasetStore(private val root: File) {
                         }
                     }
                     staged += candidate
+                    all().firstOrNull { it.directory.name == subscription.datasetId }
+                        ?.let { OfflineLiquidFuels.carryOver(it, candidate) }
                     val incoming = candidate.manifest.tiles.associateBy { it.path }
                     staged.filter { it.manifest.graphFamily == candidate.manifest.graphFamily }.forEach { other ->
                         other.manifest.tiles.forEach { tile ->

@@ -15,7 +15,7 @@ from compass.candidates.repository import PostgisCandidateRepository
 from compass.config import get_settings
 from compass.db import get_session
 from compass.etl.mimit import MimitParseError, parse_fuel_prices
-from compass.etl.offline_fuels import export_offline_fuels
+from compass.etl.offline_fuels import export_offline_fuels, export_offline_liquid_fuels
 from compass.etl.service import ingest_mimit, ingest_osm
 from compass.fuels import FUELS, FuelType, osm_fuel_mask
 from compass.models import (
@@ -305,6 +305,17 @@ def test_liquid_fuels_leave_gas_data_unchanged_and_downgrade_cleanly(monkeypatch
             assert _masks(session) == {"1": 5, "2": 4, "3": 8, "4": 15}
             assert _links(session) == gas_links | {"2": 2, "3": 3}
             assert _offline(session, tmp_path) == gas_offline
+
+            assert export_offline_liquid_fuels(session, tmp_path) == 4
+            liquid = json.loads((tmp_path / "liquid-fuel-stations.json").read_bytes())
+            assert liquid["fuels"] == ["diesel", "gasoline"]
+            # A station that also sells gas appears here with its liquid products only.
+            assert {row["id"]: row["fuels"] for row in liquid["stations"]} == {
+                "1": ["gasoline"], "2": ["gasoline"], "3": ["diesel"],
+                "4": ["gasoline", "diesel"],
+            }
+            for row in liquid["stations"]:
+                assert {price["fuel"] for price in row["prices"]} <= set(row["fuels"])
 
             repository = PostgisCandidateRepository(session)
             corridor = {"route_wkt": "LINESTRING(9.5 45.31,9.3 45.4,9.19 45.46,9.15 45.18)",

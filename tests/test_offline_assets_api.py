@@ -22,6 +22,8 @@ def assets(tmp_path):
         "created_at": "2026-11-22T04:00:00+01:00",
         "graph_family": "a" * 64,
         "files": files,
+        # Published beside the ZIPs since 0.10.0; this endpoint serves older apps and ignores it.
+        "liquid_fuels": {"centro_22112026_liquid-fuels.json.gz": {"bytes": 1, "sha256": "b" * 64}},
     }
     for name in ("latest.json", "set-22112026.json"):
         (tmp_path / name).write_text(json.dumps(record))

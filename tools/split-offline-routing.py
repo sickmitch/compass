@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -21,6 +22,8 @@ ATTRIBUTION = "© OpenStreetMap contributors — ODbL 1.0"
 TILE_PATH = re.compile(r"[0-2]/(?:[0-9]{3}/){1,2}[0-9]{3}\.gph")
 STREET_INDEX_HEADER = "#compass-street-index\t1\t"
 MAX_STREET_INDEX_BYTES = 64 * 1024**2
+# The client enforces the same limit while decompressing.
+MAX_LIQUID_FUEL_BYTES = 32 * 1024**2
 
 
 def inventory_digest(tiles):
@@ -90,6 +93,29 @@ def regional_street_index(path: Path, bounds) -> bytes:
     if len(data) > MAX_STREET_INDEX_BYTES:
         raise ValueError("Offline street index exceeds the regional size limit")
     return data
+
+
+def regional_fuels(inventory: dict, bounds) -> bytes:
+    """Encode only the stations inside bounds."""
+    s, w, n, e = bounds
+    stations = [
+        station for station in inventory["stations"]
+        if s <= station["latitude"] <= n and w <= station["longitude"] <= e
+    ]
+    return json.dumps(
+        {**inventory, "stations": stations},
+        separators=(",", ":"), ensure_ascii=False, allow_nan=False,
+    ).encode()
+
+
+def export_liquid_fuels(inventory: dict, output_dir: Path, regions: list[dict]) -> None:
+    """Write one reproducible gzip file per area, outside the ZIP that older clients validate."""
+    for region in regions:
+        data = regional_fuels(inventory, region["bounds"])
+        if len(data) > MAX_LIQUID_FUEL_BYTES:
+            raise ValueError("Offline gasoline and diesel inventory exceeds size limit")
+        with (output_dir / f"{region['id']}-liquid-fuels.json.gz").open("xb") as stream:
+            stream.write(gzip.compress(data, mtime=0))
 
 
 def write_region(archive, members, output, manifest, header, extras):
@@ -202,14 +228,7 @@ def export_regions(
         )
         extras = {}
         if fuel_inventory is not None:
-            regional = [
-                station for station in fuel_inventory["stations"]
-                if s <= station["latitude"] <= n and w <= station["longitude"] <= e
-            ]
-            fuel_data = json.dumps(
-                {**fuel_inventory, "stations": regional},
-                separators=(",", ":"), ensure_ascii=False, allow_nan=False,
-            ).encode()
+            fuel_data = regional_fuels(fuel_inventory, (s, w, n, e))
             if len(fuel_data) > 8 * 1024**2:
                 raise ValueError("Offline fuel inventory exceeds size limit")
             manifest["fuelInventory"] = dict(

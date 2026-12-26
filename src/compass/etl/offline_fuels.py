@@ -1,4 +1,4 @@
-"""Publish a compact, public inventory after a committed MIMIT reconciliation."""
+"""Publish compact, public inventories after a committed MIMIT reconciliation."""
 
 import json
 import os
@@ -10,11 +10,22 @@ from geoalchemy2 import Geometry
 from sqlalchemy import cast, func, select
 from sqlalchemy.orm import Session
 
-from compass.fuels import FUELS, GAS_FUEL_MASK, GAS_FUELS
+from compass.fuels import FUELS, GAS_FUELS, LIQUID_FUELS, FuelType
 from compass.models import OsmFeature, Station, StationCurrentPrice, StationOsmLink, StationPrice
 
 
 def export_offline_fuels(session: Session, directory: Path) -> int:
+    """Write CNG and LPG only: installed clients reject a package naming an unknown product."""
+    return _export(session, directory / "fuel-stations.json", GAS_FUELS)
+
+
+def export_offline_liquid_fuels(session: Session, directory: Path) -> int:
+    """Write gasoline and diesel, which are published in a separate file for each area."""
+    return _export(session, directory / "liquid-fuel-stations.json", LIQUID_FUELS)
+
+
+def _export(session: Session, target: Path, products_wanted: tuple[FuelType, ...]) -> int:
+    directory = target.parent
     point = cast(Station.location, Geometry("POINT", srid=4326))
     rows = session.execute(
         select(
@@ -32,13 +43,12 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
         .outerjoin(
             StationCurrentPrice,
             (StationCurrentPrice.station_id == Station.id)
-            & StationCurrentPrice.fuel_type.in_(GAS_FUELS),
+            & StationCurrentPrice.fuel_type.in_(products_wanted),
         )
         .outerjoin(StationPrice, StationPrice.id == StationCurrentPrice.station_price_id)
         .where(
             Station.is_active.is_(True), Station.location.is_not(None),
-            # Installed clients reject a package that names a product they do not know.
-            Station.fuel_mask.bitwise_and(GAS_FUEL_MASK) != 0,
+            Station.fuel_mask.bitwise_and(sum(FUELS[f].bit for f in products_wanted)) != 0,
         )
         .order_by(Station.mimit_station_id, StationPrice.fuel_type, StationPrice.service_mode)
     )
@@ -47,7 +57,7 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
     for row in rows:
         (key, name, town, mask, hours, phone, brand, operator,
          lat, lon, price, observed, ingested, fuel, mode) = row
-        products = [item.value for item in GAS_FUELS if mask & FUELS[item].bit]
+        products = [item.value for item in products_wanted if mask & FUELS[item].bit]
         covered.update(products)
         row = stations.setdefault(key, dict(
             id=key, name=name, municipality=town, latitude=lat, longitude=lon,
@@ -59,7 +69,7 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
                 fuel=fuel, amount=float(price), observedAt=observed.isoformat(),
                 ingestedAt=ingested.isoformat(), serviceMode=mode,
             ))
-    if not stations or len(covered) != len(GAS_FUELS):
+    if not stations or len(covered) != len(products_wanted):
         raise ValueError("Offline fuel export requires a complete MIMIT inventory")
     document = dict(
         schemaVersion=1, generatedAt=datetime.now(UTC).isoformat(),
@@ -73,7 +83,7 @@ def export_offline_fuels(session: Session, directory: Path) -> int:
             json.dump(document, output, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             output.flush()
             os.fsync(output.fileno())
-            temporary.replace(directory / "fuel-stations.json")
+            temporary.replace(target)
             directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 os.fsync(directory_fd)
