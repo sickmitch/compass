@@ -112,6 +112,7 @@ jobs:
           postgis_paths=(
             'src/*' 'tests/*' 'migrations/*' alembic.ini pyproject.toml README.md LICENSE
             'deploy/postgis/*' deploy/security/database-grants.sql 'config/postgres/*'
+            'config/valkey/*'
             'config/env/*' compose.yaml compose.services.yaml .env.example
             scripts/restore-postgis.sh
           )
@@ -240,6 +241,21 @@ jobs:
               -c 'SHOW shared_buffers; SHOW max_parallel_workers')" = $'1GB\n2'
           port=$(docker port compass-ci-postgis 5432/tcp)
           export TEST_DATABASE_URL="postgresql+psycopg://postgres:$POSTGRES_PASSWORD@127.0.0.1:${port##*:}/compass_ci_test"
+          # The deployed image and configuration, so that the tests cover them too.
+          VALKEY_PASSWORD="$(openssl rand -hex 32)"
+          export VALKEY_PASSWORD
+          echo "::add-mask::$VALKEY_PASSWORD"
+          docker network create compass-backend
+          docker compose --env-file .env.example run --detach --rm --no-deps \
+            --name compass-ci-valkey --publish 127.0.0.1::6379 valkey
+          trap 'docker stop compass-ci-valkey compass-ci-postgis >/dev/null' EXIT
+          for attempt in {1..30}; do
+            if docker exec compass-ci-valkey sh /etc/compass/valkey/healthcheck.sh; then break; fi
+            sleep 1
+          done
+          docker exec compass-ci-valkey sh /etc/compass/valkey/healthcheck.sh
+          port=$(docker port compass-ci-valkey 6379/tcp)
+          export TEST_VALKEY_URL="valkey://:$VALKEY_PASSWORD@127.0.0.1:${port##*:}/0"
           pytest -q -m integration
           DATABASE_URL="$TEST_DATABASE_URL" alembic upgrade head
           psql_ci() { docker exec -i compass-ci-postgis psql -X -At -v ON_ERROR_STOP=1 -U postgres -d compass_ci_test "$@"; }
@@ -405,6 +421,13 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      - name: Scan the configured Valkey image
+        if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          image=$(docker compose --env-file .env.example -f compose.yaml config --images valkey)
+          docker pull --quiet "$image"
+          .security-tools/grype "docker:$image" --fail-on high
       - name: Scan the configured PostGIS image
         if: always() && steps.build.outcome == 'success'
         shell: bash

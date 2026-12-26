@@ -7,13 +7,42 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- The API runs one process per CPU of its container
+  ([capacity](docs/deployment.md#capacity-of-the-api-processes),
+  [ADR 0041](docs/adr/0041-scalable-api-and-shared-state.md)). `API_WORKERS` forces a number.
+- A new `valkey` service (`compass-valkey`) holds search sessions, per-minute budgets and concurrency
+  slots, shared by every process. **Set `VALKEY_PASSWORD` in the private `.env` before
+  deploying** ([shared state](docs/deployment.md#shared-state)).
+- A busy server lets requests wait up to 5 seconds (`SECURITY_QUEUE_SECONDS`) before a 429.
+- `scripts/resource-profile.py` prints container limits that use the whole host.
+
+### Changed
+
+- The number of simultaneous requests follows the live API processes, 8 each. A
+  `SECURITY_CONCURRENCY` already set in `.env` still fixes the total.
+- Valhalla threads follow its CPU quota unless `VALHALLA_RUNTIME_THREADS` is set.
+- `DATABASE_POOL_SIZE` is computed from `DATABASE_CONNECTIONS` (40 per container) unless set.
+- The watchdog container is named `compass-watchdog`, and the watchdog monitors `valkey`.
+- Search metrics count all processes. `sessions_abandoned` is always 0, because expired sessions are
+  no longer collected by the API.
+
+### Fixed
+
+- Repeating a failed destination search with the same revision asks the provider again instead of
+  returning older suggestions.
+
+The API contract and the database schema are unchanged. The `security_leases` table is no longer
+used and stays in place, so a rollback to 0.10.1 needs no migration.
+
 ## [0.10.1] - 2026-12-26
 
 ### Added
 
 - `DATABASE_POOL_SIZE`, `DATABASE_POOL_TIMEOUT_SECONDS`, `SECURITY_DATABASE_POOL_SIZE`,
   `VALHALLA_MAX_CONNECTIONS` and `API_LIMIT_CONCURRENCY` set the
-  [capacity of the API process](docs/deployment.md#capacity-of-the-api-process). The defaults keep
+  [capacity of the API process](docs/deployment.md#capacity-of-the-api-processes). The defaults keep
   the previous values. `SECURITY_CONCURRENCY` and `SECURITY_USER_CONCURRENCY` accept higher values.
 - `scripts/stress-plans.py` measures simultaneous CNG and LPG plans
   ([load testing](docs/load-testing.md)).

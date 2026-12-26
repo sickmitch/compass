@@ -6,12 +6,13 @@ import json
 import time
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, replace
 from math import asin, cos, isfinite, radians, sin, sqrt
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
 import httpx
+from pydantic import TypeAdapter
 
 from compass.candidates.geometry import decode_polyline6, encode_polyline5
 from compass.routing.domain import (
@@ -32,7 +33,8 @@ from compass.search.destination_domain import (
     ResolvedDestinationSelection,
     StaleDestinationSelectionError,
 )
-from compass.search.destination_service import PerUserRequestLimiter
+from compass.search.destination_service import PublishedMetrics
+from compass.shared_state import MemoryState, Record, SharedState
 
 GOOGLE_SEARCH_ALONG_ROUTE_FIELD_MASK = ",".join(
     (
@@ -253,12 +255,11 @@ class AlongRouteSearchMetrics:
     candidate_routing_errors: int = 0
     candidates_timed_out: int = 0
 
-    def snapshot(self) -> dict[str, int]:
-        return {item.name: int(getattr(self, item.name)) for item in fields(self)}
-
 
 @dataclass(slots=True)
 class _AlongRouteSession:
+    """What every API process must know about one search. It is stored as JSON until it expires."""
+
     route_id: str
     route_revision: int
     route_fingerprint: str
@@ -268,10 +269,19 @@ class _AlongRouteSession:
     full_search: bool
     results: dict[str, AlongRouteProviderResult] = field(default_factory=dict)
     page_tokens: dict[str, str] = field(default_factory=dict)
-    updated_at: float = field(default_factory=time.monotonic)
     concluded_refs: set[str] = field(default_factory=set)
     last_response: AlongRouteSearchResponse | None = None
-    completion: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+_SESSION = TypeAdapter(_AlongRouteSession)
+
+
+def _load_session(record: Record) -> _AlongRouteSession | None:
+    return _SESSION.validate_json(record.value) if record.value else None
+
+
+def _session_key(owner: str, session_id: str) -> str:
+    return f"along-route:{owner}:{session_id}"
 
 
 class AlongRouteSearchService:
@@ -289,21 +299,24 @@ class AlongRouteSearchService:
         candidate_evaluation_timeout_seconds: float = 20,
         recovery_call_limit: int = 2,
         minimum_eligible_results: int = 3,
+        shared: SharedState | None = None,
     ) -> None:
         self._provider = provider
         self._max_geometry_points = max_geometry_points
         self._max_encoded_polyline_chars = max_encoded_polyline_chars
         self._session_ttl_seconds = session_ttl_seconds
         self._slots = asyncio.Semaphore(max_concurrency)
-        self._limiter = PerUserRequestLimiter(requests_per_user_minute)
+        self._requests_per_minute = requests_per_user_minute
         self._minimum_query_characters = minimum_query_characters
         self._candidate_evaluation_limit = candidate_evaluation_limit
         self._candidate_evaluation_timeout_seconds = candidate_evaluation_timeout_seconds
         self._recovery_call_limit = recovery_call_limit
         self._minimum_eligible_results = minimum_eligible_results
-        self._sessions: dict[tuple[str, str], _AlongRouteSession] = {}
-        self._lock = asyncio.Lock()
+        self._shared = shared or MemoryState()
+        # First pages being searched by this process, joined by identical requests.
+        self._searching: dict[tuple[str, int], asyncio.Event] = {}
         self.metrics = AlongRouteSearchMetrics()
+        self.published_metrics = PublishedMetrics(self._shared, "along-route", self.metrics)
 
     async def search(
         self,
@@ -311,6 +324,24 @@ class AlongRouteSearchService:
         request: AlongRouteSearchRequest,
         *,
         routing_provider: RoutingProvider | None = None,
+    ) -> AlongRouteSearchResponse:
+        flight = (_session_key(owner, request.session_id), request.revision)
+        completion = asyncio.Event()
+        try:
+            return await self._search(owner, request, flight, completion, routing_provider)
+        finally:
+            if self._searching.get(flight) is completion:
+                del self._searching[flight]
+            completion.set()
+            await self.published_metrics.publish()
+
+    async def _search(
+        self,
+        owner: str,
+        request: AlongRouteSearchRequest,
+        flight: tuple[str, int],
+        completion: asyncio.Event,
+        routing_provider: RoutingProvider | None,
     ) -> AlongRouteSearchResponse:
         _require_uuid4(request.session_id)
         query = request.query.strip()
@@ -324,14 +355,15 @@ class AlongRouteSearchService:
             max_points=self._max_geometry_points,
             max_encoded_chars=self._max_encoded_polyline_chars,
         )
-        await self._collect_expired()
-        if not await self._limiter.acquire(owner):
+        if not await self._shared.allow(
+            "along-route-rate:" + owner, self._requests_per_minute, 60
+        ):
             self.metrics.rate_limited += 1
             raise DestinationRateLimitedError(60)
-        key = (owner, request.session_id)
+        key = flight[0]
         wait_for: asyncio.Event | None = None
-        async with self._lock:
-            session = self._sessions.get(key)
+        async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+            session = _load_session(record)
             if request.page_cursor is None:
                 if session is not None and request.revision < session.query_revision:
                     raise StaleDestinationSelectionError("along-route query revision is stale")
@@ -359,7 +391,8 @@ class AlongRouteSearchService:
                     and session.query == query
                     and session.route_fingerprint == fingerprint
                 ):
-                    wait_for = session.completion
+                    # Another process may be searching too: then both ask the provider.
+                    wait_for = self._searching.get(flight)
                 else:
                     session = _AlongRouteSession(
                         route_id=route.route_id,
@@ -370,7 +403,9 @@ class AlongRouteSearchService:
                         language=request.language,
                         full_search=request.full_search,
                     )
-                    self._sessions[key] = session
+                    record.value = _SESSION.dump_json(session)
+                if wait_for is None:
+                    self._searching[flight] = completion
                 page_token = None
             else:
                 if session is None or not _session_matches(session, request, fingerprint, query):
@@ -380,38 +415,34 @@ class AlongRouteSearchService:
                     raise StaleDestinationSelectionError("pagination cursor is stale")
         if wait_for is not None:
             await wait_for.wait()
-            async with self._lock:
-                current = self._sessions.get(key)
-                if current is session and current.last_response is not None:
-                    return current.last_response
+            async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+                current = _load_session(record)
+            if (
+                current is not None
+                and _session_matches(current, request, fingerprint, query)
+                and current.last_response is not None
+            ):
+                return current.last_response
             raise DestinationSearchUnavailableError("coalesced along-route search failed")
         query_intent = classify_waypoint_query(query)
         use_global_search = query_intent == "specific" or (
             query_intent == "ambiguous" and request.full_search
         )
         provider_polyline = None if use_global_search else encoded
-        try:
-            provider_response = await self._provider_search(
-                query=query,
-                language=request.language,
-                encoded_polyline5=provider_polyline,
-                page_token=page_token,
-            )
-        except Exception:
-            session.completion.set()
-            raise
+        provider_response = await self._provider_search(
+            query=query,
+            language=request.language,
+            encoded_polyline5=provider_polyline,
+            page_token=page_token,
+        )
         next_page_token = provider_response.next_page_token
-        try:
-            evaluated_results = await self._evaluate_candidates(
-                provider_response.results,
-                route=route,
-                query_intent=query_intent,
-                routing_provider=routing_provider,
-                preserve_over_budget=use_global_search,
-            )
-        except Exception:
-            session.completion.set()
-            raise
+        evaluated_results = await self._evaluate_candidates(
+            provider_response.results,
+            route=route,
+            query_intent=query_intent,
+            routing_provider=routing_provider,
+            preserve_over_budget=use_global_search,
+        )
         if (
             not use_global_search
             and _has_time_policy(route)
@@ -508,24 +539,11 @@ class AlongRouteSearchService:
                     ),
                 )
             )
-        async with self._lock:
-            current = self._sessions.get(key)
-            if current is not session or not _session_matches(current, request, fingerprint, query):
-                self.metrics.stale_responses_discarded += 1
-                session.completion.set()
-                raise StaleDestinationSelectionError("along-route response is stale")
-            for result in evaluated_results:
-                current.results.setdefault(result.suggestion.provider_ref, result)
-            if request.page_cursor is not None:
-                current.page_tokens.pop(request.page_cursor, None)
-            next_cursor = None
-            if next_page_token is not None:
-                next_cursor = hashlib.sha256(
-                    f"{fingerprint}:{query}:{request.revision}:{time.monotonic_ns()}".encode()
-                ).hexdigest()[:32]
-                current.page_tokens = {next_cursor: next_page_token}
-            current.updated_at = time.monotonic()
-        self.metrics.results_returned += len(evaluated_results)
+        next_cursor = None
+        if next_page_token is not None:
+            next_cursor = hashlib.sha256(
+                f"{fingerprint}:{query}:{request.revision}:{time.monotonic_ns()}".encode()
+            ).hexdigest()[:32]
         mode = (
             "global_specific"
             if use_global_search
@@ -552,10 +570,21 @@ class AlongRouteSearchService:
                 else ROUTE_BIAS_LIMITATION
             ),
         )
-        async with self._lock:
-            if self._sessions.get(key) is session and request.page_cursor is None:
-                session.last_response = response
-                session.completion.set()
+        async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+            current = _load_session(record)
+            if current is None or not _session_matches(current, request, fingerprint, query):
+                self.metrics.stale_responses_discarded += 1
+                raise StaleDestinationSelectionError("along-route response is stale")
+            for result in evaluated_results:
+                current.results.setdefault(result.suggestion.provider_ref, result)
+            if request.page_cursor is not None:
+                current.page_tokens.pop(request.page_cursor, None)
+            else:
+                current.last_response = response
+            if next_cursor is not None:
+                current.page_tokens = {next_cursor: next_page_token}
+            record.value = _SESSION.dump_json(current)
+        self.metrics.results_returned += len(evaluated_results)
         return response
 
     async def _provider_search(
@@ -742,8 +771,10 @@ class AlongRouteSearchService:
         )
         if current_fingerprint != route_fingerprint:
             raise StaleDestinationSelectionError("route changed after the search")
-        async with self._lock:
-            session = self._sessions.get((owner, session_id))
+        async with self._shared.exclusive(
+            _session_key(owner, session_id), self._session_ttl_seconds
+        ) as record:
+            session = _load_session(record)
             if session is None or (
                 session.query_revision != revision
                 or session.route_id != route_id
@@ -756,21 +787,12 @@ class AlongRouteSearchService:
                 raise StaleDestinationSelectionError("place was not returned by this search")
             first_resolution = provider_ref not in session.concluded_refs
             session.concluded_refs.add(provider_ref)
-            session.updated_at = time.monotonic()
+            record.value = _SESSION.dump_json(session)
         if first_resolution:
             self.metrics.resolutions_succeeded += 1
+            await self.published_metrics.publish()
         selection = result.selection
         return selection, NavigationTarget(selection.coordinate, selection.provider_ref)
-
-    async def _collect_expired(self) -> None:
-        now = time.monotonic()
-        async with self._lock:
-            for key in [
-                key
-                for key, session in self._sessions.items()
-                if now - session.updated_at >= self._session_ttl_seconds
-            ]:
-                self._sessions.pop(key, None)
 
 
 def build_google_route_polyline(

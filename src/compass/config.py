@@ -17,9 +17,10 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://compass:compass-local-only@localhost:5432/compass"
     # Production connections of each API process. Admission has its own pool.
-    database_pool_size: int = Field(default=8, ge=1, le=1_000)
+    # compass.runtime replaces 0 with a share of the connections of the container.
+    database_pool_size: int = Field(default=0, ge=0, le=1_000)
     database_pool_timeout_seconds: float = Field(default=3, gt=0, le=60)
-    security_database_pool_size: int = Field(default=4, ge=1, le=100)
+    security_database_pool_size: int = Field(default=2, ge=1, le=100)
     environment: Literal["development", "production"] = "development"
     auth_mode: Literal["basic", "oidc"] = "basic"
     oidc_issuer: str = ""
@@ -39,7 +40,14 @@ class Settings(BaseSettings):
     security_routing_per_minute: int = Field(default=30, ge=1, le=1000)
     security_search_per_minute: int = Field(default=30, ge=1, le=1000)
     security_google_daily_budget: int = Field(default=10000, ge=1, le=1000000)
-    security_concurrency: int = Field(default=8, ge=1, le=10_000)
+    # 0 follows the live API processes: each one adds security_concurrency_per_process.
+    security_concurrency: int = Field(default=0, ge=0, le=10_000)
+    security_concurrency_per_process: int = Field(default=8, ge=1, le=1_000)
+    # How long, and for how many requests of a process, a busy server makes callers wait.
+    security_queue_seconds: float = Field(default=5, ge=0, le=60)
+    security_queue_length: int = Field(default=64, ge=0, le=10_000)
+    shared_state_url: SecretStr = SecretStr("")
+    shared_state_connections: int = Field(default=64, ge=1, le=10_000)
     security_user_concurrency: int = Field(default=2, ge=1, le=1_000)
     security_request_timeout_seconds: int = Field(default=90, ge=1, le=300)
     security_max_body_bytes: int = Field(default=2097152, ge=1024, le=8388608)
@@ -263,6 +271,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Security limits require a security_identity_key of at least 32 characters"
             )
+        shared_state = urlsplit(self.shared_state_url.get_secret_value())
+        if self.security_limits_enabled and not shared_state.hostname:
+            raise ValueError("Security limits require shared_state_url")
+        if shared_state.hostname and shared_state.scheme not in {"valkey", "valkeys"}:
+            raise ValueError("shared_state_url must use valkey:// or valkeys://")
         for entry in filter(None, self.security_trusted_proxies.split(",")):
             try:
                 network = ip_network(entry.strip(), strict=False)
@@ -277,6 +290,8 @@ class Settings(BaseSettings):
                 raise ValueError("Production requires a separate administrative role")
             if not self.security_limits_enabled:
                 raise ValueError("Production requires shared security limits")
+            if len(shared_state.password or "") < 24:
+                raise ValueError("Production requires a shared_state_url with a long password")
             from sqlalchemy.engine import make_url
 
             try:

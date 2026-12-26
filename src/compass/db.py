@@ -16,7 +16,7 @@ def create_database_engine(
         options = {"connect_args": {
             "connect_timeout": 5,
             "options": "-c statement_timeout=15000 -c lock_timeout=3000",
-        }, "pool_size": pool_size or settings.database_pool_size, "max_overflow": 0,
+        }, "pool_size": pool_size or settings.database_pool_size or 8, "max_overflow": 0,
             "pool_timeout": settings.database_pool_timeout_seconds}
     return create_engine(database_url or settings.database_url, pool_pre_ping=True,
                          hide_parameters=True, **options)

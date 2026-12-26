@@ -114,15 +114,15 @@ def test_coordinated_recovery_only_after_three_failures(lab, anomaly):
 
     lab.ticks(1)
     assert lab.watchdog.phase == "RECOVERING"
-    expected_stops = ["scheduled-updates", "api", "valhalla", "db"]
+    expected_stops = ["scheduled-updates", "api", "valhalla", "valkey", "db"]
     if anomaly in {"exited", "missing"}:
         expected_stops.remove("api")
     assert lab.docker.stopped == expected_stops
-    assert lab.docker.started == ["db", "valhalla"]
+    assert lab.docker.started == ["db", "valkey", "valhalla"]
     assert lab.docker.missing_checks == (["api"] if anomaly == "missing" else [])
 
     lab.ticks(1)
-    assert lab.docker.started == ["db", "valhalla", "api", "scheduled-updates"]
+    assert lab.docker.started == ["db", "valkey", "valhalla", "api", "scheduled-updates"]
     lab.ticks(2)
     assert lab.watchdog.phase == "RECOVERING"
     lab.ticks(1)
@@ -176,7 +176,7 @@ def test_failed_recovery_is_persistent_and_notifies_once(lab):
     lab.restart()
     lab.ticks(40)
     assert lab.watchdog.phase == "FAILED"
-    assert len(lab.docker.stopped) == 4
+    assert len(lab.docker.stopped) == 5
     lab.telegram.send.assert_called_once()
 
 
@@ -220,7 +220,7 @@ def test_telegram_retry_is_persistent_and_never_restarts_again(lab):
     lab.ticks(12)
     assert lab.telegram.send.call_count == 2
     assert lab.watchdog.journal.state["outbox"][0]["state"] == "sent"
-    assert len(lab.docker.stopped) == 4
+    assert len(lab.docker.stopped) == 5
 
 
 def test_telegram_unknown_delivery_after_restart_is_not_resent(lab):
@@ -248,7 +248,7 @@ def test_stabilization_rearms_after_ten_consecutive_minutes(lab):
     lab.docker.put("api", "unhealthy")
     lab.ticks(3)
     assert lab.watchdog.phase == "RECOVERING"
-    assert len(lab.docker.stopped) == 8
+    assert len(lab.docker.stopped) == 10
 
 
 def test_maintenance_suspends_recovery_after_restart(lab):

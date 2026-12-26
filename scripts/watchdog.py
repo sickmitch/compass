@@ -346,6 +346,8 @@ class Watchdog:
                 continue
             if name in {"api", "scheduled-updates"} and not snapshot["db"].ready:
                 continue
+            if name == "api" and not snapshot["valkey"].ready:
+                continue
             if name == "scheduled-updates" and not snapshot["valhalla"].ready:
                 continue
             if self.journal.maintenance.exists() or self.remaining() <= 0:

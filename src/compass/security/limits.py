@@ -1,14 +1,24 @@
-"""PostgreSQL admission budgets, shared across workers/restarts. No location data."""
+"""Admission budgets and concurrency, shared by every API process. No location data.
+
+Budgets of a minute and concurrency slots change several times for each request and live in the
+shared state. The daily Google budget limits spending, so it stays in PostgreSQL and survives a
+restart of the shared state.
+"""
 
 import asyncio
 import hashlib
 import hmac
-import uuid
+import random
+import time
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 
 from sqlalchemy import text
+
+from compass.shared_state import SharedStateUnavailable, ValkeyState
+
+DURABLE_SECONDS = 86400
 
 
 class LimitExceeded(Exception):
@@ -29,37 +39,36 @@ class Budget:
 
 @dataclass(frozen=True)
 class Slot:
+    """A concurrency limit. With ``per_process`` it grows with the live API processes."""
+
     key: str
     limit: int
+    per_process: int = 0
+    # Wait briefly for a free slot instead of refusing at once.
+    waits: bool = False
 
 
-class PostgresLimits:
+@dataclass(frozen=True)
+class Lease:
+    token: str
+    slots: tuple[str, ...]
+
+
+class PostgresBudgets:
+    """Budgets that must survive a restart."""
+
     def __init__(self, engine):
         self.engine = engine
 
-    async def acquire(self, budgets=(), slots=(), ttl=120):
-        try:
-            return await asyncio.to_thread(self._acquire, budgets, slots, ttl)
-        except LimitExceeded:
-            raise
-        except Exception as error:
-            raise LimitsUnavailable from error
-
-    def _acquire(self, budgets, slots, ttl):
-        token = str(uuid.uuid4())
+    def acquire(self, budgets):
         with self.engine.begin() as conn:
             conn.execute(text("SET LOCAL statement_timeout = '3000ms'"))
             conn.execute(text("SET LOCAL lock_timeout = '1000ms'"))
-            conn.execute(text("SELECT pg_advisory_xact_lock(741192003)"))
             now = int(
                 conn.execute(text("SELECT extract(epoch FROM clock_timestamp())")).scalar_one()
             )
-            # Only ephemeral metadata from this subsystem; no business data retention changes.
-            conn.execute(text("DELETE FROM security_leases WHERE expires_at <= :now"), {"now": now})
-            conn.execute(
-                text("DELETE FROM security_budgets WHERE expires_at <= :now"), {"now": now}
-            )
-            for budget in budgets:
+            # Always in the same order, so that two requests cannot block each other.
+            for budget in sorted(budgets, key=lambda item: item.key):
                 bucket = now // budget.seconds
                 used = conn.execute(
                     text("""
@@ -77,43 +86,85 @@ class PostgresLimits:
                     },
                 ).scalar_one()
                 if used > budget.limit:
+                    # Leaving the transaction with an error returns what it already counted.
                     raise LimitExceeded((bucket + 1) * budget.seconds - now)
-            for slot in slots:
-                used = conn.execute(
-                    text("SELECT count(*) FROM security_leases WHERE key=:key"), {"key": slot.key}
-                ).scalar_one()
-                if used >= slot.limit:
-                    raise LimitExceeded(5)
-            for slot in slots:
-                conn.execute(
-                    text("""
-                    INSERT INTO security_leases (key, token, expires_at)
-                    VALUES (:key, :token, :expires)
-                """),
-                    {"key": slot.key, "token": token, "expires": now + ttl},
-                )
-        return token if slots else None
+                if used == 1:
+                    conn.execute(
+                        text("DELETE FROM security_budgets WHERE expires_at <= :now"), {"now": now}
+                    )
 
-    async def release(self, token):
+
+class SharedLimits:
+    def __init__(self, state: ValkeyState, durable: PostgresBudgets, *, queue_seconds: float = 0,
+                 queue_length: int = 0):
+        self.state = state
+        self.durable = durable
+        self.queue_seconds = queue_seconds
+        self.queue_length = queue_length
+        self._waiting = 0
+
+    async def acquire(self, budgets=(), slots=(), ttl=120) -> Lease | None:
+        """Take every budget and slot, or raise and leave them unchanged."""
+        lasting = [budget for budget in budgets if budget.seconds >= DURABLE_SECONDS]
+        brief = [(b.key, b.limit, b.seconds) for b in budgets if b.seconds < DURABLE_SECONDS]
+        taken = [(slot.key, slot.limit, slot.per_process) for slot in slots]
         try:
-            await asyncio.to_thread(self._release, token)
+            lease = await self._acquire(brief, taken, slots, ttl) if brief or taken else None
+            if lasting:
+                try:
+                    await asyncio.to_thread(self.durable.acquire, lasting)
+                except Exception:
+                    if lease is not None and slots:
+                        await self.release(lease)
+                    raise
+        except LimitExceeded:
+            raise
         except Exception as error:
             raise LimitsUnavailable from error
+        return lease if slots else None
 
-    def _release(self, token):
-        with self.engine.begin() as conn:
-            conn.execute(text("SET LOCAL statement_timeout = '3000ms'"))
-            conn.execute(text("DELETE FROM security_leases WHERE token=:token"), {"token": token})
+    async def _acquire(self, budgets, taken, slots, ttl) -> Lease:
+        deadline = time.monotonic() + self.queue_seconds
+        queued = False
+        try:
+            while True:
+                result, detail, token = await self.state.acquire(budgets, taken, ttl)
+                if result == "ok":
+                    return Lease(token, tuple(slot.key for slot in slots))
+                if result == "budget":
+                    raise LimitExceeded(detail)
+                if not slots[detail - 1].waits or time.monotonic() >= deadline:
+                    raise LimitExceeded(5)
+                if not queued:
+                    if self._waiting >= self.queue_length:
+                        raise LimitExceeded(5)
+                    self._waiting += 1
+                    queued = True
+                await asyncio.sleep(random.uniform(0.05, 0.2))  # noqa: S311 - spreads retries
+        finally:
+            if queued:
+                self._waiting -= 1
+
+    async def release(self, lease: Lease) -> None:
+        try:
+            await self.state.release(lease.token, lease.slots)
+        except SharedStateUnavailable as error:
+            raise LimitsUnavailable from error
 
 
 @lru_cache
 def get_limits():
     from compass.config import get_settings
     from compass.db import create_database_engine
+    from compass.shared_state import get_shared_state
 
+    settings = get_settings()
     # Its own pool: queries that keep the main one busy must not turn into refused requests.
-    return PostgresLimits(
-        create_database_engine(pool_size=get_settings().security_database_pool_size)
+    return SharedLimits(
+        get_shared_state(),
+        PostgresBudgets(create_database_engine(pool_size=settings.security_database_pool_size)),
+        queue_seconds=settings.security_queue_seconds,
+        queue_length=settings.security_queue_length,
     )
 
 

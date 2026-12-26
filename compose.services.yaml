@@ -52,6 +52,33 @@ services:
     mem_limit: ${POSTGRES_MEMORY:-4g}
     cpus: ${POSTGRES_CPUS:-3.0}
 
+  valkey:
+    <<: *restricted-service
+    container_name: compass-valkey
+    # Search sessions, budgets and leases of the API. In memory only: nothing is stored on disk.
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+    entrypoint: ["sh", "/etc/compass/valkey/start.sh"]
+    command: []
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?Set a long random shared state password}
+      VALKEY_MAXMEMORY: ${VALKEY_MAXMEMORY:-192mb}
+    healthcheck:
+      test: ["CMD", "sh", "/etc/compass/valkey/healthcheck.sh"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - ./config/valkey:/etc/compass/valkey:ro
+    restart: unless-stopped
+    networks:
+      - compass-backend
+    user: "999:1000"
+    tmpfs: ["/tmp:size=1m,noexec,nosuid,nodev", "/data:size=1m,noexec,nosuid,nodev"]
+    pids_limit: ${VALKEY_PIDS_LIMIT:-64}
+    mem_limit: ${VALKEY_MEMORY:-256m}
+    cpus: ${VALKEY_CPUS:-1.0}
+
   migrate:
     <<: *restricted-service
     profiles: ["jobs"]
@@ -86,9 +113,12 @@ services:
       HTTP_USER_AGENT: *http-user-agent
       DATABASE_URL: ${RUNTIME_DATABASE_URL:?Set a least-privilege runtime DSN}
       SECURITY_IDENTITY_KEY: ${SECURITY_IDENTITY_KEY:?Set a random shared admission HMAC key}
+      SHARED_STATE_URL: ${SHARED_STATE_URL:-valkey://:${VALKEY_PASSWORD:?Set a long random shared state password}@valkey:6379/0}
       GOOGLE_PLACES_API_KEY: ${GOOGLE_PLACES_API_KEY:-}
     depends_on:
       db:
+        condition: service_healthy
+      valkey:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "/etc/compass/api/healthcheck.py"]
@@ -111,7 +141,7 @@ services:
     command: ["sh", "/etc/compass/api/serve.sh"]
     user: "10001:10001"
     tmpfs: ["/tmp:size=64m,noexec,nosuid,nodev"]
-    pids_limit: ${API_PIDS_LIMIT:-128}
+    pids_limit: ${API_PIDS_LIMIT:-512}
     mem_limit: ${API_MEMORY:-1536m}
     cpus: ${API_CPUS:-3.0}
 
@@ -290,6 +320,7 @@ services:
     cpus: ${SCHEDULER_CPUS:-0.5}
 
   watchdog:
+    container_name: compass-watchdog
     <<: *restricted-service
     profiles: ["routing"]
     image: *scheduler-image
