@@ -1,7 +1,5 @@
-import heapq
 from dataclasses import replace
-from datetime import datetime, timedelta
-from itertools import count
+from datetime import timedelta
 
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -22,7 +20,6 @@ from compass.detours.service import evaluate_cng_detours
 from compass.fuels import GAS_FUELS
 from compass.navigation.domain import DEFAULT_CNG_REFUEL_DWELL_SECONDS
 from compass.predictive.domain import (
-    MAX_CNG_ITINERARY_STOPS,
     GasolineFallback,
     PredictiveCandidatesRequest,
     PredictiveCandidatesResult,
@@ -38,9 +35,6 @@ from compass.predictive.itinerary_search import ItinerarySearchLimits, search_it
 from compass.predictive.legs import (
     ItineraryPath,
     MatrixStats,
-    cross_leg_cost,
-    follows_waypoint_order,
-    matrix_block,
     station_is_allowed,
 )
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
@@ -73,7 +67,7 @@ async def evaluate_predictive_cng_candidates(
     base_route: BaseRoute | None = None,
     waypoint_route: WaypointRoute | None = None,
     mandatory_waypoints: tuple[Coordinate, ...] = (),
-    liquid_search_limits: ItinerarySearchLimits | None = None,
+    search_limits: ItinerarySearchLimits | None = None,
 ) -> PredictiveCandidatesResult:
     if dwell_seconds_per_refueling_stop < 0:
         raise ValueError("refuelling dwell must not be negative")
@@ -144,49 +138,30 @@ async def evaluate_predictive_cng_candidates(
     liquid_fuel = network_request.corridor_request.fuel_type not in GAS_FUELS
     search_exhausted = True
     labels_explored = 0
-    if not destination_reachable and first_eligible and liquid_fuel:
-        search = await search_itinerary(
-            provider,
-            candidates=network.candidates,
-            first_eligible=first_eligible,
-            departure_at=network_request.departure_at,
-            full_usable_range_km=full_usable_range_km,
-            enrichments=enrichments,
-            ranking_policy=ranking_policy,
-            include_closed=request.ranked_request.include_closed,
-            dwell_seconds_per_refueling_stop=dwell_seconds_per_refueling_stop,
-            costing=network_request.corridor_request.route.costing,
-            batch_size=detour_policy.matrix_batch_size,
-            allow_highways=network_request.corridor_request.route.allow_highways,
-            waypoint_route=waypoint_route,
-            limits=liquid_search_limits or ItinerarySearchLimits(),
-        )
-        path, matrix_stats = search.path, search.matrix_stats
-        search_exhausted, labels_explored = search.exhausted, search.labels_explored
-    elif not destination_reachable and first_eligible:
-        path = _one_stop_path(first_eligible, network.candidates, full_usable_range_km)
-        if path is None and len(network.candidates) > 1:
-            pairwise_costs, matrix_stats = await _pairwise_candidate_costs(
+    if not destination_reachable and first_eligible:
+        if not liquid_fuel:
+            path = _one_stop_path(first_eligible, network.candidates, full_usable_range_km)
+        if path is None:
+            limits = search_limits or ItinerarySearchLimits()
+            search = await search_itinerary(
                 provider,
-                network.candidates,
-                costing=network_request.corridor_request.route.costing,
-                batch_size=detour_policy.matrix_batch_size,
-                departure_at=network_request.departure_at,
-                allow_highways=network_request.corridor_request.route.allow_highways,
-                waypoint_route=waypoint_route,
-            )
-            path = _search_complete_itinerary(
                 candidates=network.candidates,
                 first_eligible=first_eligible,
-                pairwise_costs=pairwise_costs,
                 departure_at=network_request.departure_at,
                 full_usable_range_km=full_usable_range_km,
                 enrichments=enrichments,
                 ranking_policy=ranking_policy,
                 include_closed=request.ranked_request.include_closed,
                 dwell_seconds_per_refueling_stop=dwell_seconds_per_refueling_stop,
+                costing=network_request.corridor_request.route.costing,
+                batch_size=detour_policy.matrix_batch_size,
+                allow_highways=network_request.corridor_request.route.allow_highways,
                 waypoint_route=waypoint_route,
+                limits=limits if liquid_fuel else replace(limits, matrix_calls=None),
+                earliest_last_stop=not liquid_fuel,
             )
+            path, matrix_stats = search.path, search.matrix_stats
+            search_exhausted, labels_explored = search.exhausted, search.labels_explored
 
     selected_first = network.candidates[path.candidate_indexes[0]] if path is not None else None
     ranking_candidates = (
@@ -370,99 +345,6 @@ def _one_stop_path(
     )
 
 
-def _search_complete_itinerary(
-    *,
-    candidates: tuple[EligibleDetourCandidate, ...],
-    first_eligible: tuple[EligibleDetourCandidate, ...],
-    pairwise_costs: tuple[tuple[MatrixCost | None, ...], ...],
-    departure_at: datetime,
-    full_usable_range_km: float,
-    enrichments: dict[int, CandidateEnrichment],
-    ranking_policy: RankingPolicy,
-    include_closed: bool,
-    dwell_seconds_per_refueling_stop: int,
-    waypoint_route: WaypointRoute | None = None,
-) -> ItineraryPath | None:
-    index_by_station = {
-        candidate.station.station_id: index for index, candidate in enumerate(candidates)
-    }
-    serial = count()
-    queue: list[tuple[int, float, int, tuple[int, ...], tuple[MatrixCost, ...]]] = []
-    for candidate in first_eligible:
-        index = index_by_station[candidate.station.station_id]
-        edge = MatrixCost(
-            candidate.distance_from_previous_waypoint_meters,
-            candidate.duration_from_previous_waypoint_seconds,
-        )
-        heapq.heappush(queue, (1, edge.duration_seconds, next(serial), (index,), (edge,)))
-
-    labels_explored = 0
-    full_usable_meters = full_usable_range_km * 1_000
-    while queue:
-        stop_count, elapsed_seconds, _, path, leg_costs = heapq.heappop(queue)
-        labels_explored += 1
-        current_index = path[-1]
-        current = candidates[current_index]
-        destination_cost = MatrixCost(
-            current.station_to_destination_distance_meters,
-            current.station_to_destination_duration_seconds,
-        )
-        if destination_cost.distance_meters <= full_usable_meters:
-            return ItineraryPath(path, leg_costs, destination_cost, labels_explored)
-        if stop_count >= MAX_CNG_ITINERARY_STOPS:
-            continue
-
-        current_remaining_distance = current.station_to_destination_distance_meters
-        for next_index, edge in enumerate(pairwise_costs[current_index]):
-            if edge is None or edge.distance_meters > full_usable_meters:
-                continue
-            if next_index in path:
-                continue
-            next_candidate = candidates[next_index]
-            # A refuelling chain must make real road-network progress toward the
-            # destination.  Route projection fractions are retained only as a
-            # spatial diagnostic; they are not a reachability decision input.
-            if waypoint_route is not None and (
-                next_candidate.itinerary_leg_index
-                < current.itinerary_leg_index
-                or (
-                    next_candidate.itinerary_leg_index
-                    == current.itinerary_leg_index
-                    and next_candidate.station.route_fraction
-                    <= current.station.route_fraction
-                )
-            ):
-                continue
-            if (
-                next_candidate.station_to_destination_distance_meters
-                >= current_remaining_distance - 1.0
-            ):
-                continue
-            next_elapsed = (
-                elapsed_seconds + dwell_seconds_per_refueling_stop + edge.duration_seconds
-            )
-            arrival_at = departure_at + timedelta(seconds=next_elapsed)
-            if not station_is_allowed(
-                next_candidate.station,
-                arrival_at,
-                enrichments,
-                ranking_policy,
-                include_closed=include_closed,
-            ):
-                continue
-            heapq.heappush(
-                queue,
-                (
-                    stop_count + 1,
-                    next_elapsed,
-                    next(serial),
-                    (*path, next_index),
-                    (*leg_costs, edge),
-                ),
-            )
-    return None
-
-
 def _build_itinerary(
     path: ItineraryPath,
     candidates: tuple[EligibleDetourCandidate, ...],
@@ -549,49 +431,6 @@ def _build_itinerary(
         total_refueling_dwell_seconds=total_dwell,
         total_trip_duration_seconds=total_duration + total_dwell,
     )
-
-
-async def _pairwise_candidate_costs(
-    provider: RoutingProvider,
-    candidates: tuple[EligibleDetourCandidate, ...],
-    *,
-    costing: str,
-    batch_size: int,
-    departure_at: datetime,
-    allow_highways: bool,
-    waypoint_route: WaypointRoute | None = None,
-) -> tuple[tuple[tuple[MatrixCost | None, ...], ...], MatrixStats]:
-    coordinates = tuple(
-        Coordinate(candidate.station.latitude, candidate.station.longitude)
-        for candidate in candidates
-    )
-    rows: list[list[MatrixCost | None]] = [[None for _ in candidates] for _ in candidates]
-    stats = MatrixStats()
-    for source_start in range(0, len(candidates), batch_size):
-        source_end = min(source_start + batch_size, len(candidates))
-        for target_start in range(0, len(candidates), batch_size):
-            target_end = min(target_start + batch_size, len(candidates))
-            block, block_stats = await matrix_block(
-                provider,
-                coordinates[source_start:source_end],
-                coordinates[target_start:target_end],
-                costing=costing,
-                departure_at=departure_at,
-                allow_highways=allow_highways,
-            )
-            stats += block_stats
-            for relative_source, block_row in enumerate(block):
-                rows[source_start + relative_source][target_start:target_end] = block_row
-    if waypoint_route is not None:
-        for source_index, source in enumerate(candidates):
-            for target_index, target in enumerate(candidates):
-                if not follows_waypoint_order(source, target):
-                    rows[source_index][target_index] = None
-                elif target.itinerary_leg_index != source.itinerary_leg_index:
-                    rows[source_index][target_index] = cross_leg_cost(
-                        source, target, waypoint_route
-                    )
-    return tuple(tuple(row) for row in rows), stats
 
 
 def _skipped_network_result(

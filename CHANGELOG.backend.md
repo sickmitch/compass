@@ -18,12 +18,19 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 - Station search, selected stops, ranked candidates and predictive plans accept `gasoline` and
   `diesel` as `fuel_type`. Their candidates are spread along the route, and a plan that hits a
   search limit returns the new state `search_incomplete`. CNG and LPG behaviour is unchanged. New
-  settings: `LIQUID_CORRIDOR_MAXIMUM_RADIUS_KM`, `LIQUID_ITINERARY_LABEL_LIMIT` and
+  settings: `LIQUID_CORRIDOR_MAXIMUM_RADIUS_KM`, `ITINERARY_SEARCH_LABEL_LIMIT` and
   `LIQUID_ITINERARY_MATRIX_CALL_LIMIT`.
 
 ### Changed
 
 - An OSM fuel station without a known fuel tag is no longer assumed to sell CNG.
+
+### Fixed
+
+- Predictive plans with several CNG or LPG stops no longer run without limits, which could block the
+  API on long trips. The plan choice is unchanged, except on some trips where opening hours refuse
+  a station. A search that reaches `ITINERARY_SEARCH_LABEL_LIMIT` returns `no_complete_itinerary`.
+- The CNG and LPG corridor query no longer slows down after repeated use of a database connection.
 
 ## [0.7.1] - 2026-12-24
 

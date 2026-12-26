@@ -1,5 +1,6 @@
-"""Bounded refuelling search for fuels with thousands of stations along a route."""
+"""Bounded search for refuelling itineraries with several stops."""
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -18,15 +19,18 @@ from compass.ranking.domain import CandidateEnrichment, RankingPolicy
 from compass.routing.domain import Coordinate, MatrixCost, RoutingProvider, WaypointRoute
 
 ARRIVAL_BUCKET_SECONDS = 15 * 60
+# Routing snaps stations to the road, so a road can be slightly shorter than the great circle.
+SNAPPING_TOLERANCE_METERS = 2_000
 
 
 @dataclass(frozen=True, slots=True)
 class ItinerarySearchLimits:
     labels: int = 20_000
-    matrix_calls: int = 40
+    # None leaves the candidate limit as the only bound on matrix calls.
+    matrix_calls: int | None = 40
 
     def __post_init__(self) -> None:
-        if self.labels <= 0 or self.matrix_calls <= 0:
+        if self.labels <= 0 or (self.matrix_calls is not None and self.matrix_calls <= 0):
             raise ValueError("itinerary search limits must be greater than zero")
 
 
@@ -64,7 +68,7 @@ class _LegCosts:
         departure_at: datetime,
         allow_highways: bool,
         waypoint_route: WaypointRoute | None,
-        call_limit: int,
+        call_limit: int | None,
     ) -> None:
         self._provider = provider
         self._candidates = candidates
@@ -118,10 +122,9 @@ class _LegCosts:
                         cost = cross_leg_cost(first, second, self._waypoint_route)
                         if cost.distance_meters <= self._range_meters:
                             rows[source][target] = cost
-                    # Road distance is never shorter than the great circle.
                     elif great_circle_meters(
                         self._points[source], self._points[target]
-                    ) <= self._range_meters:
+                    ) <= self._range_meters + SNAPPING_TOLERANCE_METERS:
                         wanted.add((source, target))
             if not wanted:
                 continue
@@ -129,7 +132,7 @@ class _LegCosts:
             wanted_targets = {target for _, target in wanted}
             block_sources = [source for source in sources if source in wanted_sources]
             block_targets = [target for target in targets if target in wanted_targets]
-            if self.stats.calls >= self._call_limit:
+            if self._call_limit is not None and self.stats.calls >= self._call_limit:
                 raise _LimitReached
             costs, stats = await matrix_block(
                 self._provider,
@@ -148,7 +151,8 @@ class _LegCosts:
                         and cost.distance_meters <= self._range_meters
                     ):
                         rows[source][target] = cost
-        self._rows.update(rows)
+        for source, row in rows.items():
+            self._rows[source] = dict(sorted(row.items()))
 
 
 async def search_itinerary(
@@ -167,8 +171,12 @@ async def search_itinerary(
     allow_highways: bool,
     waypoint_route: WaypointRoute | None,
     limits: ItinerarySearchLimits,
+    earliest_last_stop: bool = False,
 ) -> ItinerarySearchResult:
     """Find the plan with the fewest stops, then the shortest total duration.
+
+    With ``earliest_last_stop`` the plan that reaches its last stop first wins instead: CNG and
+    LPG have always compared itineraries this way.
 
     Labels advance one stop at a time. The tank is full after every stop, so two arrivals at a
     station differ only in time. Time matters only for opening hours: arrivals are merged per
@@ -234,8 +242,9 @@ async def search_itinerary(
         explored += len(frontier)
         arrivals = [
             (
-                label.elapsed_seconds + last.station_to_destination_duration_seconds,
-                last.station.station_id,
+                label.elapsed_seconds + (
+                    0.0 if earliest_last_stop else last.station_to_destination_duration_seconds
+                ),
                 label,
             )
             for label in frontier.values()
@@ -243,7 +252,7 @@ async def search_itinerary(
             if last.station_to_destination_distance_meters <= range_meters
         ]
         if arrivals:
-            _, _, best = min(arrivals, key=lambda item: item[:2])
+            _, best = min(arrivals, key=lambda item: item[0])
             last = candidates[best.path[-1]]
             return result(
                 ItineraryPath(
@@ -260,7 +269,9 @@ async def search_itinerary(
         if stop_count == MAX_CNG_ITINERARY_STOPS or not frontier:
             break
         following: dict[tuple[int, int], _Label] = {}
-        for label in sorted(frontier.values(), key=lambda item: (item.elapsed_seconds, item.path)):
+        for label in sorted(frontier.values(), key=lambda item: item.elapsed_seconds):
+            # Let the server answer other requests during a long search.
+            await asyncio.sleep(0)
             try:
                 onward = await costs.leaving(label.path[-1])
             except _LimitReached:
@@ -279,6 +290,7 @@ async def search_itinerary(
                     arrivals_merged = True
                     if key in seen or known.elapsed_seconds <= elapsed:
                         continue
+                following.pop(key, None)  # Ties are resolved in discovery order.
                 following[key] = _Label(elapsed, (*label.path, target), (*label.leg_costs, cost))
             if explored + len(following) > limits.labels:
                 return result(None, exhausted=False)
