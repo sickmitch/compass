@@ -1,7 +1,7 @@
 # ADR 0040: Gasoline and diesel as primary or reserve fuels
 
-Status: Accepted. The data layer is implemented. The API, planner, Android and offline steps
-follow in separate changes; until then the public API keeps serving CNG and LPG only.
+Status: Accepted. The data layer and the single-fuel API and planner are implemented. The mixed
+plan, Android and offline steps follow in separate changes.
 
 Extends [ADR 0034](0034-multifuel-stations-and-vehicle-profiles.md). Its reserve-fuel planner will
 replace the fallback of [ADR 0016](0016-vehicle-profiles-and-gasoline-fallback.md).
@@ -31,6 +31,27 @@ gasoline-only or diesel-only vehicles could not use fuel planning at all.
 - The inventory inside the offline ZIP files stays limited to CNG and LPG, because installed
   clients reject an unknown product. Liquid fuels will ship in a separate offline file.
 
+## Search for gasoline and diesel
+
+CNG and LPG keep their corridor query and itinerary search. Gasoline and diesel use others,
+because thousands of stations lie along a long route:
+
+- The corridor query measures distance from short simplified pieces of the route, so the spatial
+  index does most of the work.
+- At most 200 candidates continue to routing. They are the nearest to the route in each of 40
+  bands. A quarter of them is reserved for stations within the first usable range, otherwise a
+  vehicle with little fuel could be told that no station is reachable.
+- The itinerary search advances one stop at a time and requests road costs in blocks, only for the
+  stations it leaves from. It returns the plan with the fewest stops, then the shortest duration.
+  Arrivals at one station within 15 minutes of each other are merged.
+- Explored labels and matrix calls have configurable limits. A limit yields `search_incomplete`.
+  A failure is reported as definitive only if every relevant corridor station was considered and
+  no merged arrival could have changed the outcome through opening hours.
+
+On the Milan to Naples route with 18,000 points and 3,709 gasoline stations in the corridor, plans
+with 1 to 13 stops took about one second and 10 to 19 matrix calls. Road costs were simulated, so
+this excludes Valhalla response time, which still has to be measured on a real server.
+
 ## Measurements
 
 Taken on 26 December 2026 with the MIMIT files of 25 December, the Geofabrik Italy extract of the
@@ -55,8 +76,8 @@ opening hours; the others stay unknown.
 
 ## Consequences
 
-- The gasoline corridor query took 17 s on the same route at 20 km. Gasoline and diesel need the
-  distributed candidate query before the API can accept them.
+- The original corridor query took 17 s for gasoline on the same route at 20 km. The new one takes
+  0.4 to 0.8 s at 15 km.
 - Raw evidence grows by roughly 50 MB for each new daily data set, mostly raw prices, stations and
   OSM features. Compass has no retention job for it, so the operator must watch disk usage.
 - Downgrading to `0007` deletes gasoline and diesel prices and deactivates stations that sell only

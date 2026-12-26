@@ -10,10 +10,16 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 ### Added
 
 - The ETL imports ordinary gasoline and diesel from MIMIT, with OSM hours and contacts where
-  available ([ADR 0040](docs/adr/0040-gasoline-and-diesel.md)). They are stored only: the API and
-  the offline packages keep serving CNG and LPG, and existing Android clients are unaffected.
+  available ([ADR 0040](docs/adr/0040-gasoline-and-diesel.md)). The offline packages keep serving
+  CNG and LPG, and existing Android clients are unaffected.
   Requires database migration `0008`, applied before the new ETL image runs. Each new daily data
   set adds about 50 MB of raw evidence.
+
+- Station search, selected stops, ranked candidates and predictive plans accept `gasoline` and
+  `diesel` as `fuel_type`. Their candidates are spread along the route, and a plan that hits a
+  search limit returns the new state `search_incomplete`. CNG and LPG behaviour is unchanged. New
+  settings: `LIQUID_CORRIDOR_MAXIMUM_RADIUS_KM`, `LIQUID_ITINERARY_LABEL_LIMIT` and
+  `LIQUID_ITINERARY_MATRIX_CALL_LIMIT`.
 
 ### Changed
 

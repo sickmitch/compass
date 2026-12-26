@@ -11,6 +11,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from compass.api.main import app
+from compass.candidates.repository import PostgisCandidateRepository
 from compass.config import get_settings
 from compass.db import get_session
 from compass.etl.mimit import MimitParseError, parse_fuel_prices
@@ -91,10 +92,9 @@ def test_osm_mask_never_infers_a_product():
     assert osm_fuel_mask({"fuel:octane_95": "yes", "fuel:lpg": "yes"}) == 6
 
 
-@pytest.mark.parametrize("fuel_type", ["lng", "gasoline", "diesel"])
-def test_fuel_filter_request_validation(fuel_type):
+def test_fuel_filter_request_validation():
     response = TestClient(app).get(
-        "/api/v1/fuel/stations", params={"latitude": 45, "longitude": 9, "fuel_type": fuel_type}
+        "/api/v1/fuel/stations", params={"latitude": 45, "longitude": 9, "fuel_type": "lng"}
     )
     assert response.status_code == 422
 
@@ -305,6 +305,28 @@ def test_liquid_fuels_leave_gas_data_unchanged_and_downgrade_cleanly(monkeypatch
             assert _masks(session) == {"1": 5, "2": 4, "3": 8, "4": 15}
             assert _links(session) == gas_links | {"2": 2, "3": 3}
             assert _offline(session, tmp_path) == gas_offline
+
+            repository = PostgisCandidateRepository(session)
+            corridor = {"route_wkt": "LINESTRING(9.5 45.31,9.3 45.4,9.19 45.46,9.15 45.18)",
+                        "radius_meters": 2_000}
+            for fuel_type, expected in (
+                (FuelType.GASOLINE, ["1", "2", "4"]), (FuelType.DIESEL, ["3", "4"]),
+            ):
+                found = repository.along_route(**corridor, fuel_type=fuel_type)
+                assert sorted(row.mimit_station_id for row in found.candidates) == expected
+                assert found.corridor_candidate_count == len(expected)
+                fractions = [row.route_fraction for row in found.candidates]
+                assert fractions == sorted(fractions)
+                # The indexed query agrees with the original one on the same stations.
+                reference = repository.within_corridor(
+                    **corridor, limit=10, fuel_type=fuel_type,
+                )
+                assert {row.station_id for row in reference.candidates} == {
+                    row.station_id for row in found.candidates
+                }
+            assert repository.along_route(
+                **corridor, fuel_type=FuelType.DIESEL, excluded_mimit_station_ids=("3", "4"),
+            ).candidates == ()
             assert load_station_detail(session, "2") is None
             assert [
                 (price.unit, price.service_mode, str(price.unit_price))

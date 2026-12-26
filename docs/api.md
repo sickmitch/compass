@@ -12,12 +12,29 @@ See [backend release compatibility](backend-release.md#compatibility).
 ## Alternative fuel stations
 
 All fuel-station operations keep the existing v1 paths and accept optional
-`fuel_type` (`cng` or `lpg`, default `cng`). GET station detail uses a query
+`fuel_type` (`cng`, `lpg`, `gasoline` or `diesel`, default `cng`). GET station detail uses a query
 parameter. POST operations use the body for corridor, detour and ranked
 candidates, predictive stops, and selected-stop or itinerary routing. Legacy
 `*_cng_*` keys and leg kinds stay on the wire and refer to the requested fuel.
-Distances and autonomy remain unchanged. Current CNG prices use `kg` and LPG
-prices use `l`; ranking never compares them across fuels.
+Distances and autonomy remain unchanged. Current CNG prices use `kg` and the
+other prices use `l`; ranking never compares them across fuels.
+
+Gasoline and diesel stations are far more numerous, so their requests differ in
+four ways. CNG and LPG requests and responses are unchanged.
+
+- Corridor, detour and ranked candidates may omit `effective_cng_range_km`. The
+  corridor then uses its maximum width, and `corridor.effective_cng_range_km` and
+  `corridor.uncapped_radius_km` are null. Without
+  `estimated_remaining_cng_range_km` no candidate is verified as reachable.
+- The corridor is at most 15 km wide on each side
+  (`LIQUID_CORRIDOR_MAXIMUM_RADIUS_KM`). Candidates are spread along the whole
+  route instead of being the nearest ones to it.
+- Predictive stops can return `suggestion_state` `search_incomplete`: no
+  plan was found, but the search was bounded and cannot exclude one. The other
+  failure states are returned only when they are proven.
+- The gasoline fallback fields are rejected: they describe a reserve fuel.
+
+A backend older than this change answers 422 to `gasoline` and `diesel`.
 
 `GET /api/v1/fuel/stations` accepts latitude, longitude, a radius of 100 to
 100,000 metres, an optional station text filter, `fuel_type` and a bounded

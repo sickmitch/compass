@@ -20,6 +20,7 @@ PredictiveSuggestionState = Literal[
     "no_reachable_station",
     "no_eligible_station",
     "no_complete_itinerary",
+    "search_incomplete",
 ]
 
 MAX_CNG_ITINERARY_STOPS = 32
