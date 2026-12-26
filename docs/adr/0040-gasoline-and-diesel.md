@@ -33,8 +33,8 @@ gasoline-only or diesel-only vehicles could not use fuel planning at all.
 
 ## Search for gasoline and diesel
 
-CNG and LPG keep their corridor query and itinerary search. Gasoline and diesel use others,
-because thousands of stations lie along a long route:
+CNG and LPG keep their corridor query. Gasoline and diesel use another one, because thousands of
+stations lie along a long route. The itinerary search is shared:
 
 - The corridor query measures distance from short simplified pieces of the route, so the spatial
   index does most of the work.
@@ -51,6 +51,14 @@ because thousands of stations lie along a long route:
 On the Milan to Naples route with 18,000 points and 3,709 gasoline stations in the corridor, plans
 with 1 to 13 stops took about one second and 10 to 19 matrix calls. Road costs were simulated, so
 this excludes Valhalla response time, which still has to be measured on a real server.
+
+CNG and LPG used an enumeration of every station sequence, without limits. It did not finish within
+50 s for LPG on that route and blocked the API process meanwhile. They now use the shared search
+with their original choice: among plans with the fewest stops, the one that reaches its last stop
+first. Two differences remain. Merging arrivals can change a plan when opening hours refuse a
+station. A search that reaches the label limit reports `no_complete_itinerary`, because released
+clients reject `search_incomplete`. Merging per minute instead of 15 minutes was tested and
+rejected: it reached the limit on trips that 15 minutes can plan.
 
 ## Measurements
 

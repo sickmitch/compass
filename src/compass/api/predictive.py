@@ -334,8 +334,8 @@ async def predictive_candidates(
             base_route=base_route,
             waypoint_route=waypoint_route,
             mandatory_waypoints=mandatory_waypoints,
-            liquid_search_limits=ItinerarySearchLimits(
-                labels=settings.liquid_itinerary_label_limit,
+            search_limits=ItinerarySearchLimits(
+                labels=settings.itinerary_search_label_limit,
                 matrix_calls=settings.liquid_itinerary_matrix_call_limit,
             ),
         )

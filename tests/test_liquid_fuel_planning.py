@@ -84,22 +84,22 @@ class LineProvider:
         self.calls = []
         self.extra = extra or {}
 
+    def cost(self, source, target):
+        meters = abs(source.latitude - target.latitude) * METERS_PER_DEGREE
+        key = (round(source.latitude, 6), round(target.latitude, 6))
+        return MatrixCost(meters, meters / 25 + self.extra.get(key, 0))
+
     async def matrix(self, request):
         self.calls.append(request)
-
-        def cost(source, target):
-            meters = abs(source.latitude - target.latitude) * METERS_PER_DEGREE
-            key = (round(source.latitude, 6), round(target.latitude, 6))
-            return MatrixCost(meters, meters / 25 + self.extra.get(key, 0))
-
         return MatrixResult(
-            tuple(tuple(cost(s, t) for t in request.targets) for s in request.sources),
+            tuple(tuple(self.cost(s, t) for t in request.targets) for s in request.sources),
             "valhalla", "fixture",
         )
 
 
 def _search(candidates, *, first_km: float, full_km: float, provider=None, hours=None,
-            limits=None, include_closed=False, batch_size=40, waypoint_route=None):
+            limits=None, include_closed=False, batch_size=40, waypoint_route=None,
+            earliest_last_stop=False):
     provider = provider or LineProvider()
     result = asyncio.run(search_itinerary(
         provider, candidates=tuple(candidates),
@@ -115,6 +115,7 @@ def _search(candidates, *, first_km: float, full_km: float, provider=None, hours
         dwell_seconds_per_refueling_stop=600, costing="auto", batch_size=batch_size,
         allow_highways=True, waypoint_route=waypoint_route,
         limits=limits or ItinerarySearchLimits(),
+        earliest_last_stop=earliest_last_stop,
     ))
     assert result.matrix_stats.calls == len(provider.calls)
     return result, provider
@@ -310,7 +311,7 @@ def _evaluate(monkeypatch, kms, *, remaining_km, full_km=130, reserve_km=30, tru
         ),
         corridor_policy=CorridorPolicy(), detour_policy=NetworkDetourPolicy(),
         ranking_policy=RankingPolicy(), max_route_geometry_points=100,
-        liquid_search_limits=limits,
+        search_limits=limits,
     ))
 
 

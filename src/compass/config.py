@@ -110,7 +110,8 @@ class Settings(BaseSettings):
     cng_corridor_candidate_limit: int = Field(default=200, gt=0, le=1000)
     # Gasoline and diesel are sold almost everywhere: a narrow corridor holds enough stations.
     liquid_corridor_maximum_radius_km: float = Field(default=15, gt=0)
-    liquid_itinerary_label_limit: int = Field(default=20_000, gt=0, le=1_000_000)
+    # Bounds the multi-stop search of every fuel.
+    itinerary_search_label_limit: int = Field(default=20_000, gt=0, le=1_000_000)
     liquid_itinerary_matrix_call_limit: int = Field(default=40, gt=0, le=500)
     route_geometry_max_points: int = Field(default=200_000, ge=2)
     opening_hours_timezone: str = "Europe/Rome"
