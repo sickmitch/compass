@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-26
+
 ### Added
 
 - `DATABASE_POOL_SIZE`, `DATABASE_POOL_TIMEOUT_SECONDS`, `SECURITY_DATABASE_POOL_SIZE`,
