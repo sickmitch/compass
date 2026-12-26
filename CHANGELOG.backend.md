@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
 ### Changed
 
 - After a successful weekly publication only the last set of offline packages is kept, on the GitHub
