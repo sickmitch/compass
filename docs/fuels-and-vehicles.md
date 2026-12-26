@@ -1,19 +1,23 @@
 # Carburanti e veicoli in Compass
 
-Compass offre Metano (CNG) e GPL. I prezzi MIMIT sono espressi in €/kg per
+Compass offre Metano (CNG), GPL, benzina e gasolio. I prezzi MIMIT sono espressi in €/kg per
 `cng` e €/l per `lpg`, con osservazione, provenienza e servizio separati.
 Un impianto che vende entrambi i prodotti mantiene un solo ID MIMIT.
 Geofabrik aggiunge i metadati OSM nello stesso passaggio per `fuel:cng=yes`
 e `fuel:lpg=yes`.
 
 Il backend importa anche `Benzina` e `Gasolio` ordinari, in €/l, senza i prodotti
-premium né l'HVO. L'API li accetta come carburante di ricerca e di piano. L'app
-e i pacchetti offline offrono ancora solo CNG e GPL
-([ADR 0040](adr/0040-gasoline-and-diesel.md)).
+premium né l'HVO. L'app li offre dalla versione 0.40.0 e richiede il backend
+0.8.0 o successivo ([ADR 0040](adr/0040-gasoline-and-diesel.md)). I pacchetti
+offline contengono ancora solo CNG e GPL: senza server la ricerca di benzina e
+gasolio non è disponibile. Con un backend precedente l'app mostra le due voci
+disabilitate e ne spiega il motivo.
 
 Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
 Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
 **Impostazioni → Carburante** per cambiarla.
+Un veicolo a benzina o gasolio ha una sola autonomia e una sola riserva. Un
+veicolo CNG o GPL conserva anche autonomia e riserva di benzina.
 In **I miei veicoli** puoi salvare più veicoli e sceglierne uno. Il veicolo
 selezionato determina carburante e autonomie piene per i nuovi viaggi.
 **Deseleziona** sul veicolo selezionato ripristina la preferenza manuale. L'autonomia residua va
@@ -25,6 +29,18 @@ e tappe personali vengono riutilizzate.
 Il pulsante carburante della mappa mostra i 5 distributori più vicini
 entro 50 km dal GPS (l'API ne accetta fino a 10). Nel viaggio, usa
 **Aggiungi tappe → Sosta CNG/GPL** oppure il piano automatico del backend.
+
+Un veicolo CNG o GPL può aggiungere anche una **Sosta benzina** o una **Sosta
+gasolio**. Compass non conosce quell'autonomia, perciò non verifica se la
+stazione è raggiungibile. Ogni sosta conserva il proprio carburante e solo
+quella del carburante primario ripristina l'autonomia nel piano. Il piano
+automatico mantiene le altre soste come tappe obbligatorie, ma non conta il loro
+tempo di rifornimento negli orari di arrivo. Gas e benzina nello stesso impianto
+sono due soste consecutive.
+
+Cambiando carburante primario, Compass toglie le soste del vecchio carburante e
+conserva le altre se il nuovo veicolo può usarle.
+
 Per la ricerca offline installa le aree aggiornate. Le offerte locali mostrano
 l'osservazione MIMIT e possono essere superate. Gli orari offline non sono
 valutati all'arrivo. Il piano automatico con riserve, gli orari valutati e la

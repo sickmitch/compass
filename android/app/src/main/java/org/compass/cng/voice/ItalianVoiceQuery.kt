@@ -130,6 +130,8 @@ object ItalianVoiceQuery {
         val matches = mapOf(
             FuelType.CNG to setOf("metano", "cng"),
             FuelType.LPG to setOf("gpl", "lpg"),
+            FuelType.GASOLINE to setOf("benzina"),
+            FuelType.DIESEL to setOf("gasolio", "diesel"),
         ).filterValues { names ->
             normalized in names || (stationRequest && normalized.split(' ').any { it in names })
         }

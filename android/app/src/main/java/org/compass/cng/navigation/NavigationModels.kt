@@ -44,6 +44,8 @@ data class NavigationFuelStop(
     val brand: String? = null,
     val operator: String? = null,
     val price: CngPrice? = null,
+    /** Fuel bought here; null means the route fuel. */
+    val fuelType: FuelType? = null,
 )
 
 data class NavigationIntermediateStop(
@@ -139,6 +141,17 @@ data class NavigationRoute(
             "navigation speed-limit profile exceeds route geometry"
         }
     }
+
+    fun fuelOf(stop: NavigationFuelStop): FuelType = stop.fuelType ?: fuelType
+
+    /** True when a stop buys a fuel other than the one the route range is computed on. */
+    val hasOtherFuelStops: Boolean get() = fuelStops.any { fuelOf(it) != fuelType }
+
+    /** Sets the primary fuel and records it on the stops that do not state their own. */
+    fun withPrimaryFuel(fuel: FuelType): NavigationRoute = copy(
+        fuelType = fuel,
+        fuelStops = fuelStops.map { it.copy(fuelType = it.fuelType ?: fuel) },
+    )
 
     fun asRoutePreview(): RoutePreview = RoutePreview(
         origin = origin,
@@ -559,6 +572,7 @@ private fun SelectedCngStop.toNavigationFuelStop(sequence: Int): NavigationFuelS
         brand = brand,
         operator = operator,
         price = price,
+        fuelType = fuelType,
     )
 
 private data class NavigationRangeLeg(

@@ -38,11 +38,15 @@ internal fun formatTripStopSummary(
     totalStopCount: Int,
     cngStopCount: Int,
     ordinaryStopCount: Int,
-    fuel: FuelType = FuelType.CNG,
+    fuel: FuelType? = FuelType.CNG,
 ): String = buildList {
     add("$totalStopCount ${if (totalStopCount == 1) "tappa totale" else "tappe totali"}")
     if (cngStopCount > 0) {
-        add("$cngStopCount ${if (cngStopCount == 1) "rifornimento" else "rifornimenti"} ${fuel.abbreviation}")
+        add(listOfNotNull(
+            cngStopCount.toString(),
+            if (cngStopCount == 1) "rifornimento" else "rifornimenti",
+            fuel?.abbreviation,
+        ).joinToString(" "))
     }
     if (ordinaryStopCount > 0) {
         add(
@@ -61,13 +65,24 @@ internal enum class IntermediateStopAddAction(val label: String) {
     SEARCH("Cerca"),
     MAP("Mappa"),
     CNG("Sosta CNG"),
+    GASOLINE("Sosta benzina"),
+    DIESEL("Sosta gasolio"),
+}
+
+/** Fuel searched by a stop action, or null for an ordinary waypoint. */
+internal fun IntermediateStopAddAction.stopFuel(primary: FuelType): FuelType? = when (this) {
+    IntermediateStopAddAction.CNG -> primary
+    IntermediateStopAddAction.GASOLINE -> FuelType.GASOLINE
+    IntermediateStopAddAction.DIESEL -> FuelType.DIESEL
+    else -> null
 }
 
 internal fun intermediateStopActionRows(
     mode: IntermediateStopsMode,
     supportsCng: Boolean = true,
+    primaryFuel: FuelType = FuelType.CNG,
 ): List<List<IntermediateStopAddAction>> = when (mode) {
-    IntermediateStopsMode.ROUTE -> if (supportsCng) listOf(
+    IntermediateStopsMode.ROUTE -> if (supportsCng) listOfNotNull(
         listOf(
             IntermediateStopAddAction.FAVORITES,
             IntermediateStopAddAction.SEARCH,
@@ -76,6 +91,10 @@ internal fun intermediateStopActionRows(
             IntermediateStopAddAction.MAP,
             IntermediateStopAddAction.CNG,
         ),
+        listOf(
+            IntermediateStopAddAction.GASOLINE,
+            IntermediateStopAddAction.DIESEL,
+        ).takeIf { primaryFuel.isGas },
     ) else listOf(
         listOf(IntermediateStopAddAction.FAVORITES, IntermediateStopAddAction.SEARCH),
         listOf(IntermediateStopAddAction.MAP),
@@ -90,6 +109,9 @@ internal fun intermediateStopActionRows(
         ),
     )
 }
+
+/** Product name used for stations and prices. */
+internal val FuelType.stationLabel: String get() = if (this == FuelType.CNG) "Metano" else abbreviation
 
 internal fun formatDetour(minutes: Double): String = String.format(Locale.ITALY, "+%.1f min", minutes)
 
@@ -139,6 +161,11 @@ internal fun predictiveStatusCopy(state: PredictiveSuggestionState, fuel: FuelTy
     PredictiveSuggestionState.NO_COMPLETE_ITINERARY -> Pair(
         "Viaggio ${fuel.abbreviation} non completabile",
         "Esiste una prima stazione raggiungibile, ma non una catena completa di rifornimenti che conservi la riserva fino alla destinazione. Non fare affidamento su questo itinerario.",
+    )
+    PredictiveSuggestionState.SEARCH_INCOMPLETE -> Pair(
+        "Ricerca interrotta",
+        "La ricerca ha raggiunto il limite di calcolo prima di trovare un piano completo. " +
+            "Il viaggio potrebbe essere possibile: riduci la deviazione massima, aggiungi una tappa o riprova.",
     )
     PredictiveSuggestionState.SUGGESTED -> error("suggested results use the itinerary screen")
     PredictiveSuggestionState.GASOLINE_FALLBACK -> Pair(

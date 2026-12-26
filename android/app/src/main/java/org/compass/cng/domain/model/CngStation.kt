@@ -1,6 +1,7 @@
 package org.compass.cng.domain.model
 
 import java.time.OffsetDateTime
+import org.compass.cng.domain.fuel.FuelType
 import kotlin.math.abs
 
 /**
@@ -106,6 +107,7 @@ enum class PredictiveSuggestionState {
     NO_REACHABLE_STATION,
     NO_ELIGIBLE_STATION,
     NO_COMPLETE_ITINERARY,
+    SEARCH_INCOMPLETE,
 }
 
 data class GasolineFallback(
@@ -372,6 +374,8 @@ data class SelectedCngStop(
     val brand: String? = null,
     val operator: String? = null,
     val price: CngPrice? = null,
+    /** Fuel bought here; null means the route fuel. */
+    val fuelType: FuelType? = null,
 )
 
 fun SelectedCngStop.withNavigationDetailsFrom(station: RankedCngStation): SelectedCngStop = copy(
@@ -398,6 +402,7 @@ fun SelectedCngStop.withNavigationDetailsFrom(stop: SelectedCngStop): SelectedCn
     brand = stop.brand,
     operator = stop.operator,
     price = stop.price,
+    fuelType = stop.fuelType,
 )
 
 enum class CngRouteLegKind {

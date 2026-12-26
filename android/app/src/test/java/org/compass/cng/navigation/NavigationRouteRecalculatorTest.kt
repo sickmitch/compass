@@ -2,6 +2,7 @@ package org.compass.cng.navigation
 
 import java.time.OffsetDateTime
 import kotlinx.coroutines.test.runTest
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.RoutingRepository
 import org.compass.cng.domain.RoutePreviewException
@@ -202,6 +203,37 @@ class NavigationRouteRecalculatorTest {
         assertEquals(1, recalculated.intermediateStops.single().sequence)
         assertEquals(2, recalculated.fuelStops.single().sequence)
         assertEquals(1_200, recalculated.fuelStops.single().dwellTimeSeconds)
+    }
+
+    @Test
+    fun rerouteKeepsTheFuelOfEveryStopIncludingTwoAtOneStation() = runTest {
+        val repository = RecordingRepository()
+        val origin = Coordinate(45.0, 9.0)
+        val station = Coordinate(44.5, 10.0)
+        val cng = SelectedCngStop("1001", "Doppio", null, null, station, fuelType = FuelType.CNG)
+        val gasoline = cng.copy(fuelType = FuelType.GASOLINE)
+        val original = repository.routeWithIntermediateStops(origin, listOf(station, station),
+            Coordinate(44.0, 11.0)).toNavigationRoute(listOf(
+            NavigationOrderedStop("Doppio", cng), NavigationOrderedStop("Doppio", gasoline),
+        ))
+        val state = NavigationState(
+            phase = NavigationPhase.NAVIGATING, route = original, navigationPosition = position(origin),
+            nextFuelStop = NavigationFuelStopProgress(original.fuelStops.first(), 1_000.0),
+        )
+        val recalculator = CompassNavigationRouteRecalculator(repository)
+
+        val both = recalculator.recalculate(state, RouteUpdateReason.MANUAL_DEBUG)
+        assertEquals(listOf(FuelType.CNG, FuelType.GASOLINE), both.fuelStops.map(both::fuelOf))
+
+        // Only the gasoline stop is left: it must not be sent as a stop for the primary fuel.
+        repository.lastIntermediateStops = null
+        val left = recalculator.recalculate(
+            state.copy(nextFuelStop = NavigationFuelStopProgress(original.fuelStops.last(), 1_000.0)),
+            RouteUpdateReason.MANUAL_DEBUG,
+        )
+        assertEquals(listOf(station), repository.lastIntermediateStops)
+        assertEquals(listOf(FuelType.GASOLINE), left.fuelStops.map(left::fuelOf))
+        assertEquals(FuelType.CNG, left.fuelType)
     }
 
     @Test

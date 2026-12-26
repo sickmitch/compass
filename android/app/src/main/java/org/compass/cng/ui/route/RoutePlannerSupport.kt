@@ -4,6 +4,7 @@ import java.util.Locale
 
 
 import org.compass.cng.domain.RoutePreviewFailure
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.geometry.Polyline6Encoder
 import org.compass.cng.domain.model.AlongRouteContext
@@ -11,6 +12,7 @@ import org.compass.cng.domain.model.AlongRouteLeg
 import org.compass.cng.domain.model.RouteWithIntermediateStops
 import org.compass.cng.domain.model.SelectedCngStop
 import org.compass.cng.domain.server.ServerConnection
+import org.compass.cng.domain.system.BackendSystemInfo
 import org.compass.cng.navigation.NavigationState
 import org.compass.cng.navigation.NavigationFuelStopLifecycle
 import org.compass.cng.navigation.NavigationIntermediateStopLifecycle
@@ -92,7 +94,7 @@ internal fun NavigationState.futurePlannerStops(): List<PlannedIntermediateStop>
                         location = stop.location,
                         locationMethod = RouteLocationMethod.SEARCH,
                         privateDisplayName = stop.name
-                            ?: "Distributore ${route?.fuelType?.abbreviation.orEmpty()} ${stop.mimitStationId}",
+                            ?: "Distributore ${route?.fuelOf(stop)?.abbreviation.orEmpty()} ${stop.mimitStationId}",
                         cngStop = SelectedCngStop(
                             mimitStationId = stop.mimitStationId,
                             name = stop.name,
@@ -106,6 +108,7 @@ internal fun NavigationState.futurePlannerStops(): List<PlannedIntermediateStop>
                             brand = stop.brand,
                             operator = stop.operator,
                             price = stop.price,
+                            fuelType = route?.fuelOf(stop),
                         ),
                     ),
                 )
@@ -202,6 +205,15 @@ internal fun alongRouteRevision(routeId: String, legs: List<AlongRouteLeg>): Int
     legs.fold(routeId.hashCode()) { revision, leg ->
         31 * revision + leg.encodedPolyline6.hashCode()
     } and Int.MAX_VALUE
+
+/** Why gasoline and diesel cannot be searched now, or null when they can. */
+internal fun liquidFuelNotice(online: Boolean, backend: BackendSystemInfo?): String? = when {
+    !online -> "Benzina e gasolio richiedono il collegamento al server Compass."
+    // An unknown version is not a refusal: the server answers for itself.
+    backend != null && !backend.supportsLiquidFuels ->
+        "Il server non supporta ancora benzina e gasolio: aggiorna il backend alla versione 0.8.0."
+    else -> null
+}
 
 internal const val DEFAULT_INTERMEDIATE_STOP_TIME_DIVISOR = 3.0
 
@@ -366,12 +378,13 @@ internal fun RouteWithIntermediateStops.preservesCngReserve(
     initialRangeKm: Double,
     fullRangeKm: Double,
     reserveKm: Double,
+    primaryFuel: FuelType,
 ): Boolean {
     var availableRangeKm = initialRangeKm
     legs.forEachIndexed { index, leg ->
         availableRangeKm -= leg.distanceMeters / 1_000.0
         if (availableRangeKm < reserveKm) return false
-        if (stops.getOrNull(index)?.isCng == true) availableRangeKm = fullRangeKm
+        if (stops.getOrNull(index)?.refillsPrimary(primaryFuel) == true) availableRangeKm = fullRangeKm
     }
     return true
 }

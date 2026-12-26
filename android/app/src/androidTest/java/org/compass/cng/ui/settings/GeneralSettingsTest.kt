@@ -7,9 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasStateDescription
@@ -196,6 +199,20 @@ class GeneralSettingsTest {
     fun onboardingRequiresAChoiceBeforeContinuingWithLpg() = verifyFuelOnboarding(
         "GPL", FuelType.LPG,
     )
+
+    @Test
+    fun onboardingOffersDieselAndDisablesItOnAnOlderServer() {
+        val notice = "Il server non supporta ancora benzina e gasolio"
+        var older by mutableStateOf(false)
+        compose.setContent {
+            CompassTheme { FuelOnboarding(error = null, liquidNotice = notice.takeIf { older }, onComplete = {}) }
+        }
+        compose.onNodeWithText("Gasolio").assertIsEnabled()
+        compose.runOnIdle { older = true }
+        compose.onNodeWithText("Gasolio").assertIsNotEnabled()
+        compose.onNodeWithText(notice).assertIsDisplayed()
+        compose.onNodeWithText("GPL").assertIsEnabled()
+    }
 
     private fun verifyFuelOnboarding(label: String, expected: FuelType) {
         var selected: FuelType? = null

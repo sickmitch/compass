@@ -2,6 +2,9 @@
 <resources>
     <string name="fuel_cng_name">Metano (CNG)</string>
     <string name="fuel_lpg_name">GPL</string>
+    <string name="fuel_gasoline_name">Benzina</string>
+    <string name="fuel_diesel_name">Gasolio</string>
+    <string name="fuel_liquid_online_note">Benzina e gasolio richiedono il collegamento al server: le aree offline contengono solo distributori CNG e GPL.</string>
     <string name="fuel_onboarding_title">Quale carburante utilizzi?</string>
     <string name="fuel_onboarding_body">Compass utilizzerà questa preferenza per cercare i distributori, pianificare i viaggi e suggerire le soste.</string>
     <string name="fuel_continue">Continua</string>

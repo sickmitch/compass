@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.compass.cng.domain.fuel.FuelType
+import org.compass.cng.ui.settings.displayName
 import org.compass.cng.domain.model.CngPrice
 import org.compass.cng.domain.model.OpeningState
 import org.compass.cng.domain.model.PredictiveCngStation
@@ -121,6 +122,7 @@ internal fun ConfigurePredictiveContent(
     onDetourChanged: (String) -> Unit,
     onAddIntermediateStop: () -> Unit,
     onEvaluate: () -> Unit,
+    liquidNotice: String? = null,
 ) {
     val selectedVehicleName = vehicleProfiles.selectedProfile?.name
     var deletingVehicle by rememberSaveable { mutableStateOf<String?>(null) }
@@ -181,7 +183,7 @@ internal fun ConfigurePredictiveContent(
                                 CompactPlanField(
                                     value = remainingRangeInput,
                                     onValueChange = onRemainingRangeChanged,
-                                    label = "${effectiveFuel.abbreviation} residuo (km)",
+                                    label = if (effectiveFuel.isGas) "${effectiveFuel.abbreviation} residuo (km)" else "Autonomia residua (km)",
                                     modifier = Modifier.weight(1f),
                                 )
                                 CompactPlanField(
@@ -229,7 +231,8 @@ internal fun ConfigurePredictiveContent(
                                     VehicleProfileRow(
                                         profile = profile,
                                         selected = vehicleProfiles.selectedProfileId == profile.id,
-                                        summary = "${profile.fuelType.abbreviation} ${formatKilometers(profile.effectiveCngRangeKm)} · " +
+                                        summary = "${if (profile.fuelType.isGas) profile.fuelType.abbreviation else profile.fuelType.displayName()} " +
+                                            "${formatKilometers(profile.effectiveCngRangeKm)} · " +
                                             "riserva ${formatKilometers(profile.cngReserveKm)}",
                                         primaryActionLabel = "Usa",
                                         onPrimaryAction = {
@@ -268,6 +271,7 @@ internal fun ConfigurePredictiveContent(
                                 vehicleProfileCngReserveInput, onVehicleProfileCngReserveChanged,
                                 vehicleProfileGasolineRangeInput, onVehicleProfileGasolineRangeChanged,
                                 vehicleProfileGasolineReserveInput, onVehicleProfileGasolineReserveChanged,
+                                liquidNotice = liquidNotice,
                             )
                         }
                     }
@@ -327,6 +331,8 @@ internal fun ConfigureCngContent(
     onRangeChanged: (String) -> Unit,
     onDetourChanged: (String) -> Unit,
     onSearch: () -> Unit,
+    /** False for a fuel other than the primary one, whose range is not known. */
+    showRange: Boolean = true,
 ) {
     val fuel = LocalPlanningFuel.current
     CompassMapSheetLayout(
@@ -348,7 +354,7 @@ internal fun ConfigureCngContent(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(fuel.abbreviation, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(fuel.displayName(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
             }
             Text(
@@ -366,11 +372,20 @@ internal fun ConfigureCngContent(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            if (!showRange) Text(
+                "Compass non conosce la tua autonomia ${fuel.abbreviation}: la raggiungibilità delle stazioni non è verificata.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            ) else OutlinedTextField(
                 value = rangeInput,
                 onValueChange = onRangeChanged,
                 label = { Text("Autonomia ${fuel.abbreviation} residua (km)") },
-                supportingText = { Text("Usata per costruire il corridoio di ricerca.") },
+                supportingText = {
+                    Text(
+                        if (fuel.isGas) "Usata per costruire il corridoio di ricerca."
+                        else "Facoltativa: senza, la raggiungibilità delle stazioni non è verificata.",
+                    )
+                },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -382,7 +397,7 @@ internal fun ConfigureCngContent(
             CompassButton(onClick = onSearch, enabled = cngAvailable, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Rounded.Search, contentDescription = null)
                 Spacer(modifier = Modifier.width(10.dp))
-                Text("Cerca stazioni Metano")
+                Text("Cerca stazioni ${fuel.stationLabel}")
             }
         }
     }
@@ -932,7 +947,7 @@ internal fun CandidatePrice(price: CngPrice, tier: CandidatePriceTier) {
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                "Prezzo Metano",
+                "Prezzo ${LocalPlanningFuel.current.stationLabel}",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
             )

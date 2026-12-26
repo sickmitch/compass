@@ -100,7 +100,7 @@ class ManeuverController(
             if (state.phase == NavigationPhase.AT_FUEL_STOP) {
                 emitOnce(
                     VoiceAnnouncement(
-                        id = "${route.routeId}:fuel:${fuel.stop.mimitStationId}:arrived",
+                        id = "${route.routeId}:fuel:${fuel.stop.sequence}:${fuel.stop.mimitStationId}:arrived",
                         text = "Sei arrivato al rifornimento ${fuel.stop.displayName()}.",
                         stage = AnnouncementStage.NOW,
                         kind = AnnouncementKind.FUEL_STOP,
@@ -110,7 +110,7 @@ class ManeuverController(
             if (state.phase == NavigationPhase.APPROACHING_FUEL_STOP) {
                 emitOnce(
                     VoiceAnnouncement(
-                        id = "${route.routeId}:fuel:${fuel.stop.mimitStationId}:approach",
+                        id = "${route.routeId}:fuel:${fuel.stop.sequence}:${fuel.stop.mimitStationId}:approach",
                         text = "Tra ${spokenDistance(fuel.distanceRemainingMeters)}, " +
                             "raggiungerai il rifornimento ${fuel.stop.displayName()}.",
                         stage = AnnouncementStage.PREPARE,

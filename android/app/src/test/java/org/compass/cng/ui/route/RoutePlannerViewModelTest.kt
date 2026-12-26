@@ -11,11 +11,13 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.compass.cng.data.preferences.migratedManualFuel
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.compass.cng.domain.RoutePreviewException
 import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.RoutingRepository
 import org.compass.cng.domain.favorite.FavoritePlace
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.favorite.InMemoryFavoritePlaceRepository
 import org.compass.cng.domain.geometry.Polyline6Encoder
 import org.compass.cng.domain.model.AlongRouteLeg
@@ -77,6 +79,7 @@ import org.compass.cng.domain.vehicle.InMemoryVehicleProfileRepository
 import org.compass.cng.domain.vehicle.VehicleProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -308,7 +311,7 @@ class RoutePlannerViewModelTest {
         val repository = object : RoutingRepository by base {
             override suspend fun rankedCngStationsAlongItinerary(
                 origin: Coordinate, destination: Coordinate, intermediateStops: List<Coordinate>,
-                effectiveCngRangeKm: Double, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
+                effectiveCngRangeKm: Double?, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
                 allowHighways: Boolean,
             ): RankedCngStations {
                 try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true }
@@ -342,7 +345,7 @@ class RoutePlannerViewModelTest {
         val repository = object : RoutingRepository by base {
             override suspend fun rankedCngStationsAlongItinerary(
                 origin: Coordinate, destination: Coordinate, intermediateStops: List<Coordinate>,
-                effectiveCngRangeKm: Double, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
+                effectiveCngRangeKm: Double?, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
                 allowHighways: Boolean,
             ): RankedCngStations {
                 assertEquals(lpg, org.compass.cng.domain.fuel.routingFuel())
@@ -373,6 +376,170 @@ class RoutePlannerViewModelTest {
         assertEquals(PlannerStage.CONFIGURE_CNG, viewModel.uiState.value.stage)
         assertEquals(0, repository.destinationSuggestCalls)
         assertEquals(0, repository.destinationResolveCalls)
+    }
+
+    private fun systemInfo(version: String) = object : BackendSystemInfoRepository {
+        override suspend fun load() = BackendSystemInfo("compass-api", version, "ok")
+    }
+
+    private fun routedThrough(stops: List<Coordinate>): RouteWithIntermediateStops {
+        val points = listOf(RoutePlannerViewModel.INITIAL_ROUTE_ORIGIN) + stops +
+            RoutePlannerViewModel.INITIAL_ROUTE_DESTINATION
+        val legs = points.zipWithNext { from, to -> sampleRoute(from, to, 60_000.0, 1_800.0) }
+        return RouteWithIntermediateStops(
+            stops, legs.sumOf { it.distanceMeters }, legs.sumOf { it.durationSeconds }, legs,
+            "valhalla", org.compass.cng.domain.model.NavigationTiming.legacy(legs.sumOf { it.durationSeconds }),
+        )
+    }
+
+    private fun multiFuelRepository(
+        predictiveResult: Result<PredictiveCngSuggestion> =
+            Result.success(samplePredictiveSuggestion(PredictiveSuggestionState.SUGGESTED)),
+    ) = FakeRoutingRepository(
+        baseResult = Result.success(sampleRoute()),
+        rankedResult = Result.success(sampleRankedStations()),
+        selectedRouteResult = Result.success(sampleSelectedRoute()),
+        predictiveResult = predictiveResult,
+        multipleIntermediateRouteFactory = ::routedThrough,
+    )
+
+    private fun RoutePlannerViewModel.addFuelStop(fuel: FuelType) {
+        addIntermediateStop()
+        addCngIntermediateStop(fuel)
+        searchCngStations()
+        selectStation(requireNotNull(uiState.value.rankedStations).candidates.single())
+    }
+
+    @Test
+    fun gasVehicleAddsGasolineAndGasAtOneStationWithoutSharingTheRange() = runTest {
+        val repository = multiFuelRepository()
+        val vm = RoutePlannerViewModel(repository, backendSystemInfoRepository = systemInfo("0.8.0"))
+        runCurrent()
+        vm.addFuelStop(FuelType.GASOLINE)
+        vm.addFuelStop(FuelType.CNG)
+
+        assertEquals(listOf(FuelType.GASOLINE to null, FuelType.CNG to 300.0), repository.rankedFuels)
+        assertEquals(listOf(FuelType.GASOLINE, FuelType.CNG),
+            vm.uiState.value.plannedIntermediateStops.map { it.cngStop?.fuelType })
+        vm.calculateIntermediateStopsRoute()
+        val route = requireNotNull(vm.navigationState.value.route)
+        assertEquals(FuelType.CNG, route.fuelType)
+        assertEquals(listOf(FuelType.GASOLINE, FuelType.CNG), route.fuelStops.map(route::fuelOf))
+        assertEquals(listOf(1, 2), route.fuelStops.map { it.sequence })
+
+        // Same station: the sequence tells the two stops apart.
+        vm.deleteCngStopFromSummary(route.fuelStops.last())
+        val remaining = requireNotNull(vm.navigationState.value.route)
+        assertEquals(listOf(FuelType.GASOLINE), remaining.fuelStops.map(remaining::fuelOf))
+    }
+
+    @Test
+    fun olderOrUnreachableBackendExplainsWhyGasolineAndDieselAreUnavailable() = runTest {
+        val old = RoutePlannerViewModel(multiFuelRepository(), backendSystemInfoRepository = systemInfo("0.7.1"))
+        runCurrent()
+        old.addIntermediateStop()
+        old.addCngIntermediateStop(FuelType.DIESEL)
+        assertEquals(PlannerStage.INTERMEDIATE_STOPS, old.uiState.value.stage)
+        assertTrue(old.uiState.value.message!!.contains("0.8.0"))
+        assertNotNull(old.uiState.value.liquidFuelSelectionNotice)
+        old.addCngIntermediateStop(FuelType.CNG)
+        assertEquals(PlannerStage.CONFIGURE_CNG, old.uiState.value.stage)
+
+        val availability = org.compass.cng.offline.BackendAvailability().apply { networkChanged(false) }
+        val offline = RoutePlannerViewModel(multiFuelRepository(), backendAvailability = availability,
+            offlineRoutingStatus = MutableStateFlow(org.compass.cng.offline.OfflineRoutingStatus(
+                packages = listOf(org.compass.cng.offline.OfflineRoutingPackage("r", "Nord-Est", "fixture", 1,
+                    fuels = setOf(FuelType.CNG))))))
+        runCurrent()
+        offline.addIntermediateStop()
+        offline.addCngIntermediateStop(FuelType.GASOLINE)
+        assertEquals(PlannerStage.INTERMEDIATE_STOPS, offline.uiState.value.stage)
+        assertTrue(offline.uiState.value.message!!.contains("collegamento"))
+        // Choosing the vehicle fuel is a preference and does not need the server.
+        assertNull(offline.uiState.value.liquidFuelSelectionNotice)
+    }
+
+    @Test
+    fun dieselVehicleHasOneRangeOnlyItsOwnStopAndNoGasolineFallback() = runTest {
+        val profiles = InMemoryVehicleProfileRepository()
+        val repository = multiFuelRepository(
+            Result.success(samplePredictiveSuggestion(PredictiveSuggestionState.NO_COMPLETE_ITINERARY)))
+        val vm = RoutePlannerViewModel(repository, vehicleProfileRepository = profiles,
+            backendSystemInfoRepository = systemInfo("0.8.0"))
+        runCurrent()
+        vm.updateVehicleProfileName("Diesel")
+        vm.updateVehicleProfileFuel(FuelType.DIESEL)
+        vm.updateVehicleProfileCngRange("800")
+        vm.updateVehicleProfileCngReserve("80")
+        assertTrue(vm.saveVehicleProfile(select = true))
+        val saved = profiles.load().profiles.single()
+        assertEquals(0.0, saved.effectiveGasolineRangeKm, 0.0)
+        assertEquals(FuelType.DIESEL, vm.uiState.value.effectiveFuelType)
+
+        vm.addIntermediateStop()
+        vm.addCngIntermediateStop(FuelType.GASOLINE)
+        assertEquals(PlannerStage.INTERMEDIATE_STOPS, vm.uiState.value.stage)
+        vm.addCngIntermediateStop(FuelType.DIESEL)
+        vm.updateEffectiveRange("")
+        vm.searchCngStations()
+        assertEquals(listOf(FuelType.DIESEL to null), repository.rankedFuels)
+
+        vm.navigateBack()
+        vm.openTripOptions()
+        vm.openPredictiveRange()
+        vm.updateEffectiveRange("800")
+        vm.updateEstimatedRemainingRange("120")
+        vm.evaluatePredictiveRange()
+        assertEquals(PlannerStage.PREDICTIVE_STATUS, vm.uiState.value.stage)
+        assertFalse(vm.uiState.value.gasolineFallbackPromptVisible)
+        assertNull(repository.lastRemainingGasolineRangeKm)
+    }
+
+    @Test
+    fun automaticGasPlanKeepsTheGasolineStopAsAWaypointThatDoesNotRefillGas() = runTest {
+        val repository = multiFuelRepository()
+        val vm = RoutePlannerViewModel(repository, backendSystemInfoRepository = systemInfo("0.8.0"))
+        runCurrent()
+        vm.addFuelStop(FuelType.GASOLINE)
+        vm.addFuelStop(FuelType.CNG)
+        val gasoline = vm.uiState.value.plannedIntermediateStops.first()
+        vm.openTripOptions()
+        vm.openPredictiveRange()
+        vm.updateEstimatedRemainingRange("120")
+        vm.evaluatePredictiveRange()
+        assertEquals(listOf(gasoline.location), repository.lastPlanningIntermediateStops)
+        vm.acceptPredictiveItinerary()
+        assertEquals(listOf(FuelType.CNG, FuelType.GASOLINE),
+            vm.uiState.value.plannedIntermediateStops.map { it.cngStop?.fuelType })
+
+        val legs = routedThrough(listOf(gasoline.location))
+        val stops = listOf(gasoline)
+        assertFalse(legs.preservesCngReserve(stops, 100.0, 300.0, 30.0, FuelType.CNG))
+        assertTrue(legs.preservesCngReserve(stops, 100.0, 300.0, 30.0, FuelType.GASOLINE))
+    }
+
+    @Test
+    fun changingTheGasFuelKeepsGasolineStopsAndDropsTheOldPrimary() = runTest {
+        val vm = RoutePlannerViewModel(multiFuelRepository(), backendSystemInfoRepository = systemInfo("0.8.0"))
+        runCurrent()
+        vm.addFuelStop(FuelType.GASOLINE)
+        vm.addFuelStop(FuelType.CNG)
+        vm.updateManualFuel(FuelType.LPG)
+        assertEquals(listOf(FuelType.GASOLINE),
+            vm.uiState.value.plannedIntermediateStops.map { it.cngStop?.fuelType })
+        assertNull(vm.uiState.value.intermediateStopsRoute)
+        vm.updateManualFuel(FuelType.DIESEL)
+        assertTrue(vm.uiState.value.plannedIntermediateStops.isEmpty())
+    }
+
+    @Test
+    fun spokenGasolineOpensItsOwnStopOnAGasVehicle() = runTest {
+        val vm = RoutePlannerViewModel(multiFuelRepository(), backendSystemInfoRepository = systemInfo("0.8.0"))
+        runCurrent()
+        vm.openDestinationSearch()
+        vm.acceptVoiceQuery("distributore di benzina")
+        assertEquals(PlannerStage.CONFIGURE_CNG, vm.uiState.value.stage)
+        assertEquals(FuelType.GASOLINE, vm.uiState.value.activeStopFuel)
     }
 
     @Test
@@ -3452,6 +3619,8 @@ class RoutePlannerViewModelTest {
         var lastIntermediateStop: Coordinate? = null
         var lastIntermediateStops: List<Coordinate>? = null
         var lastPlanningIntermediateStops: List<Coordinate>? = null
+        /** Fuel and range of each station search. */
+        val rankedFuels = mutableListOf<Pair<org.compass.cng.domain.fuel.FuelType, Double?>>()
         var lastDestinationSuggestRequest: DestinationSuggestRequest? = null
         var lastAlongRouteSearchRequest: AlongRouteSearchRequest? = null
         var candidateCalls = 0
@@ -3606,13 +3775,14 @@ class RoutePlannerViewModelTest {
             origin: Coordinate,
             destination: Coordinate,
             intermediateStops: List<Coordinate>,
-            effectiveCngRangeKm: Double,
+            effectiveCngRangeKm: Double?,
             maximumDetourMinutes: Double,
             departureAt: OffsetDateTime,
         ): RankedCngStations {
             lastPlanningIntermediateStops = intermediateStops
+            rankedFuels += org.compass.cng.domain.fuel.routingFuel() to effectiveCngRangeKm
             return rankedCngStations(
-                origin, destination, effectiveCngRangeKm, maximumDetourMinutes, departureAt,
+                origin, destination, effectiveCngRangeKm ?: 0.0, maximumDetourMinutes, departureAt,
             )
         }
 

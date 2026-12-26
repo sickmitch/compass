@@ -53,7 +53,14 @@ class OfflinePlanningRepository(
         routeWithIntermediateStops(origin, intermediateStops, destination, originDirection, allowHighways, RouteTravelMode.DRIVING)
 
     override suspend fun routeWithIntermediateStops(origin: Coordinate, intermediateStops: List<Coordinate>, destination: Coordinate, originDirection: RouteOriginDirection?, allowHighways: Boolean, travelMode: RouteTravelMode): RouteWithIntermediateStops =
-        route(travelMode, online = { remote.routeWithIntermediateStops(origin, intermediateStops, destination, originDirection, allowHighways, travelMode) }) {
+        route(travelMode, online = {
+            val distinct = intermediateStops.withoutRepeatedPoints()
+            val routed = remote.routeWithIntermediateStops(origin, distinct, destination, originDirection, allowHighways, travelMode)
+            if (distinct.size == intermediateStops.size) routed else routed.copy(
+                stops = intermediateStops,
+                legs = restoreRepeatedPoints(listOf(origin) + intermediateStops + destination, routed.legs),
+            )
+        }) {
             val legs = local(listOf(origin) + intermediateStops + destination, allowHighways, originDirection)
             val duration = legs.sumOf { it.durationSeconds }
             val timing = NavigationTiming.legacy(duration).copy(routeId = legs.first().navigation.routeId)
@@ -95,22 +102,25 @@ class OfflinePlanningRepository(
 
     override suspend fun rankedCngStationsAlongItinerary(
         origin: Coordinate, destination: Coordinate, intermediateStops: List<Coordinate>,
-        effectiveCngRangeKm: Double, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
+        effectiveCngRangeKm: Double?, maximumDetourMinutes: Double, departureAt: OffsetDateTime,
         allowHighways: Boolean,
     ): RankedCngStations = route(RouteTravelMode.DRIVING, shortenOnlineTimeout = false, online = {
-        remote.rankedCngStationsAlongItinerary(origin, destination, intermediateStops,
+        remote.rankedCngStationsAlongItinerary(origin, destination, intermediateStops.withoutRepeatedPoints(),
             effectiveCngRangeKm, maximumDetourMinutes, departureAt, allowHighways)
     }) {
-        val points = listOf(origin) + intermediateStops + destination
+        val stops = intermediateStops.withoutRepeatedPoints()
+        val points = listOf(origin) + stops + destination
         val inventory = requireInventory(points)
         val product = routingFuel()
         val legs = local(points, allowHighways, null)
-        val base = if (intermediateStops.isEmpty()) legs.single() else RouteWithIntermediateStops(intermediateStops, legs.sumOf { it.distanceMeters },
+        val base = if (stops.isEmpty()) legs.single() else RouteWithIntermediateStops(stops, legs.sumOf { it.distanceMeters },
             legs.sumOf { it.durationSeconds }, legs, OFFLINE_PROVIDER,
             NavigationTiming.legacy(legs.sumOf { it.durationSeconds })).asRoutePreview()
-        val radius = (effectiveCngRangeKm * 200).coerceIn(1_000.0, 40_000.0)
+        // Only gas inventories exist offline, and a gas search always states its range.
+        val rangeKm = effectiveCngRangeKm ?: throw RoutePreviewException(RoutePreviewFailure.NETWORK)
+        val radius = (rangeKm * 200).coerceIn(1_000.0, 40_000.0)
         // Like the backend, a stop must be reachable by road from the previous waypoint within range.
-        val reachableMeters = effectiveCngRangeKm * 1_000
+        val reachableMeters = rangeKm * 1_000
         val stations = withContext(Dispatchers.Default) {
             val samples = legs.map { leg ->
                 var length = 0.0
@@ -212,7 +222,11 @@ class OfflinePlanningRepository(
             is OfflineFuelInventorySource -> offline.inventory(routingFuel(), points)
             else -> emptyList()
         }.ifEmpty {
-            throw RoutePreviewException(RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED)
+            // Installed areas never contain gasoline or diesel: updating them would not help.
+            throw RoutePreviewException(
+                if (routingFuel().isGas) RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED
+                else RoutePreviewFailure.NETWORK,
+            )
         }
 
     private suspend fun <T> route(
@@ -243,7 +257,7 @@ class OfflinePlanningRepository(
     }
 
     private suspend fun local(points: List<Coordinate>, highways: Boolean, direction: RouteOriginDirection?): List<RoutePreview> =
-        try { offline.route(points, highways, direction) }
+        try { routeWithRepeatedPoints(points) { offline.route(it, highways, direction) } }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { throw RoutePreviewException(RoutePreviewFailure.NO_ROUTE, e) }
         catch (e: LinkageError) { throw RoutePreviewException(RoutePreviewFailure.SERVER, e) }

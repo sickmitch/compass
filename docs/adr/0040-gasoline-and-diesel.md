@@ -1,7 +1,7 @@
 # ADR 0040: Gasoline and diesel as primary or reserve fuels
 
-Status: Accepted. The data layer and the single-fuel API and planner are implemented. The mixed
-plan, Android and offline steps follow in separate changes.
+Status: Accepted. The data layer, the single-fuel API and planner, and the Android primary fuels
+and per-fuel stops are implemented. The mixed plan and the offline data follow in separate changes.
 
 Extends [ADR 0034](0034-multifuel-stations-and-vehicle-profiles.md). Its reserve-fuel planner will
 replace the fallback of [ADR 0016](0016-vehicle-profiles-and-gasoline-fallback.md).
@@ -81,6 +81,17 @@ before and after.
 Of 11,521 OSM fuel stations with any gasoline tag, 11,179 use `fuel:octane_95`. Of 11,863 with any
 diesel tag, 11,838 use `fuel:diesel`. After matching, 2,103 of 21,161 gasoline stations have
 opening hours; the others stay unknown.
+
+## Android stops
+
+- Every stop records its own fuel. A saved stop without one inherits the route fuel.
+- A gas vehicle can add a gasoline or diesel stop. Its search never sends the gas range, so the
+  app does not claim that the station is reachable. Only a stop for the primary fuel refills the
+  planned range; the automatic plan keeps the others as mandatory waypoints.
+- Two fuels at one station are two consecutive stops. Routing engines reject a zero-length leg, so
+  the app routes the point once and restores the second stop as an empty leg.
+- Gasoline and diesel need backend 0.8.0, read from its version. An older server disables them with
+  an explanation. Without a connection they stay disabled until the offline data exists.
 
 ## Consequences
 

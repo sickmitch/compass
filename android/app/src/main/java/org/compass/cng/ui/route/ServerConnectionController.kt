@@ -97,7 +97,10 @@ internal class ServerConnectionController(
                 stage = if (current.stage == PlannerStage.OPTIONS) current.stage else returnStage,
                 message = null,
                 serverConnectionMessage = null,
+                // Another server may run another version.
+                backendSystemInfo = null,
             )
+            refreshBackendSystemInfo()
         } catch (error: IllegalArgumentException) {
             state.value = current.withServerFeedback(error.message ?: INVALID_SERVER_CONFIGURATION)
         } catch (_: Exception) {
@@ -107,9 +110,8 @@ internal class ServerConnectionController(
 
     fun refreshBackendSystemInfo() {
         systemInfoJob?.cancel()
-        val current = state.value
         systemInfoJob = scope.launch {
-            state.value = current.copy(
+            state.value = state.value.copy(
                 backendSystemInfoLoading = true,
                 backendSystemInfoError = null,
             )

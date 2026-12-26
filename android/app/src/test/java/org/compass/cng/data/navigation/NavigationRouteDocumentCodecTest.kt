@@ -86,6 +86,23 @@ class NavigationRouteDocumentCodecTest {
     }
 
     @Test
+    fun stopFuelSurvivesStorageAndOlderDocumentsInheritTheRouteFuel() {
+        val lpg = org.compass.cng.domain.fuel.FuelType.LPG
+        val diesel = org.compass.cng.domain.fuel.FuelType.DIESEL
+        val base = routeWithStop().toNavigationRoute().copy(fuelType = lpg)
+        val mixed = base.copy(fuelStops = base.fuelStops.map { it.copy(fuelType = diesel) })
+        val document = codec.encode(CachedNavigationRoute(mixed, 1_725_000_000_000, navigationWasActive = true))
+        val restored = requireNotNull(codec.decode(document)).route
+        assertEquals(lpg, restored.fuelType)
+        assertEquals(diesel, restored.fuelOf(restored.fuelStops.single()))
+
+        val older = document.replace("\"fuel\":\"diesel\",", "").replace(",\"fuel\":\"diesel\"", "")
+        assertFalse(older.contains("diesel"))
+        val inherited = requireNotNull(codec.decode(older)).route
+        assertEquals(lpg, inherited.fuelOf(inherited.fuelStops.single()))
+    }
+
+    @Test
     fun invalidOrUnknownCacheDocumentsAreIgnored() {
         assertNull(codec.decode("not-json"))
         assertNull(codec.decode("""{"schemaVersion":99,"cachedAtEpochMillis":1,"navigationWasActive":true,"route":{}}"""))
