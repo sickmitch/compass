@@ -75,9 +75,9 @@ def test_admission_does_not_share_the_pool_of_the_queries(monkeypatch):
     monkeypatch.setattr("compass.config.get_settings", lambda: settings)
     limits.get_limits.cache_clear()
     try:
-        admission = limits.get_limits().engine
+        admission = limits.get_limits().durable.engine
         assert admission is not db.engine
         assert admission.pool.size() == 3
-        assert db.create_database_engine().pool.size() == settings.database_pool_size == 8
+        assert db.create_database_engine().pool.size() == 8
     finally:
         limits.get_limits.cache_clear()

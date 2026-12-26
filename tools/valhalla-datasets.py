@@ -7,6 +7,7 @@ import argparse
 import fcntl
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -291,6 +292,18 @@ def prune() -> None:
         # Never delete adopted root files or other Docker volumes automatically.
 
 
+def available_cpus(quota: Path = Path("/sys/fs/cgroup/cpu.max")) -> int:
+    """Whole CPUs this container may use: its quota, or every CPU it can run on."""
+    usable = len(os.sched_getaffinity(0))
+    try:
+        limit, period = quota.read_text().split()
+        if limit != "max":
+            return max(1, min(usable, math.ceil(int(limit) / int(period))))
+    except (OSError, ValueError):
+        pass
+    return usable
+
+
 def serve(generation: str | None = None) -> None:
     generation = generation or read_state()["active"]
     if generation is None:
@@ -298,7 +311,8 @@ def serve(generation: str | None = None) -> None:
     with (generation_path(generation) / LEASE).open("rb") as lease:
         fcntl.flock(lease, fcntl.LOCK_SH | fcntl.LOCK_NB)
         config = validate_graph(generation)
-        threads = int(os.environ.get("server_threads", "2"))  # noqa: SIM112 (upstream image setting)
+        configured = os.environ.get("server_threads", "2")  # noqa: SIM112 (upstream image setting)
+        threads = available_cpus() if configured == "auto" else int(configured)
         if threads < 1:
             raise ValueError("server_threads must be positive")
         os.set_inheritable(lease.fileno(), True)

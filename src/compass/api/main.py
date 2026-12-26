@@ -40,6 +40,7 @@ from compass.routing.domain import RoutingProvider
 from compass.search.dependencies import close_destination_search_runtime
 from compass.security.middleware import AdmissionMiddleware
 from compass.security.oidc import OidcUnavailableError
+from compass.shared_state import SharedStateUnavailable, shared_state_lifetime
 
 configure_logging(get_settings().log_level, production=get_settings().environment == "production")
 validation_logger = logging.getLogger("compass.api.validation")
@@ -48,7 +49,7 @@ validation_logger = logging.getLogger("compass.api.validation")
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     connections = get_settings().valhalla_max_connections
-    async with httpx.AsyncClient(
+    async with shared_state_lifetime(), httpx.AsyncClient(
         limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections)
     ) as client:
         _app.state.routing_http_client = client
@@ -167,6 +168,15 @@ async def api_authorization_error(_request: Request, _error: ApiAuthorizationErr
 async def oidc_unavailable(_request: Request, _error: OidcUnavailableError) -> JSONResponse:
     return JSONResponse(
         {"code": "identity_unavailable", "message": "Identity service unavailable."}, 503
+    )
+
+
+@app.exception_handler(SharedStateUnavailable)
+async def shared_state_unavailable(
+    _request: Request, _error: SharedStateUnavailable
+) -> JSONResponse:
+    return JSONResponse(
+        {"code": "service_unavailable", "message": "Service is unavailable."}, 503
     )
 
 

@@ -327,7 +327,7 @@ async def destination_metrics(
     service: Annotated[DestinationSearchService, Depends(get_destination_search_service)],
 ) -> DestinationSearchMetricsResponse:
     """Aggregate operational counters; queries and Place IDs are never metric labels."""
-    return DestinationSearchMetricsResponse(**service.metrics.snapshot())
+    return DestinationSearchMetricsResponse(**await service.published_metrics.snapshot())
 
 
 class SearchCoordinateResponse(StrictModel):

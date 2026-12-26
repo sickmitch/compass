@@ -12,7 +12,11 @@ from compass.search.along_route import (
 )
 from compass.search.corroboration import CorroboratedPlaceSearchProvider
 from compass.search.destination_domain import DestinationSearchUnavailableError
-from compass.search.destination_service import DestinationSearchMetrics, DestinationSearchService
+from compass.search.destination_service import (
+    DestinationSearchMetrics,
+    DestinationSearchService,
+    PublishedMetrics,
+)
 from compass.search.domain import PlaceSearchProvider, PlaceSearchUnavailableError
 from compass.search.google_places import (
     GooglePlacesNewDestinationProvider,
@@ -20,6 +24,7 @@ from compass.search.google_places import (
 )
 from compass.search.nominatim import NominatimPlaceSearchProvider
 from compass.security.limits import account_provider_request
+from compass.shared_state import MemoryState, get_shared_state
 
 
 class DisabledPlaceSearchProvider:
@@ -59,7 +64,9 @@ async def get_place_search_provider(
 
 
 class DisabledDestinationSearchService:
-    metrics = DestinationSearchMetrics()
+    published_metrics = PublishedMetrics(
+        MemoryState(), "destination", DestinationSearchMetrics()
+    )
 
     async def suggest(self, *_args, **_kwargs):
         raise DestinationSearchUnavailableError("destination search is not configured")
@@ -69,7 +76,9 @@ class DisabledDestinationSearchService:
 
 
 class DisabledAlongRouteSearchService:
-    metrics = AlongRouteSearchMetrics()
+    published_metrics = PublishedMetrics(
+        MemoryState(), "along-route", AlongRouteSearchMetrics()
+    )
 
     async def search(self, *_args, **_kwargs):
         raise DestinationSearchUnavailableError("along-route search is not configured")
@@ -111,6 +120,7 @@ class DestinationSearchRuntime:
             max_concurrency=settings.destination_search_max_concurrency,
             requests_per_user_minute=settings.destination_search_rate_limit_per_minute,
             minimum_query_characters=settings.destination_search_min_chars,
+            shared=get_shared_state(),
         )
         if settings.destination_along_route_enabled:
             along_route_provider = GooglePlacesNewAlongRouteProvider(
@@ -135,6 +145,7 @@ class DestinationSearchRuntime:
                 ),
                 recovery_call_limit=settings.destination_along_route_recovery_calls,
                 minimum_eligible_results=settings.destination_along_route_minimum_results,
+                shared=get_shared_state(),
             )
         else:
             self.along_route_service = DisabledAlongRouteSearchService()

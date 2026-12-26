@@ -1,12 +1,16 @@
 import asyncio
+import logging
 import time
-from collections import defaultdict, deque
+from collections.abc import Coroutine
 from dataclasses import dataclass, field, fields
 from math import ceil
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter
+
 from compass.search.destination_domain import (
     DestinationRateLimitedError,
+    DestinationSearchOperation,
     DestinationSearchProvider,
     DestinationSuggestion,
     DestinationSuggestRequest,
@@ -14,27 +18,33 @@ from compass.search.destination_domain import (
     ResolvedDestinationSelection,
     StaleDestinationSelectionError,
 )
+from compass.shared_state import MemoryState, SharedState, SharedStateUnavailable
+
+LOGGER = logging.getLogger("compass.search")
 
 
 @dataclass(slots=True)
 class _SearchSession:
-    owner: str
+    """What every API process must know about one search. It is stored as JSON until it expires."""
+
     provider_token: str
     language: str
     revision: int = -1
     query: str | None = None
-    operation: str = "autocomplete"
-    suggestions: tuple[DestinationSuggestion, ...] = ()
-    updated_at: float = field(default_factory=time.monotonic)
+    operation: DestinationSearchOperation = "autocomplete"
+    suggestions: tuple[DestinationSuggestion, ...] | None = None
     concluded: bool = False
-    suggestion_task: asyncio.Task[tuple[DestinationSuggestion, ...]] | None = None
-    resolutions: dict[str, asyncio.Task[ResolvedDestinationSelection]] = field(default_factory=dict)
+    selections: dict[str, ResolvedDestinationSelection] = field(default_factory=dict)
+
+
+_SESSION = TypeAdapter(_SearchSession)
 
 
 @dataclass(slots=True)
 class DestinationSearchMetrics:
     sessions_started: int = 0
     sessions_concluded: int = 0
+    # Always 0: sessions now expire in the shared state, which does not report it.
     sessions_abandoned: int = 0
     suggest_requests: int = 0
     resolve_requests: int = 0
@@ -45,28 +55,31 @@ class DestinationSearchMetrics:
     rate_limited: int = 0
     tomtom_destination_calls: int = 0
 
-    def snapshot(self) -> dict[str, int]:
-        return {item.name: int(getattr(self, item.name)) for item in fields(self)}
 
 
-class PerUserRequestLimiter:
-    def __init__(self, requests_per_minute: int) -> None:
-        if requests_per_minute < 1:
-            raise ValueError("destination request rate must be positive")
-        self._limit = requests_per_minute
-        self._requests: dict[str, deque[float]] = defaultdict(deque)
-        self._lock = asyncio.Lock()
+class PublishedMetrics:
+    """Add this process's counters to the totals of all processes."""
 
-    async def acquire(self, owner: str) -> bool:
-        now = time.monotonic()
-        async with self._lock:
-            requests = self._requests[owner]
-            while requests and now - requests[0] >= 60:
-                requests.popleft()
-            if len(requests) >= self._limit:
-                return False
-            requests.append(now)
-            return True
+    def __init__(self, shared: SharedState, key: str, metrics) -> None:
+        self._shared, self._key, self._metrics = shared, "metrics:" + key, metrics
+        self._sent = {item.name: 0 for item in fields(metrics)}
+
+    async def publish(self) -> None:
+        current = {name: int(getattr(self._metrics, name)) for name in self._sent}
+        changed = {name: value - self._sent[name] for name, value in current.items()
+                   if value != self._sent[name]}
+        if not changed:
+            return
+        self._sent = current
+        try:
+            await self._shared.add_counters(self._key, changed)
+        except SharedStateUnavailable:
+            LOGGER.warning("search metrics were not published")
+
+    async def snapshot(self) -> dict[str, int]:
+        await self.publish()
+        totals = await self._shared.counters(self._key)
+        return {name: totals.get(name, 0) for name in self._sent}
 
 
 class DestinationSearchService:
@@ -78,20 +91,33 @@ class DestinationSearchService:
         max_concurrency: int = 8,
         requests_per_user_minute: int = 60,
         minimum_query_characters: int = 3,
+        shared: SharedState | None = None,
     ) -> None:
         if len(providers) != 1 or providers[0].provider_name != "google_places_new":
             raise ValueError("testing registry must contain only google_places_new")
         self._providers = {provider.provider_name: provider for provider in providers}
         self._session_ttl_seconds = session_ttl_seconds
-        self._sessions: dict[tuple[str, str], _SearchSession] = {}
-        self._lock = asyncio.Lock()
+        self._shared = shared or MemoryState()
         self._provider_slots = asyncio.Semaphore(max_concurrency)
-        self._limiter = PerUserRequestLimiter(requests_per_user_minute)
+        self._requests_per_minute = requests_per_user_minute
         self._minimum_query_characters = minimum_query_characters
-        self._provider_backoff_until: dict[str, float] = {}
+        # Provider calls of this process, joined by identical requests while they run.
+        self._suggesting: dict[tuple[str, int], asyncio.Task] = {}
+        self._resolving: dict[tuple[str, str], asyncio.Task] = {}
         self.metrics = DestinationSearchMetrics()
+        self.published_metrics = PublishedMetrics(self._shared, "destination", self.metrics)
 
     async def suggest(
+        self,
+        owner: str,
+        request: DestinationSuggestRequest,
+    ) -> tuple[DestinationSuggestion, ...]:
+        try:
+            return await self._suggest(owner, request)
+        finally:
+            await self.published_metrics.publish()
+
+    async def _suggest(
         self,
         owner: str,
         request: DestinationSuggestRequest,
@@ -99,80 +125,87 @@ class DestinationSearchService:
         _require_uuid4(request.session_id)
         if len("".join(request.query.split())) < self._minimum_query_characters:
             raise ValueError("destination query is shorter than configured minimum")
-        await self._collect_expired()
-        self._require_provider_backoff_elapsed(owner)
-        if not await self._limiter.acquire(owner):
-            self.metrics.rate_limited += 1
-            raise DestinationRateLimitedError(60)
-        key = (owner, request.session_id)
-        async with self._lock:
-            session = self._sessions.get(key)
-            if session is None:
-                session = _SearchSession(
-                    owner=owner,
-                    provider_token=str(uuid4()),
-                    language=request.language,
-                )
-                self._sessions[key] = session
+        await self._admit(owner)
+        key = _session_key(owner, request.session_id)
+        flight = (key, request.revision)
+        query = request.query.strip()
+        async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+            if record.value is None:
+                session = _SearchSession(provider_token=str(uuid4()), language=request.language)
                 self.metrics.sessions_started += 1
+            else:
+                session = _SESSION.validate_json(record.value)
             if session.concluded:
                 raise StaleDestinationSelectionError("search session is already concluded")
             if request.revision < session.revision:
                 raise StaleDestinationSelectionError("search revision is stale")
-            normalized_query = request.query.strip()
-            if (
-                request.revision == session.revision
-                and normalized_query == session.query
-                and request.operation == session.operation
-            ):
-                if session.suggestion_task is None:
-                    return session.suggestions
-                task = session.suggestion_task
-                created_task = False
-            else:
-                if request.revision == session.revision:
+            if request.revision == session.revision:
+                if (query, request.operation) != (session.query, session.operation):
                     raise StaleDestinationSelectionError("revision was reused for another query")
+                if session.suggestions is not None:
+                    return session.suggestions
+            task = self._suggesting.get(flight)
+            if task is None:
                 session.revision = request.revision
-                session.query = normalized_query
+                session.query = query
                 session.operation = request.operation
                 session.language = request.language
-                session.updated_at = time.monotonic()
-                task = asyncio.create_task(
+                session.suggestions = None
+                record.value = _SESSION.dump_json(session)
+                task = self._start(
+                    self._suggesting, flight,
                     self._suggest_provider(
                         self._providers["google_places_new"],
                         request,
                         session.provider_token if request.operation == "autocomplete" else None,
-                    )
+                    ),
                 )
-                session.suggestion_task = task
                 self.metrics.suggest_requests += 1
-                created_task = True
-        try:
-            suggestions = await asyncio.shield(task)
-        except DestinationRateLimitedError as error:
-            if created_task:
-                self.metrics.rate_limited += 1
-                self._record_provider_backoff(owner, error)
-                async with self._lock:
-                    if session.suggestion_task is task:
-                        session.suggestion_task = None
-            raise
-        except Exception:
-            if created_task:
-                self.metrics.provider_errors += 1
-                async with self._lock:
-                    if session.suggestion_task is task:
-                        session.suggestion_task = None
-            raise
-        async with self._lock:
-            current = self._sessions.get(key)
-            if current is not session or current.revision != request.revision:
+        suggestions = await self._await_provider(owner, task)
+        async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+            current = _SESSION.validate_json(record.value) if record.value else None
+            if (
+                current is None
+                or current.provider_token != session.provider_token
+                or current.revision != request.revision
+            ):
                 raise StaleDestinationSelectionError("suggestion response is stale")
             current.suggestions = suggestions
-            if current.suggestion_task is task:
-                current.suggestion_task = None
-            current.updated_at = time.monotonic()
+            record.value = _SESSION.dump_json(current)
         return suggestions
+
+    async def _admit(self, owner: str) -> None:
+        remaining = await self._shared.blocked_seconds("search-backoff:" + owner)
+        if remaining > 0:
+            self.metrics.rate_limited += 1
+            raise DestinationRateLimitedError(max(1, ceil(remaining)))
+        if not await self._shared.allow("search-rate:" + owner, self._requests_per_minute, 60):
+            self.metrics.rate_limited += 1
+            raise DestinationRateLimitedError(60)
+
+    @staticmethod
+    def _start(running: dict, key: tuple, call: Coroutine) -> asyncio.Task:
+        task = running[key] = asyncio.create_task(call)
+        task.add_done_callback(lambda _done: running.pop(key, None))
+        return task
+
+    async def _await_provider(self, owner: str, task: asyncio.Task):
+        """Wait for a call that other requests may share, and record its failure once."""
+        try:
+            return await asyncio.shield(task)
+        except DestinationRateLimitedError as error:
+            if not getattr(error, "recorded", False):
+                error.recorded = True
+                self.metrics.rate_limited += 1
+                await self._shared.block(
+                    "search-backoff:" + owner, error.retry_after_seconds or 60
+                )
+            raise
+        except Exception as error:
+            if not getattr(error, "recorded", False):
+                error.recorded = True
+                self.metrics.provider_errors += 1
+            raise
 
     async def _suggest_provider(
         self,
@@ -211,58 +244,56 @@ class DestinationSearchService:
         provider: str,
         provider_ref: str,
     ) -> tuple[ResolvedDestinationSelection, NavigationTarget]:
+        try:
+            return await self._resolve(owner, session_id, revision, provider, provider_ref)
+        finally:
+            await self.published_metrics.publish()
+
+    async def _resolve(
+        self, owner: str, session_id: str, revision: int, provider: str, provider_ref: str,
+    ) -> tuple[ResolvedDestinationSelection, NavigationTarget]:
         _require_uuid4(session_id)
-        self._require_provider_backoff_elapsed(owner)
-        if not await self._limiter.acquire(owner):
-            self.metrics.rate_limited += 1
-            raise DestinationRateLimitedError(60)
-        key = (owner, session_id)
-        async with self._lock:
-            session = self._sessions.get(key)
+        await self._admit(owner)
+        key = _session_key(owner, session_id)
+        async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+            session = _SESSION.validate_json(record.value) if record.value else None
             if session is None or revision != session.revision:
                 raise StaleDestinationSelectionError("selection does not belong to this revision")
             if provider != "google_places_new" or provider not in self._providers:
                 raise StaleDestinationSelectionError("selection provider is not active")
-            if provider_ref not in {item.provider_ref for item in session.suggestions}:
+            if provider_ref not in {item.provider_ref for item in session.suggestions or ()}:
                 raise StaleDestinationSelectionError("selection was not suggested in this session")
-            task = session.resolutions.get(provider_ref)
-            if task is None:
-                task = asyncio.create_task(
+            selection = session.selections.get(provider_ref)
+            task = self._resolving.get((key, provider_ref))
+            if selection is None and task is None:
+                task = self._start(
+                    self._resolving, (key, provider_ref),
                     self._resolve_provider(
                         self._providers[provider],
                         provider_ref,
                         session.language,
                         session.provider_token if session.operation == "autocomplete" else None,
-                    )
+                    ),
                 )
-                session.resolutions[provider_ref] = task
                 self.metrics.resolve_requests += 1
-        try:
-            selection = await asyncio.shield(task)
-        except DestinationRateLimitedError as error:
-            self.metrics.rate_limited += 1
-            self._record_provider_backoff(owner, error)
-            async with self._lock:
-                if session.resolutions.get(provider_ref) is task:
-                    session.resolutions.pop(provider_ref, None)
-            raise
-        except Exception:
-            self.metrics.provider_errors += 1
+        if selection is None:
             # A failed Details request is not retained. A deliberate user retry may
             # issue another provider call; exactly-once billing cannot be promised.
-            async with self._lock:
-                if session.resolutions.get(provider_ref) is task:
-                    session.resolutions.pop(provider_ref, None)
-            raise
-        async with self._lock:
-            current = self._sessions.get(key)
-            if current is not session or current.revision != revision:
+            selection = await self._await_provider(owner, task)
+        async with self._shared.exclusive(key, self._session_ttl_seconds) as record:
+            current = _SESSION.validate_json(record.value) if record.value else None
+            if (
+                current is None
+                or current.provider_token != session.provider_token
+                or current.revision != revision
+            ):
                 raise StaleDestinationSelectionError("resolved selection is stale")
+            current.selections[provider_ref] = selection
             if not current.concluded:
                 current.concluded = True
-                current.updated_at = time.monotonic()
                 self.metrics.sessions_concluded += 1
                 self.metrics.resolutions_succeeded += 1
+            record.value = _SESSION.dump_json(current)
         return selection, NavigationTarget(
             coordinate=selection.coordinate,
             provider_ref=selection.provider_ref,
@@ -286,37 +317,9 @@ class DestinationSearchService:
         finally:
             self.metrics.resolve_latency_ms_total += round((time.monotonic() - started) * 1_000)
 
-    async def _collect_expired(self) -> None:
-        now = time.monotonic()
-        async with self._lock:
-            expired = [
-                key
-                for key, session in self._sessions.items()
-                if now - session.updated_at >= self._session_ttl_seconds
-            ]
-            for key in expired:
-                session = self._sessions.pop(key)
-                if not session.concluded:
-                    self.metrics.sessions_abandoned += 1
 
-    def _require_provider_backoff_elapsed(self, owner: str) -> None:
-        remaining = self._provider_backoff_until.get(owner, 0) - time.monotonic()
-        if remaining > 0:
-            self.metrics.rate_limited += 1
-            raise DestinationRateLimitedError(max(1, ceil(remaining)))
-
-    def _record_provider_backoff(
-        self,
-        owner: str,
-        error: BaseException | None,
-    ) -> None:
-        if not isinstance(error, DestinationRateLimitedError):
-            return
-        delay = error.retry_after_seconds or 60
-        self._provider_backoff_until[owner] = max(
-            self._provider_backoff_until.get(owner, 0),
-            time.monotonic() + delay,
-        )
+def _session_key(owner: str, session_id: str) -> str:
+    return f"destination:{owner}:{session_id}"
 
 
 def _require_uuid4(value: str) -> None:

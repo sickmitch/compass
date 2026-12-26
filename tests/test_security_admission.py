@@ -19,12 +19,14 @@ from compass.config import Settings
 from compass.security.limits import (
     Budget,
     LimitExceeded,
-    PostgresLimits,
+    PostgresBudgets,
+    SharedLimits,
     Slot,
     account_provider_request,
     provider_context,
 )
 from compass.security.middleware import AdmissionMiddleware, client_ip
+from compass.shared_state import ValkeyState
 
 
 def config(**overrides):
@@ -32,6 +34,7 @@ def config(**overrides):
         _env_file=None,
         security_limits_enabled=True,
         security_identity_key="a" * 32,
+        shared_state_url="valkey://shared-state.invalid",
         **overrides,
     )
 
@@ -121,8 +124,82 @@ def test_provider_budget_only_charged_for_google_requests():
     assert any(item.key == "provider:global:day" and item.seconds == 86400 for item in budgets)
 
 
+def test_admission_slot_follows_processes_unless_a_total_is_configured():
+    async def slot(settings, path):
+        limits = AsyncMock()
+        middleware = AdmissionMiddleware(
+            PlainTextResponse("ok"), lambda: settings, lambda: limits
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=middleware), base_url="https://api.invalid"
+        ) as client:
+            assert (await client.get(path)).status_code == 200
+        return limits.acquire.await_args.kwargs["slots"][0]
+
+    work = asyncio.run(slot(config(), "/api/v1/auth/check"))
+    assert work == Slot("work", 0, per_process=8, waits=True)
+    fixed = asyncio.run(slot(config(security_concurrency=20), "/api/v1/auth/check"))
+    assert fixed == Slot("work", 20, waits=True)
+    download = asyncio.run(slot(config(), "/api/v1/offline-routing/packages/a.zip"))
+    assert download == Slot("download", 4)
+
+
+class FakeState:
+    """Answer a scripted sequence of acquisitions."""
+
+    def __init__(self, *results):
+        self.results = list(results)
+        self.released = []
+
+    async def acquire(self, budgets, slots, lease_seconds):
+        result = self.results.pop(0) if len(self.results) > 1 else self.results[0]
+        return (*result, "token")
+
+    async def release(self, token, slots):
+        self.released.append((token, slots))
+
+
+def test_busy_server_queues_briefly_and_never_queues_a_spent_budget():
+    work, mine = Slot("work", 1, waits=True), Slot("user-work:a", 1)
+
+    async def run():
+        waited = SharedLimits(FakeState(("slot", 1), ("ok", 0)), None,
+                              queue_seconds=5, queue_length=1)
+        lease = await waited.acquire(slots=[work, mine])
+        await waited.release(lease)
+        assert waited.state.released == [("token", ("work", "user-work:a"))]
+        for limits, retry in (
+            (SharedLimits(FakeState(("slot", 1)), None, queue_seconds=0.1, queue_length=1), 5),
+            (SharedLimits(FakeState(("slot", 1)), None, queue_seconds=60, queue_length=0), 5),
+            (SharedLimits(FakeState(("slot", 2)), None, queue_seconds=60, queue_length=9), 5),
+            (SharedLimits(FakeState(("budget", 17)), None, queue_seconds=60, queue_length=9), 17),
+        ):
+            with pytest.raises(LimitExceeded) as refused:
+                await asyncio.wait_for(limits.acquire(slots=[work, mine]), 2)
+            assert refused.value.retry_after == retry
+            assert limits._waiting == 0
+
+    asyncio.run(run())
+
+
+def test_unreachable_shared_state_refuses_requests():
+    state = ValkeyState("valkey://127.0.0.1:1", timeout_seconds=0.2)
+    middleware = AdmissionMiddleware(
+        PlainTextResponse("must not run"), config, lambda: SharedLimits(state, None)
+    )
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=middleware), base_url="https://api.invalid"
+        ) as client:
+            return await client.get("/api/v1/auth/check")
+
+    response = asyncio.run(run())
+    assert (response.status_code, response.json()["code"]) == (503, "admission_unavailable")
+
+
 @pytest.mark.integration
-def test_replicas_share_atomic_quotas_and_concurrency():
+def test_daily_budget_is_atomic_across_connection_pools():
     dsn = os.environ.get("TEST_DATABASE_URL")
     if not dsn:
         pytest.skip("TEST_DATABASE_URL is not configured")
@@ -139,29 +216,26 @@ def test_replicas_share_atomic_quotas_and_concurrency():
         with workers[0].begin() as conn, Operations.context(MigrationContext.configure(conn)):
             versions = Path(__file__).resolve().parents[1] / "migrations" / "versions"
             load_python_file(versions, "0006_security_admission.py").upgrade()
-        first, second = map(PostgresLimits, workers)
+        first, second = map(PostgresBudgets, workers)
 
         async def run():
-            # Concurrent acquisitions by independent connection pools.
             results = await asyncio.gather(
-                *(worker.acquire(slots=[Slot("work", 1)]) for worker in (first, second)),
+                *(asyncio.to_thread(worker.acquire, [Budget("day", 5, 86400)])
+                  for worker in (first, second) for _ in range(5)),
                 return_exceptions=True,
             )
-            assert sum(isinstance(value, LimitExceeded) for value in results) == 1
-            lease = next(value for value in results if isinstance(value, str))
-            await second.release(lease)
-            assert await first.acquire(slots=[Slot("work", 1)])
-
-            global_limit = Budget("global", 2, 86400)
-            await first.acquire(budgets=[global_limit, Budget("a", 1, 86400)])
-            with pytest.raises(LimitExceeded):
-                await second.acquire(budgets=[global_limit, Budget("a", 1, 86400)])
-            # The rejected account did not deplete the other account's global allowance.
-            await second.acquire(budgets=[global_limit, Budget("b", 1, 86400)])
-            with pytest.raises(LimitExceeded):
-                await first.acquire(budgets=[global_limit, Budget("c", 1, 86400)])
+            assert sum(result is None for result in results) == 5
+            assert sum(isinstance(result, LimitExceeded) for result in results) == 5
 
         asyncio.run(run())
+        total = Budget("global", 2, 86400)
+        first.acquire([total, Budget("a", 1, 86400)])
+        with pytest.raises(LimitExceeded):
+            second.acquire([total, Budget("a", 1, 86400)])
+        # The rejected account did not deplete the other account's global allowance.
+        second.acquire([total, Budget("b", 1, 86400)])
+        with pytest.raises(LimitExceeded):
+            first.acquire([total, Budget("c", 1, 86400)])
     finally:
         for engine in workers:
             engine.dispose()

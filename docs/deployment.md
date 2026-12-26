@@ -123,8 +123,9 @@ pin cores.
 | Service | CPU quota | RAM cap | PID cap | Process parallelism |
 | --- | ---: | ---: | ---: | --- |
 | PostgreSQL/PostGIS (`POSTGRES_*`) | 3 | 4 GiB | 256 | 2 parallel workers total, 1 per query gather, 2 per maintenance command |
-| API (`API_*`) | 3 | 1.5 GiB | 128 | One Uvicorn worker |
-| Routing (`VALHALLA_RUNTIME_*`) | 6 | 4 GiB | 128 | 6 workers per Valhalla pipeline stage |
+| API (`API_*`) | 3 | 1.5 GiB | 512 | One Uvicorn worker per CPU, if 384 MiB each fit |
+| Shared state (`VALKEY_*`) | 1 | 256 MiB | 64 | Valkey, in memory only |
+| Routing (`VALHALLA_RUNTIME_*`) | 6 | 4 GiB | 128 | One worker per CPU for each Valhalla pipeline stage |
 | Graph build (`VALHALLA_BUILD_*`) | 12 | 14 GiB | 256 | 12 native build threads |
 | Android offline (`COMPASS_OFFLINE_*`) | 12 | 14 GiB | 256 | 12 native build threads, up to 4 independent regional ZIP writers |
 | ETL (`ETL_*`) | 2 | 4 GiB | 128 | 2 libosmium pool threads, plus the reader and application |
@@ -135,13 +136,20 @@ PostgreSQL starts with `shared_buffers=1GB`, `effective_cache_size=3GB`,
 `max_worker_processes=8` and 256 MiB of `/dev/shm`. The cache size estimate
 guides the planner. PostgreSQL can allocate work memory per operation and worker,
 so increase it only against measured query concurrency and temp-file usage.
-Uvicorn explicitly uses one worker because admission counters, concurrency limits
-and search sessions are process-local. PostgreSQL-backed budgets and OIDC checks
-continue to use the existing paths.
+The API and Valhalla read their own CPU quota at startup, so raising `API_CPUS` or
+`VALHALLA_RUNTIME_CPUS` is enough to add processes or threads. `API_WORKERS` and
+`VALHALLA_RUNTIME_THREADS` force a number instead.
+
+On a larger host, let the interactive services use all of it. This prints limits for the private
+`.env`, after setting aside the memory of one nightly build:
+
+```bash
+python3 scripts/resource-profile.py
+```
 
 Set `VALHALLA_RUNTIME_THREADS`, `VALHALLA_BUILD_THREADS` and `COMPASS_OFFLINE_THREADS`
 independently. `VALHALLA_THREADS` is a compatibility fallback for runtime only.
-Replace old runtime and offline thread values in `.env` to opt into six and twelve.
+Remove an old runtime thread value from `.env` to follow the CPU quota.
 The runtime defaults to a 64 MiB tile-cache target **per reader**, with a 16 MiB minimum,
 and keeps each graph
 generation immutable. That target excludes other allocations, mapped tiles and filesystem
@@ -200,22 +208,50 @@ swap-in and swap-out. On rootless Docker, verify the CPU, memory and PID control
 are delegated and effective. Valhalla logs the configured worker count; PID counts
 include pipeline stages and native support threads.
 
-### Capacity of the API process
+### Capacity of the API processes
 
 A request holds a database connection only while a query runs, not while it waits for Valhalla.
-Admission uses its own small pool, so busy queries do not refuse other requests. Set these in the
-private `.env` and recreate the API:
+Budgets, concurrency slots and search sessions live in Valkey, so any process can answer any
+request ([ADR 0041](adr/0041-scalable-api-and-shared-state.md)). Set these in the private `.env` and
+recreate the API:
 
 | Variable | Default | Bounds |
 | --- | ---: | --- |
-| `DATABASE_POOL_SIZE` | 8 | Connections for queries |
+| `API_WORKERS` | 0 | Processes; 0 follows the CPU and memory limits of the container |
+| `DATABASE_CONNECTIONS` | 40 | Query connections shared by the processes of the container |
+| `DATABASE_POOL_SIZE` | 0 | Query connections of each process; 0 divides `DATABASE_CONNECTIONS` |
 | `DATABASE_POOL_TIMEOUT_SECONDS` | 3 | Wait for a free connection before a 503 |
-| `SECURITY_DATABASE_POOL_SIZE` | 4 | Connections for admission |
-| `VALHALLA_MAX_CONNECTIONS` | 100 | Simultaneous routing calls; more wait |
-| `API_LIMIT_CONCURRENCY` | 128 | Open client connections, idle ones included, before a 503 |
+| `SECURITY_DATABASE_POOL_SIZE` | 2 | Connections of each process for the daily Google budget |
+| `VALHALLA_MAX_CONNECTIONS` | 100 | Simultaneous routing calls of each process; more wait |
+| `API_LIMIT_CONCURRENCY` | 1000 | Open client connections of each process, idle ones included, before a 503 |
+| `SECURITY_CONCURRENCY` | 0 | Requests running at once on the whole server; 0 follows the live processes |
+| `SECURITY_CONCURRENCY_PER_PROCESS` | 8 | Requests that each live process adds |
+| `SECURITY_QUEUE_SECONDS` | 5 | Wait for a free place before a 429; 0 refuses at once |
+| `SECURITY_QUEUE_LENGTH` | 64 | Requests that each process keeps waiting |
 
-Keep both pools below PostgreSQL's `max_connections`, with room for the ETL and maintenance.
+Keep the total of both pools below PostgreSQL's `max_connections` (100 by default), with room for the ETL and maintenance.
 Measure changes with the [load test](load-testing.md).
+
+### Shared state
+
+`compass-valkey` holds only values that expire within minutes. A restart ends the current searches and
+clears the per-minute budgets; the daily Google budget stays in PostgreSQL. While Valkey is
+unreachable the API refuses requests with 503 `admission_unavailable` and recovers by itself.
+
+Set `VALKEY_PASSWORD` in the private `.env` before the first deployment of 0.11.0, with letters and
+digits only, because it becomes part of a URL:
+
+```bash
+printf 'VALKEY_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
+docker compose --profile routing pull valkey
+```
+
+Check it after the deployment. Expect `healthy`, then one `Starting ... API processes` line:
+
+```bash
+docker inspect --format '{{.State.Health.Status}}' compass-valkey
+docker compose logs api | grep 'API processes'
+```
 
 ## Valhalla graph bootstrap and recovery
 

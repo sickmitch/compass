@@ -213,6 +213,7 @@ def production(**changes):
             "security_identity_key": "test-hmac-material-not-for-deployment-12345",
             "database_url": "postgresql+psycopg://runtime:test-password-not-for-deployment-12345@db/compass",
             "security_allowed_hosts": "api.invalid",
+            "shared_state_url": "valkey://:" + "x" * 32 + "@valkey:6379/0",
             **changes,
         }
     )
@@ -233,6 +234,9 @@ def test_valid_production():
         {"security_limits_enabled": False},
         {"oidc_admin_role": "compass-user"},
         {"security_identity_key": ""},
+        {"shared_state_url": ""},
+        {"shared_state_url": "valkey://valkey:6379/0"},
+        {"shared_state_url": "http://:" + "x" * 32 + "@valkey:6379/0"},
         {"database_url": "postgresql+psycopg://compass:compass-local-only@db/compass"},
         {"security_allowed_hosts": "*"},
         {"security_cors_origins": "*"},
@@ -262,7 +266,8 @@ def test_production_http_authorization_and_core_routes(key, monkeypatch):
     from compass.routing.dependencies import get_routing_provider
     from compass.routing.domain import BaseRoute
     from compass.search.dependencies import DestinationSearchRuntime, get_destination_search_service
-    from compass.security.limits import PostgresLimits
+    from compass.security.limits import SharedLimits
+    from compass.shared_state import MemoryState
 
     policy = production(
         destination_search_providers="google_places_new",
@@ -283,10 +288,13 @@ def test_production_http_authorization_and_core_routes(key, monkeypatch):
     ):
         monkeypatch.setenv(name.upper(), str(getattr(policy, name)))
     monkeypatch.setenv("SECURITY_IDENTITY_KEY", policy.security_identity_key.get_secret_value())
+    monkeypatch.setenv("SHARED_STATE_URL", policy.shared_state_url.get_secret_value())
+    # Admission is replaced below and searches keep their sessions in this process.
+    monkeypatch.setattr("compass.search.dependencies.get_shared_state", MemoryState)
     get_settings.cache_clear()
     validator, _ = verifier(key)
     monkeypatch.setattr("compass.api.auth.get_oidc_verifier", lambda _: validator)
-    monkeypatch.setattr(PostgresLimits, "acquire", AsyncMock(return_value=None))
+    monkeypatch.setattr(SharedLimits, "acquire", AsyncMock(return_value=None))
     routing = AsyncMock()
     routing.route.return_value = BaseRoute(100, 12, "route-shape", (), "valhalla")
     outbound = []

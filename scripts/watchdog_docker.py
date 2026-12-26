@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-SERVICES = ("db", "valhalla", "api", "scheduled-updates")
+SERVICES = ("db", "valkey", "valhalla", "api", "scheduled-updates")
 LABEL = "com.docker.compose."
 ROOT = Path("/workspace")
 INSPECT_FORMAT = (

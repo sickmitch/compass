@@ -11,6 +11,7 @@ Backend-specific rules for Compass. The root `CLAUDE.md` (scope, authorization, 
 - `routing/`, `navigation/` Valhalla adapter boundary and server-side navigation helpers.
 - `search/` destination and along-route search behind provider adapters (`along_route.py` is large: read by line range).
 - `enforcement/` enforcement inventory and association logic.
+- `queries.py` runs a session's query without holding its connection; `shared_state.py` holds what API processes share (Valkey); `runtime.py` sizes and starts the API.
 - `security/`, `config.py`, `db.py`, `models.py`, `logging.py` auth/validation, settings, persistence, structured logging.
 - `backend-version.env` is the single backend SemVer source.
 

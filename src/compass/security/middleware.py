@@ -200,6 +200,10 @@ class AdmissionMiddleware:
                             settings.security_download_concurrency
                             if download
                             else settings.security_concurrency,
+                            per_process=0
+                            if download or settings.security_concurrency
+                            else settings.security_concurrency_per_process,
+                            waits=not download,
                         ),
                         Slot("user-work:" + owner, settings.security_user_concurrency),
                     ),

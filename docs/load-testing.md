@@ -30,7 +30,7 @@ fuel. Results are counted separately:
 | `plan` | A plan, or confirmation that no stop is needed |
 | `no_plan` | A valid answer without a feasible trip |
 | `429 rate_limited` | An admission limit refused the request; the server is protecting itself |
-| `503 admission_unavailable` | The admission database was busy or unreachable |
+| `503 admission_unavailable` | The shared state was busy or unreachable |
 | `503 routing_unavailable`, other `503` | Valhalla, the database or Uvicorn had no free capacity |
 | `504 request_timeout`, `client_timeout` | The plan did not finish in time |
 
@@ -40,18 +40,18 @@ requests of a step fail, unless `--keep-going` is given.
 
 ## Limits that shape the result
 
-With the default limits one account runs 2 requests at a time and the server 8 in total, so
-larger steps mostly return 429. To measure capacity instead of limits, raise these variables in the
+With the default limits one account runs 2 requests at a time, and the server 8 for each API
+process (24 with the default container). Larger steps mostly return 429. To measure capacity instead of limits, raise these variables in the
 private `.env` for the duration of the test, recreate the API, then restore them:
 
 | Variable | Default | Scope |
 | --- | ---: | --- |
-| `SECURITY_CONCURRENCY` | 8 | Whole server |
+| `SECURITY_CONCURRENCY_PER_PROCESS` | 8 | Each API process |
 | `SECURITY_USER_CONCURRENCY` | 2 | Each account |
 | `SECURITY_ROUTING_PER_MINUTE` | 60 | Each account |
 | `SECURITY_RATE_PER_MINUTE` | 180 | Each account |
 | `SECURITY_IP_PER_MINUTE` | 300 | Each client address |
 
 Add numbered accounts (`COMPASS_STRESS_USERNAME_2`, ...) instead of raising the account limits when
-possible. The capacity of the API process is in
-[deployment](deployment.md#capacity-of-the-api-process).
+possible. The capacity of the API processes is in
+[deployment](deployment.md#capacity-of-the-api-processes).

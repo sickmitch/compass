@@ -24,6 +24,9 @@ def test_production_service_boundaries(bind_address):
     services = json.loads(subprocess.check_output(args, cwd=root, env=env))["services"]
     assert "api-test" not in services
     assert {name for name, service in services.items() if service.get("ports")} == {"api"}
+    assert {name: service.get("container_name") for name, service in services.items()} == {
+        name: f"compass-{name}" for name in services
+    }
     port, = services["api"]["ports"]
     assert (port["host_ip"], str(port["published"]), port["target"], port["protocol"]) == (
         bind_address or "127.0.0.1", "8000", 8000, "tcp"
@@ -47,11 +50,18 @@ def test_production_service_boundaries(bind_address):
     api_config, = [v for v in api["volumes"] if v["target"] == "/etc/compass/api"]
     assert api_config["read_only"]
     serve = (Path(api_config["source"]) / "serve.sh").read_text()
-    assert "--no-proxy-headers" in serve and "--workers 1" in serve
-    assert '--limit-concurrency "${API_LIMIT_CONCURRENCY:-128}"' in serve
-    assert api["environment"]["API_LIMIT_CONCURRENCY"] == "128"
+    assert "exec python -m compass.runtime" in serve
+    assert api["environment"]["API_LIMIT_CONCURRENCY"] == "1000"
+    assert api["environment"]["API_WORKERS"] == "0"
+    assert api["depends_on"]["valkey"]["condition"] == "service_healthy"
+    assert api["environment"]["SHARED_STATE_URL"] == "valkey://:CHANGE_ME@valkey:6379/0"
+    valkey = services["valkey"]
+    assert set(valkey["networks"]) == {"compass-backend"} and not valkey.get("ports")
+    assert valkey["read_only"] and valkey["cap_drop"] == ["ALL"] and valkey["user"] != "0"
+    assert "@sha256:" in valkey["image"]
+    assert "VALKEY_PASSWORD" not in api["environment"]
     assert api["read_only"] and api["cap_drop"] == ["ALL"]
-    for name in ("db", "valhalla", "etl", "migrate"):
+    for name in ("db", "valkey", "valhalla", "etl", "migrate"):
         assert "proxy" not in services[name]["networks"]
     scheduler = services["scheduled-updates"]
     assert scheduler["network_mode"] == "none"

@@ -300,7 +300,7 @@ async def resolve_along_route(
 async def along_route_metrics(
     service: Annotated[AlongRouteSearchService, Depends(get_along_route_search_service)],
 ) -> AlongRouteMetricsResponse:
-    return AlongRouteMetricsResponse(**service.metrics.snapshot())
+    return AlongRouteMetricsResponse(**await service.published_metrics.snapshot())
 
 
 def _domain_route(route: RouteContextRequest) -> AlongRouteContext:

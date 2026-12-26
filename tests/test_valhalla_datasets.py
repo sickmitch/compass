@@ -268,6 +268,26 @@ def test_serve_execs_native_service_with_resolved_immutable_config(datasets, mon
     assert (folder / "valhalla.json").read_bytes() == original
 
 
+def test_automatic_threads_follow_the_cpu_quota(datasets, monkeypatch, tmp_path):
+    monkeypatch.setattr(datasets.os, "sched_getaffinity", lambda _pid: set(range(16)))
+    quota = tmp_path / "cpu.max"
+    for text, expected in (("600000 100000", 6), ("50000 100000", 1), ("250000 100000", 3),
+                           ("max 100000", 16), ("9900000 100000", 16)):
+        quota.write_text(text + "\n")
+        assert datasets.available_cpus(quota) == expected
+    assert datasets.available_cpus(tmp_path / "absent") == 16
+
+    make_graph(datasets, "map-one")
+    datasets.activate("map-one")
+    datasets.finish("map-one")
+    calls = []
+    monkeypatch.setattr(datasets.os, "execvp", lambda _executable, args: calls.append(args[2]))
+    monkeypatch.setattr(datasets, "available_cpus", lambda: 7)
+    monkeypatch.setenv("server_threads", "auto")
+    datasets.serve()
+    assert calls == ["7"]
+
+
 def test_serve_raises_auto_matrix_limit_of_previously_prepared_generation(
     datasets, monkeypatch
 ):
