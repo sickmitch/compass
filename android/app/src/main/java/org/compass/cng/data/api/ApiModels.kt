@@ -208,6 +208,48 @@ data class ApiPredictiveCandidates(
     val candidates: List<ApiPredictiveRankedCandidate>,
     val itinerary: ApiPredictiveItinerary?,
     val gasolineFallback: ApiGasolineFallback? = null,
+    val mixedFuelPlan: ApiMixedFuelPlan? = null,
+)
+
+data class ApiMixedFuelPlan(
+    val reserveFuelType: String,
+    val stops: List<ApiMixedFuelStop>,
+    val destinationLeg: ApiMixedFuelLeg,
+    val destinationEta: String,
+    val reserveFuelDistanceMeters: Double,
+    val totalDistanceMeters: Double,
+    val totalDurationSeconds: Double,
+    val totalTripDurationSeconds: Double,
+)
+
+data class ApiMixedFuelLeg(
+    val distanceMeters: Double,
+    val durationSeconds: Double,
+    val reserveFuelDistanceMeters: Double,
+    val primaryRangeAtDepartureKm: Double,
+    val primaryRangeAtArrivalKm: Double,
+    val reserveFuelRangeAtDepartureKm: Double,
+    val reserveFuelRangeAtArrivalKm: Double,
+)
+
+data class ApiMixedFuelStop(
+    val sequence: Int,
+    val fuelType: String,
+    val mimitStationId: String,
+    val name: String?,
+    val municipality: String?,
+    val province: String?,
+    val latitude: Double,
+    val longitude: Double,
+    val arrivalAt: String,
+    val leg: ApiMixedFuelLeg,
+    val opening: ApiOpeningEvaluation,
+    val phone: String?,
+    val brand: String?,
+    val operator: String?,
+    val price: ApiCngPrice?,
+    val dwellTimeSeconds: Int,
+    val insertionLegIndex: Int,
 )
 
 data class ApiGasolineFallback(

@@ -196,6 +196,7 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
                                 R.string.vehicle_profile_summary,
                                 profile.fuelType.abbreviation,
                                 formatKilometers(profile.effectiveCngRangeKm),
+                                profile.reserveFuelType.abbreviation,
                                 formatKilometers(profile.effectiveGasolineRangeKm),
                             ) else stringResource(
                                 R.string.vehicle_profile_summary_single,
@@ -228,6 +229,7 @@ internal fun VehicleProfilesContent(state: RoutePlannerUiState, viewModel: Route
                         state.vehicleProfileFuel, viewModel::updateVehicleProfileFuel,
                         state.vehicleProfileCngRangeInput, viewModel::updateVehicleProfileCngRange,
                         state.vehicleProfileCngReserveInput, viewModel::updateVehicleProfileCngReserve,
+                        state.vehicleProfileReserveFuel, viewModel::updateVehicleProfileReserveFuel,
                         state.vehicleProfileGasolineRangeInput, viewModel::updateVehicleProfileGasolineRange,
                         state.vehicleProfileGasolineReserveInput, viewModel::updateVehicleProfileGasolineReserve,
                         liquidNotice = state.liquidFuelSelectionNotice,
@@ -339,8 +341,9 @@ internal fun VehicleProfileFields(
     fuel: FuelType?, onFuel: (FuelType) -> Unit,
     range: String, onRange: (String) -> Unit,
     reserve: String, onReserve: (String) -> Unit,
-    gasolineRange: String, onGasolineRange: (String) -> Unit,
-    gasolineReserve: String, onGasolineReserve: (String) -> Unit,
+    reserveFuel: FuelType, onReserveFuel: (FuelType) -> Unit,
+    reserveFuelRange: String, onReserveFuelRange: (String) -> Unit,
+    reserveFuelReserve: String, onReserveFuelReserve: (String) -> Unit,
     liquidNotice: String? = null,
 ) {
     OutlinedTextField(
@@ -354,8 +357,21 @@ internal fun VehicleProfileFields(
     VehicleProfileNumberField(range, onRange, stringResource(R.string.fuel_range_full, product))
     VehicleProfileNumberField(reserve, onReserve, stringResource(R.string.fuel_range_reserve, product))
     if (fuel?.isGas != false) {
-        VehicleProfileNumberField(gasolineRange, onGasolineRange, stringResource(R.string.vehicle_profile_gasoline_range))
-        VehicleProfileNumberField(gasolineReserve, onGasolineReserve, stringResource(R.string.vehicle_profile_gasoline_reserve))
+        val reserveProduct = reserveFuel.abbreviation
+        Text(stringResource(R.string.vehicle_reserve_fuel), style = MaterialTheme.typography.titleSmall)
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            FuelOptions(
+                reserveFuel,
+                fuels = listOf(FuelType.GASOLINE, FuelType.DIESEL),
+                onSelect = onReserveFuel,
+            )
+        }
+        VehicleProfileNumberField(
+            reserveFuelRange, onReserveFuelRange, stringResource(R.string.fuel_range_full, reserveProduct),
+        )
+        VehicleProfileNumberField(
+            reserveFuelReserve, onReserveFuelReserve, stringResource(R.string.fuel_range_reserve, reserveProduct),
+        )
     }
 }
 

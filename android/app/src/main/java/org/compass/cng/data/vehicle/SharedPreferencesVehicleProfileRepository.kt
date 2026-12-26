@@ -123,6 +123,7 @@ private data class StoredVehicleProfile(
     val effectiveGasolineRangeKm: Double,
     val gasolineReserveKm: Double,
     val fuelType: FuelType = FuelType.CNG,
+    val reserveFuelType: FuelType = FuelType.GASOLINE,
 ) {
     fun toDomain(): VehicleProfile = VehicleProfile(
         id = id,
@@ -132,6 +133,7 @@ private data class StoredVehicleProfile(
         effectiveGasolineRangeKm = effectiveGasolineRangeKm,
         gasolineReserveKm = gasolineReserveKm,
         fuelType = fuelType,
+        reserveFuelType = reserveFuelType,
     )
 
     companion object {
@@ -143,6 +145,7 @@ private data class StoredVehicleProfile(
             effectiveGasolineRangeKm = profile.effectiveGasolineRangeKm,
             gasolineReserveKm = profile.gasolineReserveKm,
             fuelType = profile.fuelType,
+            reserveFuelType = profile.reserveFuelType,
         )
     }
 }

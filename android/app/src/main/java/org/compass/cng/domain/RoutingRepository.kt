@@ -11,6 +11,7 @@ import org.compass.cng.domain.model.ResolvedDestination
 import org.compass.cng.domain.model.PlaceSearchResults
 import org.compass.cng.domain.model.PredictiveCngSuggestion
 import org.compass.cng.domain.model.RankedCngStations
+import org.compass.cng.domain.model.ReserveFuelRequest
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.RouteWithIntermediateStop
@@ -314,6 +315,22 @@ interface RoutingRepository {
         departureAt, excludedMimitStationIds, estimatedRemainingGasolineRangeKm,
         reserveGasolineRangeKm, originDirection,
     )
+
+    /** Plans on gas and, only when gas is not enough, on the reserve fuel too. Needs backend 0.9.0. */
+    suspend fun planWithReserveFuel(
+        origin: Coordinate,
+        destination: Coordinate,
+        intermediateStops: List<Coordinate>,
+        effectiveCngRangeKm: Double,
+        estimatedRemainingCngRangeKm: Double,
+        reserveCngRangeKm: Double,
+        reserveFuel: ReserveFuelRequest,
+        maximumDetourMinutes: Double,
+        departureAt: OffsetDateTime,
+        excludedMimitStationIds: Set<String> = emptySet(),
+        originDirection: RouteOriginDirection? = null,
+        allowHighways: Boolean = true,
+    ): PredictiveCngSuggestion = throw RoutePreviewException(RoutePreviewFailure.SERVER)
 
     suspend fun routeWithCngItinerary(
         origin: Coordinate,

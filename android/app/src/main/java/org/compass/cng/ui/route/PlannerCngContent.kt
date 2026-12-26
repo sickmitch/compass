@@ -111,6 +111,8 @@ internal fun ConfigurePredictiveContent(
     onVehicleProfileFuel: (FuelType) -> Unit,
     vehicleProfileCngRangeInput: String,
     vehicleProfileCngReserveInput: String,
+    vehicleProfileReserveFuel: FuelType,
+    onVehicleProfileReserveFuel: (FuelType) -> Unit,
     vehicleProfileGasolineRangeInput: String,
     vehicleProfileGasolineReserveInput: String,
     onVehicleProfileNameChanged: (String) -> Unit,
@@ -269,6 +271,7 @@ internal fun ConfigurePredictiveContent(
                                 vehicleProfileFuel, onVehicleProfileFuel,
                                 vehicleProfileCngRangeInput, onVehicleProfileCngRangeChanged,
                                 vehicleProfileCngReserveInput, onVehicleProfileCngReserveChanged,
+                                vehicleProfileReserveFuel, onVehicleProfileReserveFuel,
                                 vehicleProfileGasolineRangeInput, onVehicleProfileGasolineRangeChanged,
                                 vehicleProfileGasolineReserveInput, onVehicleProfileGasolineReserveChanged,
                                 liquidNotice = liquidNotice,
@@ -799,7 +802,7 @@ internal fun PredictiveStatusContent(
     onChangeInputs: () -> Unit,
     onUseGasolineFallback: () -> Unit,
 ) {
-    val status = predictiveStatusCopy(suggestion.state, LocalPlanningFuel.current)
+    val status = predictiveStatusCopy(suggestion.state, LocalPlanningFuel.current, suggestion.reserveFuel?.fuelType)
     val tone = when (suggestion.state) {
         org.compass.cng.domain.model.PredictiveSuggestionState.NOT_NEEDED -> CompassNoticeTone.SUCCESS
         org.compass.cng.domain.model.PredictiveSuggestionState.GASOLINE_FALLBACK -> CompassNoticeTone.INFO

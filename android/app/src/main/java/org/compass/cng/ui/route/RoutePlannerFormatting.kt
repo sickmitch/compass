@@ -145,7 +145,21 @@ internal fun formatPrice(price: CngPrice): String = String.format(
 )
 
 
-internal fun predictiveStatusCopy(state: PredictiveSuggestionState, fuel: FuelType): Pair<String, String> = when (state) {
+/** [reserveFuel] is set when the search also covered the reserve tank. */
+internal fun predictiveStatusCopy(
+    state: PredictiveSuggestionState,
+    fuel: FuelType,
+    reserveFuel: FuelType? = null,
+): Pair<String, String> = if (reserveFuel != null && state in setOf(
+        PredictiveSuggestionState.NO_REACHABLE_STATION,
+        PredictiveSuggestionState.NO_ELIGIBLE_STATION,
+        PredictiveSuggestionState.NO_COMPLETE_ITINERARY,
+    )
+) {
+    "Viaggio non completabile" to
+        "Nessun piano con ${fuel.abbreviation} e ${reserveFuel.abbreviation} arriva a destinazione " +
+        "conservando entrambe le riserve con questa deviazione massima. Non fare affidamento su questo itinerario."
+} else when (state) {
     PredictiveSuggestionState.NOT_NEEDED -> Pair(
         "Rifornimento non necessario",
         "La destinazione è raggiungibile conservando la riserva impostata.",
@@ -167,7 +181,9 @@ internal fun predictiveStatusCopy(state: PredictiveSuggestionState, fuel: FuelTy
         "La ricerca ha raggiunto il limite di calcolo prima di trovare un piano completo. " +
             "Il viaggio potrebbe essere possibile: riduci la deviazione massima, aggiungi una tappa o riprova.",
     )
-    PredictiveSuggestionState.SUGGESTED -> error("suggested results use the itinerary screen")
+    PredictiveSuggestionState.SUGGESTED,
+    PredictiveSuggestionState.MIXED_FUEL,
+    -> error("suggested results use the itinerary screen")
     PredictiveSuggestionState.GASOLINE_FALLBACK -> Pair(
         "Fallback benzina disponibile",
         "Non esiste un itinerario completo con il carburante selezionato, ma la rotta diretta è stimata percorribile usando la benzina e conservando entrambe le riserve.",

@@ -678,6 +678,21 @@ internal fun NavigationPreviewContent(
                             tone = CompassNoticeTone.WARNING,
                         )
                     }
+                    route.fuelPlan?.reserveTank?.let { tank ->
+                        val last = route.legs.last()
+                        CompassNotice(
+                            "Piano ${route.fuelType.abbreviation} + ${tank.fuelType.abbreviation} · " +
+                                "all'arrivo, oltre le riserve: ${route.fuelType.abbreviation} " +
+                                formatKilometers((last.reserveMarginAtArrivalKm ?: 0.0).coerceAtLeast(0.0)) +
+                                ", ${tank.fuelType.abbreviation} " +
+                                formatKilometers(
+                                    ((last.reserveFuelRangeAtArrivalKm ?: 0.0) - tank.reserveRangeKm)
+                                        .coerceAtLeast(0.0),
+                                ),
+                            tone = CompassNoticeTone.SUCCESS,
+                            icon = Icons.Rounded.LocalGasStation,
+                        )
+                    }
                     route.gasolineFallback?.let { fallback ->
                         CompassNotice(
                             "Fallback benzina · uso stimato fino a " +

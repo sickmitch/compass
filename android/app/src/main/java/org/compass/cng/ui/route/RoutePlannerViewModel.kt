@@ -45,6 +45,8 @@ import org.compass.cng.domain.model.ResolvedDestination
 import org.compass.cng.domain.model.ResolvedDestinationSelection
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
+import org.compass.cng.domain.model.mergePlannedFuelStops
+import org.compass.cng.domain.model.plannedFuelStops
 import org.compass.cng.domain.model.withNavigationDetailsFrom
 import org.compass.cng.domain.preferences.AppPreferencesRepository
 import org.compass.cng.domain.preferences.AppThemePreference
@@ -64,6 +66,7 @@ import org.compass.cng.navigation.NavigationPhase
 import org.compass.cng.navigation.NavigationRoute
 import org.compass.cng.navigation.NavigationSession
 import org.compass.cng.navigation.toNavigationRoute
+import org.compass.cng.navigation.withFuelTanks
 import org.compass.cng.offline.BackendAvailability
 import org.compass.cng.offline.OFFLINE_TIMEOUT_MESSAGE
 import org.compass.cng.offline.OfflinePlaceMatch
@@ -2316,7 +2319,7 @@ class RoutePlannerViewModel(
         val directRoute = state.baseRoute ?: return
         if (state.isBusy) return
         val routeStops = if (state.intermediateStopsMode == IntermediateStopsMode.CNG_PLAN) {
-            state.plannedIntermediateStops.filterNot { it.refillsPrimary(state.effectiveFuelType) }
+            state.plannedIntermediateStops.filter { it.staysWhenPlanning(state.effectiveFuelType) }
         } else {
             state.plannedIntermediateStops
         }
@@ -2513,6 +2516,7 @@ class RoutePlannerViewModel(
                 stage = PlannerStage.VEHICLE_PROFILES,
                 editingVehicleProfileId = null,
                 vehicleProfileNameInput = "",
+                vehicleProfileReserveFuel = FuelType.GASOLINE,
                 vehicleProfileCngRangeInput = "",
                 vehicleProfileCngReserveInput = "",
                 vehicleProfileGasolineRangeInput = "",
@@ -2543,6 +2547,7 @@ class RoutePlannerViewModel(
             editingVehicleProfileId = profile?.id,
             vehicleProfileNameInput = profile?.name.orEmpty(),
             vehicleProfileFuel = profile?.fuelType,
+            vehicleProfileReserveFuel = profile?.reserveFuelType ?: FuelType.GASOLINE,
             vehicleProfileCngRangeInput = profile?.effectiveCngRangeKm?.toInput().orEmpty(),
             vehicleProfileCngReserveInput = profile?.cngReserveKm?.toInput() ?: "0",
             vehicleProfileGasolineRangeInput = (
@@ -2576,6 +2581,14 @@ class RoutePlannerViewModel(
 
     fun updateVehicleProfileGasolineReserve(value: String) = updateProfileDecimal(value) {
         copy(vehicleProfileGasolineReserveInput = value, message = null)
+    }
+
+    fun updateVehicleProfileReserveFuel(fuelType: FuelType) {
+        if (fuelType.isGas) return
+        mutableUiState.value = mutableUiState.value.copy(
+            vehicleProfileReserveFuel = fuelType,
+            message = null,
+        )
     }
 
     fun updateVehicleProfileFuel(fuelType: FuelType) {
@@ -2764,10 +2777,10 @@ class RoutePlannerViewModel(
             cngReserve == null || cngReserve < 0 || cngReserve >= cngRange ->
                 "La riserva ${state.vehicleProfileFuel.abbreviation} deve essere inferiore all'autonomia piena."
             gasolineRange == null || gasolineRange !in 0.0..2_000.0 ->
-                "Inserisci un'autonomia benzina piena tra 0 e 2.000 km."
+                "Inserisci un'autonomia ${state.vehicleProfileReserveFuel.abbreviation} piena tra 0 e 2.000 km."
             gasolineReserve == null ||
                 (gasolineReserve != 0.0 && gasolineReserve !in 0.0..<gasolineRange) ->
-                "La riserva benzina deve essere inferiore all'autonomia piena."
+                "La riserva ${state.vehicleProfileReserveFuel.abbreviation} deve essere inferiore all'autonomia piena."
             else -> null
         }
         if (error != null) {
@@ -2783,6 +2796,7 @@ class RoutePlannerViewModel(
                 effectiveGasolineRangeKm = requireNotNull(gasolineRange),
                 gasolineReserveKm = requireNotNull(gasolineReserve),
                 fuelType = requireNotNull(state.vehicleProfileFuel),
+                reserveFuelType = state.vehicleProfileReserveFuel.takeIf { hasReserveFuel } ?: FuelType.GASOLINE,
             )
             val save = {
                 val saved = vehicleProfileRepository.save(profile)
@@ -2794,6 +2808,7 @@ class RoutePlannerViewModel(
                     editingVehicleProfileId = null,
                     vehicleProfileNameInput = "",
                     vehicleProfileFuel = null,
+                    vehicleProfileReserveFuel = FuelType.GASOLINE,
                     vehicleProfileCngRangeInput = "",
                     vehicleProfileCngReserveInput = "",
                     vehicleProfileGasolineRangeInput = "",
@@ -3018,9 +3033,22 @@ class RoutePlannerViewModel(
         )
     }
 
+    /** Explains why the reserve fuel cannot be planned at all, or null when it can. */
+    private fun RoutePlannerUiState.reserveFuelNotice(): String? =
+        "Il server non pianifica ancora viaggi con riserva a gasolio: aggiorna il backend alla versione 0.9.0."
+            .takeIf { reserveFuelType == FuelType.DIESEL && !mixedFuelSupported }
+
     private fun evaluatePredictiveRange(includeGasolineFallback: Boolean) {
         if (!requireFuelServer(mutableUiState.value.effectiveFuelType)) return
         val state = mutableUiState.value
+        if (state.reserveFuelType != null && state.mixedFuelSupported) {
+            evaluateGasRange(state, includeGasolineFallback)
+            return
+        }
+        if (includeGasolineFallback) state.reserveFuelNotice()?.let { notice ->
+            mutableUiState.value = state.copy(message = notice)
+            return
+        }
         val effectiveRangeKm = state.effectiveRangeKmInput.parseDecimal()
         val remainingRangeKm = state.estimatedRemainingRangeKmInput.parseDecimal()
         val reserveRangeKm = state.reserveRangeKmInput.parseDecimal()
@@ -3073,8 +3101,8 @@ class RoutePlannerViewModel(
         requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
             val route = requireNotNull(state.baseRoute)
             // Stops for another fuel are the user's own waypoints: the plan must keep them.
-            val planningStops = state.plannedIntermediateStops.filterNot {
-                it.refillsPrimary(state.effectiveFuelType)
+            val planningStops = state.plannedIntermediateStops.filter {
+                it.staysWhenPlanning(state.effectiveFuelType)
             }
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.PREDICTIVE_CANDIDATES,
@@ -3133,7 +3161,118 @@ class RoutePlannerViewModel(
                             PredictiveSuggestionState.NO_REACHABLE_STATION,
                             PredictiveSuggestionState.NO_ELIGIBLE_STATION,
                             PredictiveSuggestionState.NO_COMPLETE_ITINERARY,
+                        ) && state.reserveFuelNotice() == null,
+                    message = state.reserveFuelNotice(),
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: RoutePreviewException) {
+                if (error.failure.requiresServerConfiguration()) {
+                    openServerConnectionForFailure(
+                        message = error.failure.predictiveMessage(),
+                        returnStage = PlannerStage.CONFIGURE_PREDICTIVE,
+                    )
+                } else {
+                    mutableUiState.value = mutableUiState.value.copy(
+                        operation = null,
+                        message = error.failure.predictiveMessage(),
+                    )
+                }
+            } catch (_: Exception) {
+                mutableUiState.value = mutableUiState.value.copy(
+                    operation = null,
+                    message = RoutePreviewFailure.INVALID_RESPONSE.predictiveMessage(),
+                )
+            }
+        }
+    }
+
+    /**
+     * Plans a CNG or LPG trip. Gas alone comes first; when it is not enough, the driver is asked for
+     * the reserve fuel left in this trip and [withReserveFuel] plans on both tanks.
+     */
+    private fun evaluateGasRange(state: RoutePlannerUiState, withReserveFuel: Boolean) {
+        val fuel = state.effectiveFuelType
+        val reserveFuel = requireNotNull(state.reserveFuelType)
+        val input = when (val result = state.gasTripInput(withReserveFuel)) {
+            is GasTripInput.Invalid -> {
+                mutableUiState.value = state.copy(message = result.message)
+                return
+            }
+            is GasTripInput.Valid -> result
+        }
+        if (!withReserveFuel && !input.hasUsableGas) {
+            // No gas-only plan can start without usable gas: ask for the other tank at once.
+            mutableUiState.value = state.copy(
+                stage = PlannerStage.CONFIGURE_PREDICTIVE,
+                gasolineFallbackPromptVisible = true,
+                message = null,
+            )
+            return
+        }
+        requestJob?.cancel()
+        requestJob = viewModelScope.launch(RoutingFuel(fuel)) {
+            val route = requireNotNull(state.baseRoute)
+            val planningStops = state.plannedIntermediateStops.filter { it.staysWhenPlanning(fuel) }
+            mutableUiState.value = state.copy(
+                operation = PlannerOperation.PREDICTIVE_CANDIDATES,
+                workflowMode = CngWorkflowMode.PREDICTIVE,
+                message = null,
+                rankedStations = null,
+                predictiveSuggestion = null,
+                acceptedFuelTanks = null,
+                gasolineFallbackPromptVisible = false,
+                pendingStation = null,
+                selectedRoute = null,
+                selectedItineraryRoute = null,
+                predictiveInputStops = planningStops,
+                predictiveInputRoute = state.intermediateStopsRoute.takeIf {
+                    planningStops.size == state.plannedIntermediateStops.size
+                },
+            )
+            try {
+                val stops = planningStops.map { it.location }
+                val departureAt = OffsetDateTime.now(clock)
+                val suggestion = if (withReserveFuel) {
+                    routingRepository.planWithReserveFuel(
+                        origin = route.origin,
+                        destination = route.destination,
+                        intermediateStops = stops,
+                        effectiveCngRangeKm = input.fullRangeKm,
+                        estimatedRemainingCngRangeKm = input.remainingRangeKm,
+                        reserveCngRangeKm = input.reserveRangeKm,
+                        reserveFuel = requireNotNull(input.reserveFuel).copy(
+                            refuelStopIndexes = planningStops.indices.filter {
+                                input.reserveFuel.fullRangeKm != null &&
+                                    planningStops[it].fuelType(fuel) == reserveFuel
+                            }.toSet(),
                         ),
+                        maximumDetourMinutes = input.maximumDetourMinutes,
+                        departureAt = departureAt,
+                        allowHighways = state.highwaysEnabled,
+                    )
+                } else {
+                    routingRepository.predictiveCngStationsAlongItinerary(
+                        origin = route.origin,
+                        destination = route.destination,
+                        intermediateStops = stops,
+                        effectiveCngRangeKm = input.fullRangeKm,
+                        estimatedRemainingCngRangeKm = input.remainingRangeKm,
+                        reserveCngRangeKm = input.reserveRangeKm,
+                        maximumDetourMinutes = input.maximumDetourMinutes,
+                        departureAt = departureAt,
+                        allowHighways = state.highwaysEnabled,
+                    )
+                }
+                val hasProposal = suggestion.state == PredictiveSuggestionState.SUGGESTED ||
+                    suggestion.state == PredictiveSuggestionState.MIXED_FUEL
+                mutableUiState.value = mutableUiState.value.copy(
+                    stage = if (hasProposal) PlannerStage.PREDICTIVE_ITINERARY else PlannerStage.PREDICTIVE_STATUS,
+                    operation = null,
+                    baseRoute = if (planningStops.isEmpty()) suggestion.baseRoute else state.baseRoute,
+                    predictiveSuggestion = suggestion,
+                    gasolineFallbackPromptVisible = !withReserveFuel && !hasProposal &&
+                        suggestion.state != PredictiveSuggestionState.NOT_NEEDED,
                     message = null,
                 )
             } catch (error: CancellationException) {
@@ -3157,6 +3296,110 @@ class RoutePlannerViewModel(
                 )
             }
         }
+    }
+
+    /** Routes the accepted two-fuel proposal and checks both reserves on the real road legs. */
+    fun acceptMixedFuelPlan() {
+        val state = mutableUiState.value
+        val suggestion = state.predictiveSuggestion ?: return
+        val proposal = suggestion.mixedFuelPlan ?: return
+        if (state.stage != PlannerStage.PREDICTIVE_ITINERARY || state.isBusy) return
+        if (!requireFuelServer(state.effectiveFuelType)) return
+        val fuel = state.effectiveFuelType
+        requestJob?.cancel()
+        requestJob = viewModelScope.launch(RoutingFuel(fuel)) {
+            mutableUiState.value = state.copy(operation = PlannerOperation.SELECTED_ROUTE, message = null)
+            try {
+                val base = requireNotNull(state.baseRoute)
+                val stops = state.predictiveInputStops.orEmpty()
+                    .map { it.copy(cngStop = it.cngStop?.copy(chosenByDriver = true)) }
+                    .mergePlannedFuelStops(suggestion.plannedFuelStops(fuel)) { stop ->
+                        val product = requireNotNull(stop.fuelType)
+                        PlannedIntermediateStop(
+                            id = "fuel-plan-${product.apiValue}-${stop.mimitStationId}",
+                            location = stop.location,
+                            locationMethod = RouteLocationMethod.SEARCH,
+                            privateDisplayName = stop.name
+                                ?: "Distributore ${product.abbreviation} ${stop.mimitStationId}",
+                            cngStop = stop,
+                            addedByFuelPlan = true,
+                        )
+                    }
+                if (stops.size > RoutePlannerUiState.MAX_PLANNED_INTERMEDIATE_STOPS) {
+                    mutableUiState.value = mutableUiState.value.copy(
+                        operation = null,
+                        message = "Il piano richiede più di " +
+                            "${RoutePlannerUiState.MAX_PLANNED_INTERMEDIATE_STOPS} tappe. " +
+                            "Riduci le tappe manuali e ricalcola.",
+                    )
+                    return@launch
+                }
+                val tanks = suggestion.navigationFuelTanks(proposal)
+                val stopsRoute = if (stops.isEmpty()) null else routingRepository.routeWithIntermediateStops(
+                    origin = base.origin,
+                    intermediateStops = stops.map(PlannedIntermediateStop::location),
+                    destination = base.destination,
+                    allowHighways = state.highwaysEnabled,
+                )
+                val directRoute = if (stopsRoute != null) null else routingRepository.previewRoute(
+                    base.origin, base.destination, allowHighways = state.highwaysEnabled,
+                )
+                val navigation = stopsRoute?.toNavigationRoute(stops.toNavigationStops())
+                    ?: requireNotNull(directRoute).toNavigationRoute()
+                previewNavigation(navigation, tanks)
+                mutableUiState.value = mutableUiState.value.copy(
+                    stage = PlannerStage.NAVIGATION_PREVIEW,
+                    operation = null,
+                    acceptedFuelTanks = tanks,
+                    baseRoute = directRoute ?: base,
+                    plannedIntermediateStops = stops,
+                    intermediateStopsRoute = stopsRoute,
+                    intermediateStopEnabled = stops.isNotEmpty(),
+                    selectedRoute = null,
+                    message = null,
+                ).withMapSafeSearchLabels()
+                showHighwayConfirmationIfNeeded(currentCalculatedRoutePreview())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: RoutePreviewException) {
+                mutableUiState.value = mutableUiState.value.copy(
+                    operation = null,
+                    message = error.failure.selectedItineraryRouteMessage(),
+                )
+            } catch (_: Exception) {
+                mutableUiState.value = mutableUiState.value.copy(
+                    operation = null,
+                    message = RoutePreviewFailure.INVALID_RESPONSE.selectedItineraryRouteMessage(),
+                )
+            }
+        }
+    }
+
+    /** Refuses the two-fuel proposal and keeps the trip as it was before it. */
+    fun discardMixedFuelPlan() {
+        val state = mutableUiState.value
+        if (state.isBusy || state.predictiveSuggestion?.mixedFuelPlan == null) return
+        mutableUiState.value = state.withoutMixedPlanStops().copy(
+            stage = PlannerStage.PREVIEW,
+            predictiveSuggestion = null,
+            acceptedFuelTanks = null,
+            predictiveInputStops = null,
+            predictiveInputRoute = null,
+            workflowMode = null,
+            message = null,
+        )
+    }
+
+    /** Removes the stops added by an accepted two-fuel plan, leaving those of the driver. */
+    private fun RoutePlannerUiState.withoutMixedPlanStops(): RoutePlannerUiState {
+        if (activeFuelTanks == null) return this
+        val stops = predictiveInputStops.orEmpty()
+        return copy(
+            acceptedFuelTanks = null,
+            plannedIntermediateStops = stops,
+            intermediateStopsRoute = predictiveInputRoute,
+            intermediateStopEnabled = stops.isNotEmpty(),
+        )
     }
 
     fun selectStation(station: RankedCngStation) {
@@ -3283,7 +3526,7 @@ class RoutePlannerViewModel(
             )
             try {
                 val existingStops = state.predictiveInputStops
-                    ?: state.plannedIntermediateStops.filterNot { it.refillsPrimary(state.effectiveFuelType) }
+                    ?: state.plannedIntermediateStops.filter { it.staysWhenPlanning(state.effectiveFuelType) }
                 if (existingStops.isNotEmpty()) {
                     if (itinerary.stops.any { it.insertionLegIndex > existingStops.size }) {
                         throw IllegalArgumentException("invalid predictive insertion leg")
@@ -3644,6 +3887,7 @@ class RoutePlannerViewModel(
                     }
                     mutableUiState.value.predictiveSuggestion?.state ==
                         PredictiveSuggestionState.SUGGESTED -> {
+                        // Back from a gas plan: its stops leave the trip again.
                         val inputStops = mutableUiState.value.predictiveInputStops
                             ?: mutableUiState.value.plannedIntermediateStops
                         mutableUiState.value.copy(
@@ -3654,6 +3898,11 @@ class RoutePlannerViewModel(
                             message = null,
                         )
                     }
+                    mutableUiState.value.activeFuelTanks != null ->
+                        mutableUiState.value.withoutMixedPlanStops().copy(
+                            stage = PlannerStage.PREDICTIVE_ITINERARY,
+                            message = null,
+                        )
                     else -> mutableUiState.value.copy(
                         stage = PlannerStage.PREVIEW,
                         message = null,
@@ -3735,7 +3984,14 @@ class RoutePlannerViewModel(
             ?: mutableUiState.value.intermediateStopRoute?.toNavigationRoute()
             ?: mutableUiState.value.baseRoute?.toNavigationRoute()
             ?: return
-        previewNavigation(route)
+        try {
+            previewNavigation(route)
+        } catch (error: RoutePreviewException) {
+            mutableUiState.value = mutableUiState.value.copy(
+                message = error.failure.selectedItineraryRouteMessage(),
+            )
+            return
+        }
         mutableUiState.value = mutableUiState.value.withMapSafeSearchLabels().copy(
             stage = PlannerStage.NAVIGATION_PREVIEW,
             message = null,
@@ -3752,15 +4008,23 @@ class RoutePlannerViewModel(
             fallback == null
         ) return
         val route = state.baseRoute?.toNavigationRoute(gasolineFallback = fallback) ?: return
-        previewNavigation(route)
+        previewNavigation(route, fuelTanks = null)
         mutableUiState.value = state.withMapSafeSearchLabels().copy(
             stage = PlannerStage.NAVIGATION_PREVIEW,
             message = null,
         )
     }
 
-    private fun previewNavigation(route: NavigationRoute) {
-        navigationSession.preview(route.withPrimaryFuel(mutableUiState.value.effectiveFuelType))
+    /** On an accepted two-fuel trip every new route must still keep both reserves. */
+    private fun previewNavigation(
+        route: NavigationRoute,
+        fuelTanks: NavigationFuelPlan? = mutableUiState.value.activeFuelTanks,
+    ) {
+        val fuelled = route.withPrimaryFuel(mutableUiState.value.effectiveFuelType)
+        navigationSession.preview(
+            if (fuelTanks == null) fuelled else fuelled.withFuelTanks(fuelTanks)
+                ?: throw RoutePreviewException(RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE),
+        )
     }
 
     fun startNavigation() {
@@ -3844,7 +4108,7 @@ class RoutePlannerViewModel(
 
     fun removeCngStop() {
         if (mutableUiState.value.isBusy) return
-        mutableUiState.value = mutableUiState.value.copy(
+        mutableUiState.value = mutableUiState.value.withoutMixedPlanStops().copy(
             stage = PlannerStage.PREVIEW,
             rankedStations = null,
             predictiveSuggestion = null,
@@ -3861,7 +4125,7 @@ class RoutePlannerViewModel(
         val state = mutableUiState.value
         if (state.isBusy) return
         navigationSession.clear()
-        mutableUiState.value = state.copy(
+        mutableUiState.value = state.withoutMixedPlanStops().copy(
             stage = when (state.workflowMode) {
                 CngWorkflowMode.MANUAL -> if (state.rankedStations != null) {
                     PlannerStage.CNG_CANDIDATES
@@ -3897,7 +4161,9 @@ class RoutePlannerViewModel(
             return
         }
         val previewed = navigationSession.state.value.route
-        if (previewed?.hasOtherFuelStops == true && previewed.fuelStops.size > 1) {
+        if (state.activeFuelTanks != null ||
+            previewed?.hasOtherFuelStops == true && previewed.fuelStops.size > 1
+        ) {
             mutableUiState.value = state.copy(
                 message = "Riapri il piano carburante per eliminare questa sosta in sicurezza.",
             )

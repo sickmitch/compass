@@ -212,6 +212,15 @@ internal fun NavigationState.toDrivingUiModel(
                     ),
                 )
             }
+            activeRoute.fuelPlan?.reserveTank?.let { tank ->
+                add(
+                    NavigationStatusUiModel(
+                        "Piano ${activeRoute.fuelType.abbreviation} + ${tank.fuelType.abbreviation} attivo · " +
+                            "prima il gas, poi la riserva",
+                        NavigationStatusLevel.POSITIVE,
+                    ),
+                )
+            }
             activeRoute.gasolineFallback?.let { fallback ->
                 add(
                     NavigationStatusUiModel(
@@ -338,8 +347,10 @@ private fun NavigationFuelStopProgress.toCngUiModel(
         refuelingRemainingDuration = activeVisit?.remainingDwellSeconds
             ?.let(::formatRemainingDuration),
         refuelingPlannedDurationElapsed = activeVisit?.plannedDurationElapsed == true,
-        reason = if (route.fuelPlan != null && route.fuelOf(stop) == route.fuelType) {
-            "Tappa prevista per rispettare autonomia e riserva ${route.fuelType.abbreviation}"
+        reason = if (route.fuelPlan != null && !stop.chosenByDriver &&
+            route.fuelOf(stop) in setOf(route.fuelType, route.fuelPlan.reserveTank?.fuelType)
+        ) {
+            "Tappa prevista per rispettare autonomia e riserva ${route.fuelOf(stop).abbreviation}"
         } else {
             "Tappa ${route.fuelOf(stop).abbreviation} scelta per questo viaggio"
         },
