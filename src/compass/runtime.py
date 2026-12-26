@@ -61,8 +61,10 @@ def capacity(environ: Mapping[str, str], resources: Resources) -> Capacity:
 
 
 def command(environ: Mapping[str, str], workers: int) -> list[str]:
+    # Every address of the container. Compose decides what is published outside it.
     return [
-        "uvicorn", "compass.api.main:app", "--host", "0.0.0.0", "--port", "8000",
+        "uvicorn", "compass.api.main:app",
+        "--host", "0.0.0.0", "--port", "8000",  # nosec B104
         "--workers", str(workers), "--no-proxy-headers", "--no-access-log", "--no-server-header",
         "--limit-concurrency", environ.get("API_LIMIT_CONCURRENCY") or "1000",
         "--timeout-keep-alive", "5",
