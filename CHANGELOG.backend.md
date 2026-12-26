@@ -7,6 +7,18 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- After a successful weekly publication only the last set of offline packages is kept, on the GitHub
+  release (previously two sets) and in `./offline_assets`
+  ([retention](docs/scheduled-updates.md#offline-package-retention)).
+
+### Fixed
+
+- The local cleanup also removes offline files left without a valid manifest.
+
+The API contract and the database schema are unchanged.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

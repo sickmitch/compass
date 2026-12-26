@@ -35,7 +35,9 @@ MAX_BYTES = 2_000_000_000
 MAX_LIQUID_BYTES = 32 * 1024 * 1024
 ZIP_HEADER = b"PK\x03\x04"
 GZIP_HEADER = b"\x1f\x8b\x08\x00"
-RETAINED_SETS = 2
+# raw.githubusercontent.com serves the catalog with max-age=300. Previous assets stay available
+# until no client can still read the catalog that cites them.
+CATALOG_CACHE_SECONDS = 360
 ATTEMPTS = 3
 TIMEOUT = 300
 MAX_RESPONSE = 16 * 1024 * 1024
@@ -291,19 +293,23 @@ def probe(url: str, size: int, *, header: bytes = ZIP_HEADER, transport=send,
         sleep(5 * 2 ** attempt)
 
 
-def prune(github: GitHub, release_id: int, keep_names: set[str]) -> None:
-    """Keep the newest sets and the catalog set; delete only files of regional sets."""
-    assets = [a for a in github.assets(release_id) if owned(a["name"])]
-
-    def day(name: str) -> datetime:
-        return datetime.strptime(owned(name)[2], "%d%m%Y")
-
-    dates = sorted({day(a["name"]) for a in assets}, reverse=True)[:RETAINED_SETS]
-    for item in assets:
-        if item["name"] in keep_names or day(item["name"]) in dates:
+def prune(github: GitHub, release_id: int, catalog: dict) -> None:
+    """Keep only the set cited by the public catalog; delete only files of regional sets."""
+    current, _ = github.catalog()
+    if current != catalog:
+        raise PublicationError("The public catalog does not cite this set; keeping previous assets")
+    failed = []
+    for item in github.assets(release_id):
+        if not owned(item["name"]) or item["name"] in set_files(catalog):
             continue
-        github.delete_asset(item["id"])
-        github.log(f"Removed obsolete release asset: {item['name']}", flush=True)
+        try:
+            github.delete_asset(item["id"])
+        except PublicationError as error:
+            failed.append(f"{item['name']} ({error})")
+        else:
+            github.log(f"Removed obsolete release asset: {item['name']}", flush=True)
+    if failed:
+        raise PublicationError(f"not removed: {', '.join(failed)}")
 
 
 def publish(root: Path, record: dict, github: GitHub, *, transport=send,
@@ -366,10 +372,13 @@ def publish(root: Path, record: dict, github: GitHub, *, transport=send,
     else:
         github.write_catalog(catalog, sha, f"Publish regional packages {record['created_at'][:10]}")
         github.log(f"Public catalog updated: {CATALOG_BRANCH}:{CATALOG_PATH}", flush=True)
+        if any(owned(name) and name not in files for name in existing):
+            github.log(f"Removing previous sets in {CATALOG_CACHE_SECONDS} seconds", flush=True)
+            sleep(CATALOG_CACHE_SECONDS)
 
-    # f. Cleanup never fails a completed publication.
+    # f. Cleanup never fails a completed publication. A rerun of the same set repeats it.
     try:
-        prune(github, release["id"], set(files))
+        prune(github, release["id"], catalog)
     except (OSError, http.client.HTTPException, PublicationError, KeyError, ValueError) as error:
         github.log(f"WARNING: release asset cleanup failed: {type(error).__name__}: {error}",
                    flush=True)

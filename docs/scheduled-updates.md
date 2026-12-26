@@ -132,8 +132,8 @@ The server writes dated archives and a complete-set manifest to `./offline_asset
 checks the `state`, `size` and `digest` reported by GitHub and fetches the first bytes of
 every ZIP anonymously. Only then does it write `offline_packages/latest.json` (schema 2,
 with `base_url`) on the `offline-assets` branch through the Contents API, using the blob
-`sha` against concurrent writers. Finally it deletes assets older than the two newest sets,
-never the set cited by the catalog; a cleanup failure is only logged as a warning.
+`sha` against concurrent writers. Finally it deletes every other regional set
+([retention](#offline-package-retention)).
 Verified assets are skipped on retry; incomplete or mismatched uncited ones are replaced.
 Each set also includes one small gasoline and diesel file per area, if the hourly refresh has
 produced their inventory.
@@ -178,11 +178,25 @@ set once, without rebuilding it. No database migration or production graph activ
 
 ### Release asset storage and rotation
 
-Release assets are stored without the Git LFS storage and bandwidth quotas. The release keeps
-the two newest complete sets plus the set cited by the catalog, so a client that read the
-previous catalog can still finish its download. Asset names are `<area>_DDMMYYYY.zip`; other
-release assets are never deleted. The 2 GiB per-asset limit of GitHub releases is enforced
+Release assets are stored without the Git LFS storage and bandwidth quotas. The 2 GiB per-asset limit of GitHub releases is enforced
 before publication. The frozen LFS objects of `offline_assets/` keep their existing storage.
+
+### Offline package retention
+
+After each successful publication only the last set remains, on GitHub and on the server:
+
+- **GitHub release.** Once the new catalog is public, the publisher waits six minutes, because
+  GitHub can serve the previous catalog from its cache for five. It then reads the catalog again
+  and deletes all regional files that the catalog does not cite. If the catalog has changed,
+  nothing is deleted. A failed deletion is logged as a warning and retried at the next publication.
+- **`./offline_assets`.** After `latest.json` is switched and all its files are verified, the
+  builder deletes the dated ZIPs, gasoline and diesel files and manifests of any other set,
+  including files left without a manifest.
+
+A failed build, upload or check deletes no published set. Files with other names are never
+deleted. There is no previous set to return to: to replace a bad set, publish a new one. A phone
+whose download is cut off by the change reads the new catalog on its next attempt; its installed
+areas stay usable until the new ones are verified.
 
 ## Nightly autovelox and Tutor
 

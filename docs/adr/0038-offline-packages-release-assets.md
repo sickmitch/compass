@@ -31,9 +31,10 @@ API, in this order: verify the release; stream uploads with bounded timeouts and
 check the reported `state`, `size` and `digest`; probe each ZIP with an anonymous Range
 request; update the catalog through the Contents API with the read blob `sha`; delete old
 assets. Verified assets are skipped, incomplete or mismatched ones are replaced unless the
-public catalog cites them. The release keeps the two newest sets and always the cited one,
-and only names matching the ZIP pattern are deleted; cleanup failures are warnings. The token
-is sent only to `api.github.com` and `uploads.github.com`.
+public catalog cites them. The release originally kept the two newest sets; since backend 0.13.0
+it keeps only the cited one (see *Retention* below). Only names matching the regional file
+patterns are deleted; cleanup failures are warnings. The token is sent only to `api.github.com`
+and `uploads.github.com`.
 
 The scheduler success marker is renamed to `offline-packages.last-success` without fallback,
 so the first run after deployment republishes the current slot's local set without rebuilding.
@@ -43,6 +44,14 @@ bootstrap CA bundle from a digest-pinned Alpine stage.
 Since backend 0.10.0 a set can also carry one gasoline and diesel file per area, listed under
 `liquid_fuels` in the catalog and handled with the same checks and retention
 ([ADR 0040](0040-gasoline-and-diesel.md#offline-data)).
+
+## Retention
+
+Since backend 0.13.0 the release and the local `./offline_assets` directory keep only the last
+successful set. The second remote set served clients holding the previous catalog. The publisher
+now covers them by waiting out the catalog cache before it deletes, and Android retries an
+unavailable download from a fresh catalog. The cost is that a published set cannot be rolled back
+to the previous one.
 
 ## Consequences
 

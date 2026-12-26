@@ -22,6 +22,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 NAMES = ("nord-ovest", "nord-est", "centro", "sud-isole")
+# Every name this job writes for a dated set, including the retired national ZIP.
+SET_FILE = re.compile(
+    rf"(?:{'|'.join(NAMES)}|italia)_[0-9]{{8}}(?:\.zip|_liquid-fuels\.json\.gz)"
+    r"|set-[0-9]{8}\.json(?:\.tmp)?"
+)
 MAX_ZIP_BYTES = 2_000_000_000
 TOKEN = Path("/run/secrets/compass_offline_publish_token")
 OUTPUT = Path("/offline_assets")
@@ -61,9 +66,7 @@ def set_files(record: dict) -> dict:
     return {**record["files"], **record.get("liquid_fuels", {})}
 
 
-def read_set(
-    output: Path, date: str, *, verify_files: bool = True, legacy: bool = False
-) -> dict | None:
+def read_set(output: Path, date: str) -> dict | None:
     if not re.fullmatch(r"[0-9]{8}", date):
         raise ValueError("Invalid creation date")
     datetime.strptime(date, "%d%m%Y")
@@ -72,13 +75,12 @@ def read_set(
         return None
     record = json.loads(path.read_text())
     expected = {f"{name}_{date}.zip" for name in NAMES}
-    allowed = [expected, expected | {f"italia_{date}.zip"}] if legacy else [expected]
-    if record.get("schema_version") != 1 or set(record.get("files", {})) not in allowed:
+    if record.get("schema_version") != 1 or set(record.get("files", {})) != expected:
         raise ValueError("Invalid offline set manifest")
     liquid = record.get("liquid_fuels")
     if liquid is not None and set(liquid) != {liquid_name(name, date) for name in NAMES}:
         raise ValueError("Invalid offline set manifest")
-    for filename, details in set_files(record).items() if verify_files else []:
+    for filename, details in set_files(record).items():
         file = output / filename
         if file.is_symlink() or not file.is_file() or file.stat().st_size != details["bytes"]:
             raise ValueError(f"Published offline file missing or changed: {filename}")
@@ -140,26 +142,17 @@ def publish(staging: Path, output: Path, created: datetime, family: str, *, date
 
 
 def prune(output: Path) -> None:
+    """Keep only the latest set, once verified. Files without a manifest are removed too."""
     latest = json.loads((output / "latest.json").read_text())
     dates = {name.rsplit("_", 1)[-1].removesuffix(".zip") for name in latest["files"]}
-    if len(dates) != 1 or read_set(output, dates.pop()) != latest:
+    if len(dates) != 1 or read_set(output, date := dates.pop()) != latest:
         raise ValueError("Latest offline set is not complete; retaining previous builds")
-    for marker in output.glob("set-????????.json"):
-        try:
-            # Previously interrupted cleanup can leave a manifest with missing files.
-            record = read_set(output, marker.stem[4:], verify_files=False, legacy=True)
-            if record is None:
-                continue
-        except (ValueError, KeyError, OSError):
-            print(f"Retaining unrecognized offline set: {marker.name}", flush=True)
+    keep = {f"set-{date}.json", *set_files(latest)}
+    for file in sorted(output.iterdir()):
+        if file.name in keep or not SET_FILE.fullmatch(file.name) or file.is_dir():
             continue
-        if record == latest:
-            continue
-        for filename in set_files(record):
-            (output / filename).unlink(missing_ok=True)
-        # Keep the manifest until cleanup completes so an interrupted prune can resume.
-        marker.unlink()
-        print(f"Removed obsolete offline set: {marker.stem[4:]}", flush=True)
+        file.unlink(missing_ok=True)
+        print(f"Removed obsolete offline file: {file.name}", flush=True)
 
 
 def build_graph(folder: Path) -> None:
