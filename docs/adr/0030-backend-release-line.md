@@ -1,6 +1,7 @@
 # ADR 0030: an independent backend release line
 
-Status: implemented. Initial publication and production cutover pending.
+Status: implemented. The first release, 0.2.0, was published on 13 December 2026. The operator
+confirmed the production cutover on 26 December 2026.
 
 ## Decision
 

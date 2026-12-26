@@ -1,6 +1,6 @@
 # ADR 0025: on-device Valhalla fallback for active car navigation
 
-Status: implemented for local verification; device acceptance pending.
+Status: accepted and implemented. The operator confirmed device acceptance on 26 December 2026.
 
 ## Context
 
