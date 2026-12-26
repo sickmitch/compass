@@ -5,10 +5,9 @@ Local fixture tests do not establish live provider or device acceptance.
 
 ## Container names
 
-Services declare explicit `compass-<service>` names, including `compass-api`, `compass-db`,
-`compass-valhalla`, `compass-scheduled-updates`, `compass-migrate`, `compass-etl`,
-`compass-valhalla-tiles` and `compass-valhalla-config`. Service names and network settings
-are unchanged, so existing Compose commands and internal service URLs remain valid.
+Every service has the fixed name `compass-<service>`, for example `compass-api` and
+`compass-valhalla-balancer`. On the `proxy` network, `compass-api` is the balancer, so the ingress keeps
+its address. Replicas are services too, such as `compass-api-2` ([scaling](scaling.md)).
 The scheduler discovers containers by service ID, without relying on the old generated names.
 
 One-shot `docker compose run --rm` jobs still use temporary generated names, unless `--name`
@@ -75,11 +74,11 @@ For an existing PostGIS 3.5 installation, use the [logical restore and cutover p
 
 ```bash
 docker compose config --quiet
-docker compose build db api
+docker compose build db api pgbouncer
 docker compose up -d db
 docker compose --profile jobs run --rm migrate
 # Apply the documented role grants before starting a fresh API.
-docker compose up -d api
+docker compose up -d balancer
 docker compose logs --no-color migrate
 docker compose --profile jobs run --rm --no-deps -T migrate alembic current
 docker compose --profile jobs run --rm etl mimit
@@ -99,9 +98,9 @@ Preserve database and graph volumes, synchronize code, review `.env.example` cha
 build the API and run migrations before recreating services:
 
 ```bash
-docker compose build api
+docker compose build api pgbouncer
 docker compose run --rm migrate
-docker compose --profile routing up -d --build api valhalla scheduled-updates
+docker compose --profile routing up -d --build
 docker compose --profile routing ps -a
 ```
 
@@ -125,6 +124,8 @@ pin cores.
 | PostgreSQL/PostGIS (`POSTGRES_*`) | 3 | 4 GiB | 256 | 2 parallel workers total, 1 per query gather, 2 per maintenance command |
 | API (`API_*`) | 3 | 1.5 GiB | 512 | One Uvicorn worker per CPU, if 384 MiB each fit |
 | Shared state (`VALKEY_*`) | 1 | 256 MiB | 64 | Valkey, in memory only |
+| Each balancer (`BALANCER_*`) | 2 | 256 MiB | 64 | One HAProxy thread per CPU |
+| Connection pooler (`PGBOUNCER_*`) | 1 | 128 MiB | 32 | One PgBouncer process |
 | Routing (`VALHALLA_RUNTIME_*`) | 6 | 4 GiB | 128 | One worker per CPU for each Valhalla pipeline stage |
 | Graph build (`VALHALLA_BUILD_*`) | 12 | 14 GiB | 256 | 12 native build threads |
 | Android offline (`COMPASS_OFFLINE_*`) | 12 | 14 GiB | 256 | 12 native build threads, up to 4 independent regional ZIP writers |
@@ -221,15 +222,18 @@ recreate the API:
 | `DATABASE_CONNECTIONS` | 40 | Query connections shared by the processes of the container |
 | `DATABASE_POOL_SIZE` | 0 | Query connections of each process; 0 divides `DATABASE_CONNECTIONS` |
 | `DATABASE_POOL_TIMEOUT_SECONDS` | 3 | Wait for a free connection before a 503 |
+| `DATABASE_POOLER_CONNECTIONS` | 60 | PostgreSQL connections that all API processes share |
 | `SECURITY_DATABASE_POOL_SIZE` | 2 | Connections of each process for the daily Google budget |
 | `VALHALLA_MAX_CONNECTIONS` | 100 | Simultaneous routing calls of each process; more wait |
 | `API_LIMIT_CONCURRENCY` | 1000 | Open client connections of each process, idle ones included, before a 503 |
 | `SECURITY_CONCURRENCY` | 0 | Requests running at once on the whole server; 0 follows the live processes |
 | `SECURITY_CONCURRENCY_PER_PROCESS` | 8 | Requests that each live process adds |
+| `SECURITY_DOWNLOAD_CONCURRENCY` | 0 | Offline downloads at once; 0 allows 4 for each live process |
+| `SECURITY_GLOBAL_PER_MINUTE` | 0 | Requests per minute on the whole server; 0 allows 3000 for each live process |
 | `SECURITY_QUEUE_SECONDS` | 5 | Wait for a free place before a 429; 0 refuses at once |
 | `SECURITY_QUEUE_LENGTH` | 64 | Requests that each process keeps waiting |
 
-Keep the total of both pools below PostgreSQL's `max_connections` (100 by default), with room for the ETL and maintenance.
+Keep `DATABASE_POOLER_CONNECTIONS` below PostgreSQL's `max_connections` (100 by default), with room for the ETL and maintenance.
 Measure changes with the [load test](load-testing.md).
 
 ### Shared state

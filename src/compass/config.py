@@ -17,6 +17,8 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://compass:compass-local-only@localhost:5432/compass"
     # Production connections of each API process. Admission has its own pool.
+    # host:port of PgBouncer. Empty connects straight to database_url.
+    database_pooler: str = Field(default="", pattern=r"^([A-Za-z0-9.-]+:[0-9]{1,5})?$")
     # compass.runtime replaces 0 with a share of the connections of the container.
     database_pool_size: int = Field(default=0, ge=0, le=1_000)
     database_pool_timeout_seconds: float = Field(default=3, gt=0, le=60)
@@ -36,7 +38,8 @@ class Settings(BaseSettings):
     security_limits_enabled: bool = False
     security_rate_per_minute: int = Field(default=180, ge=1, le=10000)
     security_ip_per_minute: int = Field(default=300, ge=1, le=10000)
-    security_global_per_minute: int = Field(default=3000, ge=1, le=100000)
+    # 0 allows GLOBAL_PER_MINUTE requests for each live API process.
+    security_global_per_minute: int = Field(default=0, ge=0, le=10_000_000)
     security_routing_per_minute: int = Field(default=30, ge=1, le=1000)
     security_search_per_minute: int = Field(default=30, ge=1, le=1000)
     security_google_daily_budget: int = Field(default=10000, ge=1, le=1000000)
@@ -54,9 +57,10 @@ class Settings(BaseSettings):
     security_allowed_hosts: str = "localhost,127.0.0.1,testserver"
     security_cors_origins: str = ""
     security_trusted_proxies: str = ""
+    security_balancer_host: str = Field(default="", pattern=r"^[A-Za-z0-9.-]*$")
     security_identity_key: SecretStr = SecretStr("")
     security_download_timeout_seconds: int = Field(default=3600, ge=60, le=86400)
-    security_download_concurrency: int = Field(default=4, ge=1, le=32)
+    security_download_concurrency: int = Field(default=0, ge=0, le=10_000)
     log_level: str = "INFO"
     offline_assets_path: str = "/offline_assets"
     api_auth_enabled: bool = False

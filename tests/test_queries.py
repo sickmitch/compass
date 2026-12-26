@@ -81,3 +81,19 @@ def test_admission_does_not_share_the_pool_of_the_queries(monkeypatch):
         assert db.create_database_engine().pool.size() == 8
     finally:
         limits.get_limits.cache_clear()
+
+
+def test_engines_go_through_the_pooler_only_when_it_is_configured(monkeypatch):
+    from compass import db
+
+    settings = Settings(_env_file=None, database_pooler="pgbouncer:6432",
+                        database_url="postgresql+psycopg://runtime:p%40ss@db:5432/compass")
+    settings.environment = "production"
+    monkeypatch.setattr(db, "get_settings", lambda: settings)
+    reads, writes = db.create_database_engine(read_only=True), db.create_database_engine()
+    assert (reads.url.host, reads.url.port, reads.url.database) == (
+        "pgbouncer", 6432, "compass_read")
+    assert (writes.url.password, writes.url.database) == ("p@ss", "compass")
+    assert db.create_database_engine("postgresql+psycopg://etl:x@db/compass").url.host == "db"
+    settings.database_pooler = ""
+    assert db.create_database_engine(read_only=True).url.database == "compass"

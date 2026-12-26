@@ -4,6 +4,7 @@ import asyncio
 import ipaddress
 import logging
 import math
+import time
 from urllib.parse import urlsplit
 
 from starlette.requests import Request
@@ -11,6 +12,8 @@ from starlette.responses import JSONResponse, Response
 
 from compass.config import get_settings
 from compass.security.limits import (
+    DOWNLOADS_PER_PROCESS,
+    GLOBAL_PER_MINUTE,
     Budget,
     LimitExceeded,
     LimitsUnavailable,
@@ -23,7 +26,35 @@ from compass.security.limits import (
 logger = logging.getLogger("compass.security")
 
 
-def client_ip(scope, trusted_proxies):
+class Balancer:
+    """Addresses of the balancer in front of the API, trusted by its container name."""
+
+    def __init__(self, resolve=None):
+        self._resolve = resolve or self._lookup
+        self._host = None
+        self._addresses = frozenset()
+        self._checked = -math.inf
+
+    @staticmethod
+    async def _lookup(host):
+        found = await asyncio.get_running_loop().getaddrinfo(host, None)
+        return frozenset(entry[4][0] for entry in found)
+
+    async def addresses(self, host, peer):
+        if not host:
+            return frozenset()
+        age = time.monotonic() - self._checked
+        # Look again at once when a recreated balancer shows up with a new address.
+        if host != self._host or age > 30 or (peer not in self._addresses and age > 1):
+            self._host, self._checked = host, time.monotonic()
+            try:
+                self._addresses = await self._resolve(host)
+            except OSError:
+                self._addresses = frozenset()
+        return self._addresses
+
+
+def client_ip(scope, trusted_proxies, balancer=frozenset()):
     peer = (scope.get("client") or ("unknown", 0))[0]
     try:
         peer_address = ipaddress.ip_address(peer)
@@ -36,7 +67,7 @@ def client_ip(scope, trusted_proxies):
     ]
 
     def is_trusted(address):
-        return any(address in network for network in trusted)
+        return str(address) in balancer or any(address in network for network in trusted)
 
     if not is_trusted(peer_address):
         return str(peer_address)
@@ -58,6 +89,7 @@ class AdmissionMiddleware:
         self.app = app
         self.settings_factory = settings_factory
         self.limits_factory = limits_factory
+        self.balancer = Balancer()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -137,10 +169,17 @@ class AdmissionMiddleware:
             public = path == "/health/live" and scope["method"] in {"GET", "HEAD"}
             local_probe = public and (scope.get("client") or (None,))[0] in {"127.0.0.1", "::1"}
             if not local_probe:
-                ip = identity_key(settings, client_ip(scope, settings.security_trusted_proxies))
+                balancer = await self.balancer.addresses(
+                    settings.security_balancer_host, (scope.get("client") or ("",))[0]
+                )
+                ip = identity_key(
+                    settings, client_ip(scope, settings.security_trusted_proxies, balancer)
+                )
                 await limits.acquire(
                     budgets=(
-                        Budget("ingress:global", settings.security_global_per_minute),
+                        Budget("ingress:global",
+                               settings.security_global_per_minute or GLOBAL_PER_MINUTE,
+                               per_process=not settings.security_global_per_minute),
                         Budget("ingress:ip:" + ip, settings.security_ip_per_minute),
                     )
                 )
@@ -200,8 +239,8 @@ class AdmissionMiddleware:
                             settings.security_download_concurrency
                             if download
                             else settings.security_concurrency,
-                            per_process=0
-                            if download or settings.security_concurrency
+                            per_process=DOWNLOADS_PER_PROCESS
+                            if download
                             else settings.security_concurrency_per_process,
                             waits=not download,
                         ),

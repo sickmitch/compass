@@ -169,11 +169,14 @@ return {'ok', 0}
 _HEARTBEAT = _NOW + """
 server.call('ZADD', KEYS[1], now + ARGV[2], ARGV[1])
 server.call('PEXPIRE', KEYS[1], ARGV[2])
+server.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+return server.call('ZCARD', KEYS[1])
 """
 
 
 class ValkeyState:
     def __init__(self, url: str, *, connections: int = 64, timeout_seconds: float = 3) -> None:
+        self.processes = 1  # Live API processes, as of the last heartbeat.
         self._client = Valkey.from_pool(BlockingConnectionPool.from_url(
             url, max_connections=connections, timeout=timeout_seconds,
             socket_timeout=timeout_seconds, socket_connect_timeout=timeout_seconds,
@@ -264,7 +267,7 @@ class ValkeyState:
                 await pipeline.execute()
 
     async def heartbeat(self, process: str, seconds: int) -> None:
-        await self.run(_HEARTBEAT, ["processes"], [process, seconds * 1000])
+        self.processes = int(await self.run(_HEARTBEAT, ["processes"], [process, seconds * 1000]))
 
     async def leave(self, process: str) -> None:
         with _unavailable():

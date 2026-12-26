@@ -17,7 +17,7 @@ from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from watchdog_docker import SERVICES, Docker, DockerError
+from watchdog_docker import REQUIRES, SERVICES, Docker, DockerError
 
 LOG = logging.getLogger("watchdog")
 STATE_DIR = Path("/watchdog-state")
@@ -344,11 +344,7 @@ class Watchdog:
                 "missing", "created", "exited", "dead",
             }:
                 continue
-            if name in {"api", "scheduled-updates"} and not snapshot["db"].ready:
-                continue
-            if name == "api" and not snapshot["valkey"].ready:
-                continue
-            if name == "scheduled-updates" and not snapshot["valhalla"].ready:
+            if not all(snapshot[needed].ready for needed in REQUIRES.get(name, ())):
                 continue
             if self.journal.maintenance.exists() or self.remaining() <= 0:
                 return

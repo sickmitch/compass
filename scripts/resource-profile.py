@@ -16,7 +16,7 @@ MINIMUM_GIB = {"api": 1.5, "routing": 4, "database": 4}
 SHARE = {"api": 0.2, "routing": 0.4, "database": 0.4}
 
 
-def profile(cpus: int, memory_gib: float, build_gib: float) -> dict[str, str]:
+def profile(cpus: int, memory_gib: float, build_gib: float, replicas: int = 1) -> dict[str, str]:
     spare = memory_gib - RESERVED_GIB - build_gib
     if spare < sum(MINIMUM_GIB.values()):
         raise ValueError(
@@ -28,8 +28,12 @@ def profile(cpus: int, memory_gib: float, build_gib: float) -> dict[str, str]:
         math.floor((MINIMUM_GIB[name] + extra * SHARE[name]) * 1024)
         for name in ("api", "routing", "database")
     )
-    api_cpus = max(1, round(cpus * 0.4))
-    routing_cpus = max(1, round(cpus * 0.75))
+    # The limits apply to each container, so replicas split the share of their service.
+    api, routing = api // replicas, routing // replicas
+    if routing < MINIMUM_GIB["routing"] * 1024 or api < 512:
+        raise ValueError(f"{memory_gib:.0f} GiB cannot hold {replicas} API and routing containers")
+    api_cpus = max(1, round(cpus * 0.4 / replicas))
+    routing_cpus = max(1, round(cpus * 0.75 / replicas))
     return {
         "API_CPUS": str(api_cpus),
         "API_MEMORY": f"{api}m",
@@ -52,9 +56,11 @@ def main() -> None:
                         default=os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GIB)
     parser.add_argument("--build-gib", type=float, default=14,
                         help="memory limit of one map or offline build")
+    parser.add_argument("--replicas", type=int, choices=(1, 2), default=1,
+                        help="2 when the replicas profile is active")
     args = parser.parse_args()
     try:
-        values = profile(args.cpus, args.memory_gib, args.build_gib)
+        values = profile(args.cpus, args.memory_gib, args.build_gib, args.replicas)
     except ValueError as error:
         parser.error(str(error))
     print(f"# Host with {args.cpus} CPUs and {args.memory_gib:.0f} GiB")

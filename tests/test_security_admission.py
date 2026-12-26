@@ -3,7 +3,7 @@
 import asyncio
 import os
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
@@ -25,7 +25,7 @@ from compass.security.limits import (
     account_provider_request,
     provider_context,
 )
-from compass.security.middleware import AdmissionMiddleware, client_ip
+from compass.security.middleware import AdmissionMiddleware, Balancer, client_ip
 from compass.shared_state import ValkeyState
 
 
@@ -73,6 +73,51 @@ def test_forwarding_chain_trust_boundary():
     assert ip("203.0.113.2", b"198.51.100.2") == "203.0.113.2"
     assert ip("192.0.2.1", b"198.51.100.2, 203.0.113.2, 192.0.2.1") == "203.0.113.2"
     assert ip("192.0.2.1", b"203.0.113.2", b"198.51.100.2") == "192.0.2.1"
+
+
+def test_client_address_behind_the_balancer():
+    def ip(peer, value, trusted="192.0.2.1/32"):
+        return client_ip({"client": (peer, 1), "headers": [(b"x-forwarded-for", value)]},
+                         trusted, frozenset({"10.0.0.9"}))
+
+    # Client, trusted ingress, balancer.
+    assert ip("10.0.0.9", b"203.0.113.2, 192.0.2.1") == "203.0.113.2"
+    # A client that reaches the balancer directly cannot choose its address.
+    assert ip("10.0.0.9", b"203.0.113.2, 198.51.100.7") == "198.51.100.7"
+    assert ip("10.0.0.8", b"203.0.113.2") == "10.0.0.8"
+    assert ip("10.0.0.9", b"203.0.113.2, 192.0.2.1", trusted="") == "192.0.2.1"
+
+
+def test_balancer_is_found_again_after_it_is_recreated(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("compass.security.middleware.time.monotonic", lambda: clock[0])
+    answers = {"balancer": frozenset({"10.0.0.9"})}
+    lookups = []
+
+    async def resolve(host):
+        lookups.append(host)
+        if host not in answers:
+            raise OSError
+        return answers[host]
+
+    async def run():
+        balancer = Balancer(resolve)
+        assert await balancer.addresses("", "10.0.0.9") == frozenset()
+        assert lookups == []
+        for _ in range(5):
+            assert await balancer.addresses("balancer", "10.0.0.9") == {"10.0.0.9"}
+        assert len(lookups) == 1
+        answers["balancer"] = frozenset({"10.0.0.12"})
+        clock[0] += 2
+        assert await balancer.addresses("balancer", "10.0.0.12") == {"10.0.0.12"}
+        for _ in range(5):  # Strangers cannot cause a lookup for each request.
+            await balancer.addresses("balancer", "10.0.0.66")
+        assert len(lookups) == 2
+        answers.clear()
+        clock[0] += 31
+        assert await balancer.addresses("balancer", "10.0.0.12") == frozenset()
+
+    asyncio.run(run())
 
 
 def test_throttling_retry_after_and_rotation_of_untrusted_header():
@@ -139,9 +184,9 @@ def test_admission_slot_follows_processes_unless_a_total_is_configured():
     work = asyncio.run(slot(config(), "/api/v1/auth/check"))
     assert work == Slot("work", 0, per_process=8, waits=True)
     fixed = asyncio.run(slot(config(security_concurrency=20), "/api/v1/auth/check"))
-    assert fixed == Slot("work", 20, waits=True)
+    assert fixed == Slot("work", 20, per_process=8, waits=True)  # The total wins.
     download = asyncio.run(slot(config(), "/api/v1/offline-routing/packages/a.zip"))
-    assert download == Slot("download", 4)
+    assert download == Slot("download", 0, per_process=4)
 
 
 class FakeState:
@@ -242,3 +287,16 @@ def test_daily_budget_is_atomic_across_connection_pools():
         with owner.begin() as conn:
             conn.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")
         owner.dispose()
+
+
+def test_totals_win_and_other_limits_follow_the_live_processes():
+    state = AsyncMock(processes=6)
+    state.acquire.return_value = ("ok", 0, "token")
+    limits = SharedLimits(state, Mock())
+    asyncio.run(limits.acquire(
+        budgets=[Budget("all", 3000, per_process=True), Budget("user", 180)],
+        slots=[Slot("work", 20, per_process=8), Slot("download", 0, per_process=4)],
+    ))
+    budgets, slots, _ttl = state.acquire.await_args.args
+    assert budgets == [("all", 18000, 60), ("user", 180, 60)]
+    assert slots == [("work", 20, 0), ("download", 0, 4)]

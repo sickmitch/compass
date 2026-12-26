@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 import tarfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -393,3 +394,67 @@ def test_import_rejects_same_store_and_invalid_source(datasets, tmp_path):
         datasets.import_graph("map-copy", source)
     assert not datasets.generation_path("map-copy").exists()
     assert datasets.read_state()["active"] is None
+
+
+@pytest.fixture
+def share(datasets, tmp_path, monkeypatch):
+    """Another host that shares its confirmed graph, reached over real HTTP."""
+    spec = importlib.util.spec_from_file_location("other_host", "tools/valhalla-datasets.py")
+    other = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(other)
+    monkeypatch.setattr(other, "ROOT", tmp_path / "other")
+    server = other.ThreadingHTTPServer(("127.0.0.1", 0), other.GraphShare)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("GRAPH_SOURCE_URL", f"http://127.0.0.1:{server.server_port}")
+    yield other
+    server.shutdown()
+    server.server_close()
+
+
+def test_graph_is_copied_from_another_host_and_verified(datasets, share):
+    with pytest.raises(OSError):  # Nothing to share yet.
+        datasets.source_manifest()
+    source = make_graph(share, "map-one")
+    share.activate("map-one")
+    with pytest.raises(OSError):  # Not confirmed yet.
+        datasets.source_manifest()
+    share.finish("map-one")
+    # Both hosts mount the store at the same path, unlike the two directories of this test.
+    (source / "valhalla.json").write_text(json.dumps({"mjolnir": {
+        "tile_extract": str(datasets.generation_path("map-one") / "valhalla_tiles.tar")}}))
+
+    assert datasets.source_manifest()["generation"] == "map-one"
+    interrupted = datasets.generation_path("map-one")
+    interrupted.mkdir(parents=True)
+    (interrupted / "valhalla_tiles.tar").write_bytes(b"partial")
+    datasets.fetch("map-one")
+    datasets.fetch("map-one")
+    assert (interrupted / "valhalla_tiles.tar").read_bytes() == (
+        source / "valhalla_tiles.tar").read_bytes()
+    assert datasets.read_state()["active"] is None  # Activation is a separate, probed step.
+
+
+def test_damaged_copy_is_removed(datasets, share, monkeypatch):
+    make_graph(share, "map-one")
+    share.activate("map-one")
+    share.finish("map-one")
+    datasets.source_manifest()  # The other host remembers the checksums.
+    archive = share.generation_path("map-one") / "valhalla_tiles.tar"
+    archive.write_bytes(archive.read_bytes()[:-1] + b"x")
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        datasets.fetch("map-one")
+    assert not datasets.generation_path("map-one").exists()
+    monkeypatch.setenv("GRAPH_SOURCE_URL", "file:///etc")
+    with pytest.raises(ValueError, match="GRAPH_SOURCE_URL"):
+        datasets.fetch("map-one")
+
+
+def test_share_serves_only_the_two_graph_files(datasets, share):
+    make_graph(share, "map-one")
+    share.activate("map-one")
+    share.finish("map-one")
+    (share.ROOT / "secret").write_text("private")
+    for path in ("secret", "../secret", "map-one/../../secret", "map-one/compass-ready.json",
+                 "map-two/valhalla.json", "", "map-one"):
+        with pytest.raises(OSError, match="404"):
+            datasets.open_source(path)

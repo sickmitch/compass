@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import importlib.util
 import json
 import math
@@ -13,13 +14,18 @@ import re
 import shutil
 import subprocess
 import tarfile
-from contextlib import contextmanager
+import threading
+import urllib.request
+from contextlib import contextmanager, suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path("/custom_files")
 MANIFEST = "compass-datasets.json"
 READY = "compass-ready.json"
 LEASE = ".compass-reader.lock"
+SHARED_FILES = ("valhalla.json", "valhalla_tiles.tar")
 
 
 def generation_path(generation: str) -> Path:
@@ -227,6 +233,115 @@ def import_graph(generation: str, source: Path = Path("/legacy")) -> None:
         mark_ready(generation)
 
 
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+class GraphShare(BaseHTTPRequestHandler):
+    """Read-only access to the confirmed graph, for the private link between hosts."""
+
+    manifests: ClassVar[dict[str, dict]] = {}
+    hashing: ClassVar[threading.Lock] = threading.Lock()
+    timeout = 60
+
+    def confirmed(self) -> str:
+        state = read_state()
+        generation = state.get("pending", state)["active"]
+        if generation is None or generation == "legacy":
+            raise LookupError("No shareable graph: run the scheduler map job first")
+        return generation
+
+    def manifest(self) -> dict:
+        generation = self.confirmed()
+        with self.hashing:  # Hashing gigabytes once per generation is enough.
+            if generation not in self.manifests:
+                folder = generation_path(generation)
+                files = {name: {"bytes": (folder / name).stat().st_size,
+                                "sha256": digest(folder / name)} for name in SHARED_FILES}
+                self.manifests.clear()
+                self.manifests[generation] = {"generation": generation, "files": files}
+            return self.manifests[generation]
+
+    def do_GET(self) -> None:
+        try:
+            if self.path == "/health":
+                self.answer(b"ok")
+            elif self.path == "/active":
+                self.answer(json.dumps(self.manifest()).encode())
+            else:
+                generation, _, name = self.path.removeprefix("/").partition("/")
+                if name not in SHARED_FILES or generation != self.confirmed():
+                    raise LookupError
+                with (generation_path(generation) / name).open("rb") as stream:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(os.fstat(stream.fileno()).st_size))
+                    self.end_headers()
+                    shutil.copyfileobj(stream, self.wfile, 1024**2)
+        except (LookupError, OSError, ValueError) as error:
+            print(f"Request refused: {type(error).__name__}", flush=True)
+            with suppress(OSError):
+                self.send_error(404)
+
+    def answer(self, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args) -> None:
+        pass
+
+
+def share(port: int = 8003) -> None:
+    # Every address of the container: only the gateway publishes it, on the private link.
+    ThreadingHTTPServer(("0.0.0.0", port), GraphShare).serve_forever()  # nosec B104
+
+
+def open_source(path: str):
+    source = os.environ.get("GRAPH_SOURCE_URL", "").rstrip("/")
+    if not re.fullmatch(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?", source):
+        raise ValueError("GRAPH_SOURCE_URL must be http://host:port of the graph share")
+    # The first answer for a new graph waits until the other host has hashed it.
+    return urllib.request.urlopen(f"{source}/{path}", timeout=600)  # nosec B310
+
+
+def source_manifest() -> dict:
+    with open_source("active") as response:
+        manifest = json.loads(response.read(65536))
+    if manifest["generation"] == "legacy" or set(manifest["files"]) != set(SHARED_FILES):
+        raise ValueError("Unexpected graph manifest")
+    generation_path(manifest["generation"])
+    return manifest
+
+
+def fetch(generation: str) -> None:
+    """Copy one graph from another host. Nothing is usable until its checksums match."""
+    with lock(".dataset-build.lock"):
+        manifest = source_manifest()
+        if manifest["generation"] != generation:
+            raise RuntimeError("The other host has changed graph; try again")
+        folder = generation_path(generation)
+        if folder.exists():
+            if (folder / READY).is_file():
+                validate_graph(generation)
+                return
+            shutil.rmtree(folder)  # An interrupted copy: never activated, no readers.
+        folder.mkdir(parents=True)
+        try:
+            for name, expected in manifest["files"].items():
+                with open_source(f"{generation}/{name}") as response, \
+                        (folder / name).open("wb") as stream:
+                    shutil.copyfileobj(response, stream, 1024**2)
+                if ((folder / name).stat().st_size != expected["bytes"]
+                        or digest(folder / name) != expected["sha256"]):
+                    raise ValueError(f"Checksum mismatch: {name}")
+            mark_ready(generation)
+        except BaseException:
+            shutil.rmtree(folder)
+            raise
+
+
 def activate(generation: str) -> dict:
     with lock(".dataset-state.lock"):
         state = read_state()
@@ -340,10 +455,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["prepare", "recover", "build", "import", "serve",
                                           "status", "activate", "confirm", "abort", "discard",
-                                          "prune"])
+                                          "prune", "share", "source", "fetch"])
     parser.add_argument("--generation")
     args = parser.parse_args()
-    generation_actions = {"build", "import", "activate", "confirm", "abort", "discard"}
+    generation_actions = {"build", "import", "activate", "confirm", "abort", "discard", "fetch"}
     if args.action in generation_actions and not args.generation:
         parser.error("--generation is required; use the scheduler map job for automatic builds")
     result = None
@@ -367,6 +482,12 @@ def main() -> None:
         discard(args.generation)
     elif args.action == "prune":
         prune()
+    elif args.action == "share":
+        share()
+    elif args.action == "source":
+        result = source_manifest()
+    elif args.action == "fetch":
+        fetch(args.generation)
     if result is not None:
         print(json.dumps(result, sort_keys=True))
 

@@ -1,0 +1,105 @@
+#!/bin/sh
+set -eu
+
+# Usage: start.sh api|valhalla|gateway
+# Node lists are host:port entries separated by spaces or commas.
+role=${1:?}
+port=${BALANCER_PORT:-}
+config=$(mktemp /tmp/balancer.XXXXXX)
+
+servers() {
+    number=0
+    for node in $(printf '%s' "$1" | tr ',' ' '); do
+        case $node in
+            *[!A-Za-z0-9._:-]* | :* | *: | *:*:*) echo "Invalid node: $node" >&2; exit 1 ;;
+            *:*) ;;
+            *) echo "Missing port in node: $node" >&2; exit 1 ;;
+        esac
+        number=$((number + 1))
+        echo "    server node$number $node"
+    done
+    [ "$number" -gt 0 ] || { echo "No nodes configured for $role" >&2; exit 1; }
+}
+
+api_nodes() { # backend name, nodes
+    cat <<EOF
+backend $1
+    balance leastconn
+    # Requests may have effects, so repeat only those that never reached a node.
+    retry-on conn-failure
+    option httpchk
+    http-check send meth GET uri /health/live ver HTTP/1.1 hdr Host 127.0.0.1
+    http-check expect status 200
+EOF
+    servers "$2"
+}
+
+forward() { # name, port, target: raw TCP for the private link between hosts
+    cat <<EOF
+listen $1
+    mode tcp
+    no log
+    no option http-server-close
+    timeout client 1h
+    timeout server 1h
+    bind :$2
+    server target $3
+EOF
+}
+
+{
+    echo "global"
+    echo "    log stdout format raw local0 notice"
+    echo "    maxconn ${BALANCER_CONNECTIONS:-10000}"
+    echo "    hard-stop-after 8s"
+    # Retrying a routing call needs the whole request in one buffer.
+    echo "    tune.bufsize 65536"
+    # HAProxy counts the CPUs of the host. Follow the quota of the container instead.
+    if read -r quota period 2>/dev/null < /sys/fs/cgroup/cpu.max && [ "$quota" != max ]; then
+        echo "    nbthread $(((quota + period - 1) / period))"
+    fi
+    cat "$(dirname "$0")/base.cfg"
+    case $role in
+        api)
+            cat <<EOF
+frontend api
+    no log
+    bind :${port:-8000}
+    # One header, with the direct peer last. The API decides which addresses it trusts.
+    http-request set-header X-Forwarded-For "%[req.fhdr(x-forwarded-for)], %[src]" if { req.fhdr(x-forwarded-for) -m found }
+    http-request set-header X-Forwarded-For "%[src]" unless { req.fhdr(x-forwarded-for) -m found }
+    use_backend package-nodes if { path_beg /api/v1/offline-routing/ }
+    default_backend api-nodes
+EOF
+            api_nodes api-nodes "${API_NODES:?}"
+            # Offline packages are files of the main host.
+            api_nodes package-nodes "${API_PACKAGE_NODES:-$API_NODES}"
+            ;;
+        valhalla)
+            cat <<EOF
+frontend valhalla
+    no log
+    bind :${port:-8002}
+    option http-buffer-request
+    default_backend valhalla-nodes
+backend valhalla-nodes
+    balance leastconn
+    # Routing calls only read, so another node can answer one that a stopping node dropped.
+    retry-on conn-failure empty-response
+    option httpchk
+    http-check send meth GET uri /status ver HTTP/1.1 hdr Host 127.0.0.1
+    http-check expect status 200
+EOF
+            servers "${VALHALLA_NODES:?}"
+            ;;
+        gateway)
+            forward valkey 6379 valkey:6379
+            forward pgbouncer 6432 pgbouncer:6432
+            forward api 8001 api:8000
+            forward valhalla 8002 valhalla:8002
+            forward graph-share 8003 graph-share:8003
+            ;;
+        *) echo "Unknown role: $role" >&2; exit 1 ;;
+    esac
+} > "$config"
+exec haproxy -db -f "$config"
