@@ -5,6 +5,8 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import org.compass.cng.data.api.ApiClientException
 import org.compass.cng.data.api.ApiManeuver
+import org.compass.cng.data.api.ApiMixedFuelLeg
+import org.compass.cng.data.api.ApiMixedFuelPlan
 import org.compass.cng.data.api.ApiOpeningEvaluation
 import org.compass.cng.data.api.ApiCngPrice
 import org.compass.cng.data.api.ApiRankedCandidate
@@ -21,6 +23,7 @@ import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.NEAREST_FUEL_STATION_RADIUS_METERS
 import org.compass.cng.domain.RoutingRepository
+import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.fuel.routingFuel
 import org.compass.cng.domain.geometry.Polyline6Decoder
 import org.compass.cng.domain.model.CngPrice
@@ -40,6 +43,10 @@ import org.compass.cng.domain.model.NormalizedAddress
 import org.compass.cng.domain.model.ResolvedDestination
 import org.compass.cng.domain.model.ResolvedDestinationSelection
 import org.compass.cng.domain.model.GasolineFallback
+import org.compass.cng.domain.model.MixedFuelLeg
+import org.compass.cng.domain.model.MixedFuelPlan
+import org.compass.cng.domain.model.MixedFuelStop
+import org.compass.cng.domain.model.ReserveFuelRequest
 import org.compass.cng.domain.model.Maneuver
 import org.compass.cng.domain.model.ManeuverSign
 import org.compass.cng.domain.model.ManeuverSignElement
@@ -615,17 +622,64 @@ class HttpRoutingRepository(
         reserveGasolineRangeKm: Double?,
         originDirection: RouteOriginDirection?,
         allowHighways: Boolean,
+    ): PredictiveCngSuggestion = plan(
+        origin, destination, intermediateStops, effectiveCngRangeKm, estimatedRemainingCngRangeKm,
+        reserveCngRangeKm, maximumDetourMinutes, departureAt, excludedMimitStationIds,
+        estimatedRemainingGasolineRangeKm, reserveGasolineRangeKm, originDirection, allowHighways,
+        reserveFuel = null,
+    )
+
+    override suspend fun planWithReserveFuel(
+        origin: Coordinate,
+        destination: Coordinate,
+        intermediateStops: List<Coordinate>,
+        effectiveCngRangeKm: Double,
+        estimatedRemainingCngRangeKm: Double,
+        reserveCngRangeKm: Double,
+        reserveFuel: ReserveFuelRequest,
+        maximumDetourMinutes: Double,
+        departureAt: OffsetDateTime,
+        excludedMimitStationIds: Set<String>,
+        originDirection: RouteOriginDirection?,
+        allowHighways: Boolean,
+    ): PredictiveCngSuggestion = plan(
+        origin, destination, intermediateStops, effectiveCngRangeKm, estimatedRemainingCngRangeKm,
+        reserveCngRangeKm, maximumDetourMinutes, departureAt, excludedMimitStationIds,
+        null, null, originDirection, allowHighways, reserveFuel,
+    )
+
+    private suspend fun plan(
+        origin: Coordinate,
+        destination: Coordinate,
+        intermediateStops: List<Coordinate>,
+        effectiveCngRangeKm: Double,
+        estimatedRemainingCngRangeKm: Double,
+        reserveCngRangeKm: Double,
+        maximumDetourMinutes: Double,
+        departureAt: OffsetDateTime,
+        excludedMimitStationIds: Set<String>,
+        estimatedRemainingGasolineRangeKm: Double?,
+        reserveGasolineRangeKm: Double?,
+        originDirection: RouteOriginDirection?,
+        allowHighways: Boolean,
+        reserveFuel: ReserveFuelRequest?,
     ): PredictiveCngSuggestion = mapFailures {
         val distinctStops = intermediateStops.withoutRepeatedPoints()
         require(intermediateStops.size <= 8) { "at most 8 intermediate stops are supported" }
         require(effectiveCngRangeKm > 0) { "effective CNG range must be positive" }
         require(
-            estimatedRemainingCngRangeKm > 0 &&
+            estimatedRemainingCngRangeKm >= 0 &&
                 estimatedRemainingCngRangeKm <= effectiveCngRangeKm,
         ) {
             "estimated remaining range is outside vehicle range"
         }
-        require(reserveCngRangeKm >= 0 && reserveCngRangeKm < estimatedRemainingCngRangeKm) {
+        require(
+            reserveCngRangeKm >= 0 && (
+                reserveCngRangeKm < estimatedRemainingCngRangeKm ||
+                    // With a reserve fuel the trip can start without usable gas.
+                    (reserveFuel != null && reserveCngRangeKm == estimatedRemainingCngRangeKm)
+                ),
+        ) {
             "reserve range must be below remaining range"
         }
         require(
@@ -661,6 +715,10 @@ class HttpRoutingRepository(
             originDirection = originDirection,
             intermediateStops = distinctStops,
             allowHighways = allowHighways,
+            reserveFuel = reserveFuel?.copy(
+                refuelStopIndexes = reserveFuel.refuelStopIndexes
+                    .map(intermediateStops::stopIndexAfterCollapse).toSet(),
+            ),
         )
         require(response.excludedMimitStationIds.toSet() == excludedMimitStationIds) {
             "server did not acknowledge the excluded MIMIT station IDs"
@@ -749,7 +807,21 @@ class HttpRoutingRepository(
                     totalTripDurationSeconds = itinerary.totalTripDurationSeconds,
                     refuelAssumption = itinerary.refuelAssumption,
                     distanceModel = itinerary.distanceModel,
+                    waypointDwellSeconds = if (reserveFuel?.refuelStopIndexes.isNullOrEmpty()) {
+                        0.0
+                    } else {
+                        itinerary.totalRefuelingDwellSeconds - itinerary.stops.sumOf { it.dwellTimeSeconds }
+                    },
                 )
+            },
+            reserveFuel = reserveFuel,
+            mixedFuelPlan = response.mixedFuelPlan?.let { plan ->
+                val requested = requireNotNull(reserveFuel) { "unrequested mixed-fuel plan" }
+                require(plan.reserveFuelType == requested.fuelType.apiValue) {
+                    "mixed-fuel plan uses another reserve fuel"
+                }
+                val primaryFuel = routingFuel()
+                plan.toMixedFuelPlan(requested, primaryFuel, intermediateStops::legIndexBeforeCollapse)
             },
             gasolineFallback = response.gasolineFallback?.let { fallback ->
                 GasolineFallback(
@@ -1268,6 +1340,7 @@ private fun String.toPredictiveSuggestionState(): PredictiveSuggestionState = wh
     "not_needed" -> PredictiveSuggestionState.NOT_NEEDED
     "suggested" -> PredictiveSuggestionState.SUGGESTED
     "gasoline_fallback" -> PredictiveSuggestionState.GASOLINE_FALLBACK
+    "mixed_fuel" -> PredictiveSuggestionState.MIXED_FUEL
     "no_reachable_station" -> PredictiveSuggestionState.NO_REACHABLE_STATION
     "no_eligible_station" -> PredictiveSuggestionState.NO_ELIGIBLE_STATION
     "no_complete_itinerary" -> PredictiveSuggestionState.NO_COMPLETE_ITINERARY
@@ -1296,6 +1369,53 @@ private fun String.toPriceFreshness(): PriceFreshness = when (this) {
     "unknown" -> PriceFreshness.UNKNOWN
     else -> error("unsupported price freshness state")
 }
+
+private fun ApiMixedFuelPlan.toMixedFuelPlan(
+    reserveFuel: ReserveFuelRequest,
+    primaryFuel: FuelType,
+    insertionLeg: (Int) -> Int,
+) = MixedFuelPlan(
+    reserveFuel = reserveFuel,
+    stops = stops.map { stop ->
+        val fuel = requireNotNull(FuelType.fromApiValue(stop.fuelType)) { "unsupported stop fuel" }
+        require(fuel == primaryFuel || fuel == reserveFuel.fuelType) { "stop for a fuel not used here" }
+        MixedFuelStop(
+            sequence = stop.sequence,
+            station = SelectedCngStop(
+                mimitStationId = stop.mimitStationId,
+                name = stop.name,
+                municipality = stop.municipality,
+                province = stop.province,
+                location = Coordinate(stop.latitude, stop.longitude),
+                expectedArrivalAt = OffsetDateTime.parse(stop.arrivalAt),
+                dwellTimeSeconds = stop.dwellTimeSeconds,
+                opening = stop.opening.toOpeningAtEta(),
+                phone = stop.phone,
+                brand = stop.brand,
+                operator = stop.operator,
+                price = stop.price?.toCngPrice(),
+                fuelType = fuel,
+            ),
+            leg = stop.leg.toMixedFuelLeg(),
+            insertionLegIndex = insertionLeg(stop.insertionLegIndex),
+        )
+    },
+    destinationLeg = destinationLeg.toMixedFuelLeg(),
+    destinationEta = OffsetDateTime.parse(destinationEta),
+    reserveFuelDistanceMeters = reserveFuelDistanceMeters,
+    totalDistanceMeters = totalDistanceMeters,
+    totalDurationSeconds = totalDurationSeconds,
+    totalTripDurationSeconds = totalTripDurationSeconds,
+)
+
+private fun ApiMixedFuelLeg.toMixedFuelLeg() = MixedFuelLeg(
+    distanceMeters, durationSeconds, reserveFuelDistanceMeters, primaryRangeAtDepartureKm,
+    primaryRangeAtArrivalKm, reserveFuelRangeAtDepartureKm, reserveFuelRangeAtArrivalKm,
+)
+
+/** Position of a stop once repeated consecutive points count as one. */
+internal fun List<Coordinate>.stopIndexAfterCollapse(stopIndex: Int): Int =
+    (1..stopIndex).count { this[it] != this[it - 1] }
 
 /** Maps a leg of the trip without repeated points back to the leg of the original stop list. */
 internal fun List<Coordinate>.legIndexBeforeCollapse(legIndex: Int): Int {

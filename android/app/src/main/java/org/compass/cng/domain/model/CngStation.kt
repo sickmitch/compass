@@ -104,6 +104,8 @@ enum class PredictiveSuggestionState {
     NOT_NEEDED,
     SUGGESTED,
     GASOLINE_FALLBACK,
+    /** Gas alone is not enough; the plan also burns the reserve fuel. */
+    MIXED_FUEL,
     NO_REACHABLE_STATION,
     NO_ELIGIBLE_STATION,
     NO_COMPLETE_ITINERARY,
@@ -152,12 +154,13 @@ data class PredictiveRangeBasis(
 ) {
     init {
         require(effectiveCngRangeKm > 0) { "effective range must be positive" }
-        require(estimatedRemainingCngRangeKm > 0) { "remaining range must be positive" }
+        require(estimatedRemainingCngRangeKm >= 0) { "remaining range must not be negative" }
         require(estimatedRemainingCngRangeKm <= effectiveCngRangeKm) {
             "remaining range must not exceed effective range"
         }
-        require(reserveCngRangeKm >= 0 && reserveCngRangeKm < estimatedRemainingCngRangeKm) {
-            "reserve range must be below remaining range"
+        // Equal values mean no usable gas: valid when the vehicle also has a reserve fuel.
+        require(reserveCngRangeKm >= 0 && reserveCngRangeKm <= estimatedRemainingCngRangeKm) {
+            "reserve range must not exceed remaining range"
         }
         require(
             abs(
@@ -261,8 +264,11 @@ data class PredictiveCngItinerary(
     val totalTripDurationSeconds: Double = totalDurationSeconds + totalRefuelingDwellSeconds,
     val refuelAssumption: String,
     val distanceModel: String,
+    /** Refuelling time at the stops that the driver had already placed. */
+    val waypointDwellSeconds: Double = 0.0,
 ) {
     init {
+        require(waypointDwellSeconds >= 0) { "waypoint dwell must not be negative" }
         require(stops.isNotEmpty()) { "predictive itinerary must contain at least one stop" }
         require(stops.size <= 32) { "predictive itinerary contains too many stops" }
         require(stops.map(PredictiveItineraryStop::sequence) == (1..stops.size).toList()) {
@@ -281,7 +287,7 @@ data class PredictiveCngItinerary(
             "predictive itinerary dwell and trip duration must not be negative"
         }
         require(
-            abs(stops.sumOf { it.dwellTimeSeconds.toDouble() } - totalRefuelingDwellSeconds) <=
+            abs(stops.sumOf { it.dwellTimeSeconds.toDouble() } + waypointDwellSeconds - totalRefuelingDwellSeconds) <=
                 COST_SUM_TOLERANCE,
         ) { "predictive itinerary dwell does not reconcile with its stops" }
         require(
@@ -320,8 +326,14 @@ data class PredictiveCngSuggestion(
     val candidates: List<PredictiveCngStation>,
     val itinerary: PredictiveCngItinerary?,
     val gasolineFallback: GasolineFallback? = null,
+    val mixedFuelPlan: MixedFuelPlan? = null,
+    /** Set when the search also covered the reserve tank, whatever its result. */
+    val reserveFuel: ReserveFuelRequest? = null,
 ) {
     init {
+        require((state == PredictiveSuggestionState.MIXED_FUEL) == (mixedFuelPlan != null)) {
+            "only a mixed-fuel result may contain a mixed-fuel plan"
+        }
         require((state == PredictiveSuggestionState.SUGGESTED) == (itinerary != null)) {
             "only a suggested predictive result may contain an itinerary"
         }
@@ -376,6 +388,8 @@ data class SelectedCngStop(
     val price: CngPrice? = null,
     /** Fuel bought here; null means the route fuel. */
     val fuelType: FuelType? = null,
+    /** The driver placed this stop: replanning must keep it. */
+    val chosenByDriver: Boolean = false,
 )
 
 fun SelectedCngStop.withNavigationDetailsFrom(station: RankedCngStation): SelectedCngStop = copy(

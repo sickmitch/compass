@@ -1,7 +1,7 @@
 # ADR 0040: Gasoline and diesel as primary or reserve fuels
 
 Status: Accepted. The data layer, the single-fuel API and planner, the Android primary fuels and
-per-fuel stops, and the backend mixed plan are implemented. The Android mixed proposal and the
+per-fuel stops, the backend mixed plan and the Android mixed proposal are implemented. The
 offline data follow in separate changes.
 
 Extends [ADR 0034](0034-multifuel-stations-and-vehicle-profiles.md). Its reserve-fuel planner will
@@ -122,6 +122,25 @@ and LPG plans without `mixed_fuel` were identical to those of the previous versi
   the app routes the point once and restores the second stop as an empty leg.
 - Gasoline and diesel need backend 0.8.0, read from its version. An older server disables them with
   an explanation. Without a connection they stay disabled until the offline data exists.
+
+## Android mixed proposal
+
+- The profile of a CNG or LPG vehicle names its reserve fuel, gasoline or diesel. Older profiles
+  mean gasoline. The residual range is asked for each trip and never stored in the profile.
+- The app asks for gas alone first and requests a mixed plan only after the driver has given the
+  residual range. Gas already within its reserve is sent as equal to the reserve, so the reserve
+  itself is never lowered.
+- No dedicated route endpoint exists. The app routes the accepted stops as ordered waypoints and
+  drives them again on both tanks. It refuses a route that would use a reserve.
+- The accepted tanks are stored with the route. Reroutes, offline ones included, start from the
+  range computed at the current position and count a stop only once it is completed.
+- If a reroute would use a reserve, or a station is unavailable, the app replaces the planner's own
+  stops and keeps the driver's. This does not ask again, because the driver already accepted a
+  trip on both fuels. A gas-only trip never becomes a mixed one while driving.
+- Editing stops while driving ends the two-tank check until the driver plans again, as it already
+  did for gas plans.
+- The app reads mixed support from the backend version, 0.9.0 or later. Older servers keep the
+  direct gasoline check, and a diesel reserve is reported as unsupported.
 
 ## Consequences
 

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -78,7 +79,12 @@ class FuelStopScreensTest {
         compose.runOnIdle { planner.openVehicleProfiles() }
         button("Aggiungi veicolo").performScrollTo().performClick()
         compose.onNodeWithText("Autonomia benzina piena (km)").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Gasolio").performScrollTo().performClick()
+        // The first list is the vehicle fuel, the second its reserve fuel.
+        compose.onAllNodesWithText("Gasolio")[1].performScrollTo().performClick()
+        compose.onNodeWithText("Autonomia benzina piena (km)").assertDoesNotExist()
+        compose.onNodeWithText("Autonomia gasolio piena (km)").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Gasolio")[0].performScrollTo().performClick()
+        compose.onNodeWithText("Carburante di riserva").assertDoesNotExist()
         compose.onNodeWithText("Autonomia gasolio piena (km)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Riserva gasolio (km)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Autonomia benzina piena (km)").assertDoesNotExist()

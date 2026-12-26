@@ -17,7 +17,8 @@ Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
 Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
 **Impostazioni → Carburante** per cambiarla.
 Un veicolo a benzina o gasolio ha una sola autonomia e una sola riserva. Un
-veicolo CNG o GPL conserva anche autonomia e riserva di benzina.
+veicolo CNG o GPL conserva anche il **carburante di riserva**, benzina o gasolio,
+con la sua autonomia piena e la sua riserva. I profili già salvati usano la benzina.
 In **I miei veicoli** puoi salvare più veicoli e sceglierne uno. Il veicolo
 selezionato determina carburante e autonomie piene per i nuovi viaggi.
 **Deseleziona** sul veicolo selezionato ripristina la preferenza manuale. L'autonomia residua va
@@ -37,6 +38,32 @@ quella del carburante primario ripristina l'autonomia nel piano. Il piano
 automatico mantiene le altre soste come tappe obbligatorie, ma non conta il loro
 tempo di rifornimento negli orari di arrivo. Gas e benzina nello stesso impianto
 sono due soste consecutive.
+
+### Piano con il carburante di riserva
+
+Dalla versione 0.41.0, con il backend 0.9.0 o successivo, il piano automatico di un
+veicolo CNG o GPL cerca prima un viaggio con il solo gas. Se non lo trova, o se il
+gas è già in riserva, chiede quanti chilometri restano nell'altro serbatoio. È una
+stima per quel viaggio: Compass non la salva nel profilo e accetta anche zero.
+Se il profilo non indica l'autonomia piena della riserva, il piano può usare solo
+il residuo e non propone soste per quel carburante.
+
+La proposta usa prima il gas e poi la riserva, conserva entrambe le riserve su ogni
+tratta e indica il carburante di ogni sosta. Puoi:
+
+- **Accetta il piano**: Compass calcola il percorso reale e ricontrolla i due serbatoi.
+- **Modifica**: torni ai parametri.
+- **Annulla**: il viaggio resta com'era.
+
+Dopo l'accettazione ogni ricalcolo, anche offline o dopo la riapertura dell'app,
+conserva il carburante delle soste e ricontrolla i due serbatoi. Se il nuovo
+percorso intaccherebbe una riserva, Compass cerca altre soste e mantiene quelle
+aggiunte da te. Se non ne trova, segnala l'errore e tiene il percorso precedente.
+Modificare le tappe durante la guida chiude invece il controllo dei due serbatoi:
+riapri il piano carburante per riattivarlo.
+
+Con un backend precedente resta la sola verifica del percorso diretto a benzina,
+mentre una riserva a gasolio non è pianificabile e l'app lo segnala.
 
 Cambiando carburante primario, Compass toglie le soste del vecchio carburante e
 conserva le altre se il nuovo veicolo può usarle.

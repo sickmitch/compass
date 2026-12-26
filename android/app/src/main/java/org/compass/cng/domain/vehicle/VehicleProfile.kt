@@ -7,11 +7,15 @@ data class VehicleProfile(
     val name: String,
     val effectiveCngRangeKm: Double,
     val cngReserveKm: Double,
+    /** Range and reserve of the [reserveFuelType] tank. The names predate the diesel reserve. */
     val effectiveGasolineRangeKm: Double,
     val gasolineReserveKm: Double,
     val fuelType: FuelType = FuelType.CNG,
+    /** Used by CNG and LPG vehicles only. */
+    val reserveFuelType: FuelType = FuelType.GASOLINE,
 ) {
     init {
+        require(!reserveFuelType.isGas) { "reserve fuel must be gasoline or diesel" }
         require(id.isNotBlank()) { "vehicle profile id must not be blank" }
         require(name.isNotBlank() && name.length <= 60) {
             "vehicle profile name must contain 1 to 60 characters"

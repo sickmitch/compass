@@ -30,7 +30,9 @@ import org.compass.cng.navigation.NavigationLocationMode
 import org.compass.cng.navigation.NavigationPosition
 import org.compass.cng.navigation.NavigationProgressSnapshot
 import org.compass.cng.navigation.toNavigationRoute
+import org.compass.cng.navigation.withFuelTanks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -83,6 +85,21 @@ class NavigationRouteDocumentCodecTest {
         assertEquals(listOf(1, 2), restored.route.speedLimits.map { it.endShapeIndex })
         assertFalse(restored.route.allowsHighways)
         assertEquals(RouteTravelMode.WALKING, restored.route.travelMode)
+    }
+
+    @Test
+    fun acceptedTwoTankPlanSurvivesStorage() {
+        val diesel = org.compass.cng.domain.fuel.FuelType.DIESEL
+        val plan = org.compass.cng.navigation.NavigationFuelPlan(900.0, 700.0, 30.0, 12.0, setOf("5"),
+            org.compass.cng.navigation.NavigationReserveTank(diesel, 0.0, 30.0, null))
+        val base = routeWithStop().toNavigationRoute()
+        val route = requireNotNull(base.copy(fuelStops = base.fuelStops.map { it.copy(chosenByDriver = true) })
+            .withFuelTanks(plan))
+        val document = codec.encode(CachedNavigationRoute(route, 1_725_000_000_000, navigationWasActive = true))
+        val restored = requireNotNull(codec.decode(document)).route
+        assertEquals(plan, restored.fuelPlan)
+        assertEquals(route.legs.map { it.reserveFuelRangeAtArrivalKm }, restored.legs.map { it.reserveFuelRangeAtArrivalKm })
+        assertTrue(restored.fuelStops.single().chosenByDriver)
     }
 
     @Test

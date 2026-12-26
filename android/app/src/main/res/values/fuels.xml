@@ -25,4 +25,23 @@
     <string name="fuel_nearest_eta_pending">Calcolo tempo di arrivo…</string>
     <string name="fuel_nearest_eta_unknown">Tempo di arrivo non disponibile</string>
     <string name="fuel_navigation_refuelling">Rifornimento %1$s · %2$s</string>
+    <string name="vehicle_reserve_fuel">Carburante di riserva</string>
+    <string name="mixed_fuel_dialog_title">Il solo %1$s non basta</string>
+    <string name="mixed_fuel_dialog_body">Indica quanti chilometri puoi fare ancora a %1$s. Compass cerca un viaggio che usa prima il gas e poi la riserva, con soste per entrambi i carburanti se servono.</string>
+    <string name="mixed_fuel_dialog_body_direct">Indica quanti chilometri puoi fare ancora a %1$s. Compass verifica se bastano per arrivare senza altre soste.</string>
+    <string name="mixed_fuel_remaining">Autonomia %1$s residua (km)</string>
+    <string name="mixed_fuel_zero_allowed">Stima per questo viaggio, non viene salvata. Zero è ammesso.</string>
+    <string name="mixed_fuel_needs_profile">Serve un profilo veicolo con autonomia e riserva %1$s.</string>
+    <string name="mixed_fuel_search">Cerca un piano</string>
+    <string name="mixed_fuel_edit_inputs">Modifica parametri</string>
+    <string name="mixed_fuel_title">Proposta %1$s + %2$s</string>
+    <string name="mixed_fuel_explanation">Usa prima %1$s e poi %2$s. Ogni sosta presume un pieno del solo carburante indicato.</string>
+    <string name="mixed_fuel_distance">Circa %1$s da percorrere a %2$s.</string>
+    <string name="mixed_fuel_reserves">Riserve conservate su ogni tratta: %1$s %2$s · %3$s %4$s. Autonomie stimate dal conducente.</string>
+    <string name="mixed_fuel_no_stops">Nessuna sosta: l\'autonomia residua a %1$s basta per arrivare.</string>
+    <string name="mixed_fuel_last_leg">Ultima tratta · destinazione</string>
+    <string name="mixed_fuel_accept">Accetta il piano</string>
+    <string name="mixed_fuel_checking">Verifico tutte le tratte…</string>
+    <string name="mixed_fuel_tank_at_arrival">%1$s all\'arrivo: %2$s, %3$s oltre la riserva</string>
+    <string name="mixed_fuel_tank_at_reserve">%1$s all\'arrivo: resta solo la riserva</string>
 </resources>

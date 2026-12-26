@@ -3071,7 +3071,7 @@ class RoutePlannerViewModelTest {
 
         assertEquals(0, repository.predictiveCalls)
         assertEquals(
-            "Inserisci l'autonomia CNG residua stimata, maggiore di 0 km.",
+            "Inserisci l'autonomia CNG residua stimata. Zero è ammesso.",
             viewModel.uiState.value.message,
         )
     }
@@ -3238,10 +3238,13 @@ class RoutePlannerViewModelTest {
             save(VehicleProfile("panda", "Panda", 300.0, 30.0, 500.0, 30.0))
             select("panda")
         }
+        // Backends before 0.9.0 only know the direct gasoline check.
         val viewModel = RoutePlannerViewModel(
             routingRepository = repository,
             vehicleProfileRepository = profiles,
+            backendSystemInfoRepository = systemInfo("0.8.0"),
         )
+        runCurrent()
         viewModel.openPredictiveRange()
         viewModel.updateEstimatedRemainingRange("120")
         viewModel.updateEstimatedRemainingGasolineRange("220")

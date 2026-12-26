@@ -253,43 +253,17 @@ fun RoutePlannerScreen(
         onBack = onBack,
     )
     if (state.gasolineFallbackPromptVisible) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissGasolineFallbackPrompt,
-            title = { Text("Piano ${LocalPlanningFuel.current.abbreviation} non disponibile") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Puoi correggere i parametri del carburante oppure verificare un percorso " +
-                            "di emergenza usando la benzina residua.",
-                    )
-                    OutlinedTextField(
-                        value = state.estimatedRemainingGasolineRangeKmInput,
-                        onValueChange = viewModel::updateEstimatedRemainingGasolineRange,
-                        label = { Text("Benzina residua stimata (km)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                    )
-                    if (state.vehicleProfiles.selectedProfile == null) {
-                        Text(
-                            "Per il fallback serve un profilo veicolo con autonomia e riserva benzina.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                CompassButton(
-                    onClick = viewModel::evaluatePredictiveRangeWithGasolineFallback,
-                    enabled = cngAvailable && state.vehicleProfiles.selectedProfile != null &&
-                        state.estimatedRemainingGasolineRangeKmInput.isNotBlank(),
-                ) { Text("Usa fallback benzina") }
-            },
-            dismissButton = {
-                CompassTextButton(onClick = viewModel::dismissGasolineFallbackPrompt) {
-                    Text("Modifica parametri")
-                }
-            },
+        ReserveFuelDialog(
+            gas = LocalPlanningFuel.current,
+            reserveFuel = state.reserveFuelType ?: FuelType.GASOLINE,
+            remainingInput = state.estimatedRemainingGasolineRangeKmInput,
+            hasProfile = state.vehicleProfiles.selectedProfile != null,
+            plansStops = state.mixedFuelSupported,
+            online = cngAvailable,
+            message = state.message,
+            onRemainingChanged = viewModel::updateEstimatedRemainingGasolineRange,
+            onConfirm = viewModel::evaluatePredictiveRangeWithGasolineFallback,
+            onDismiss = viewModel::dismissGasolineFallbackPrompt,
         )
     }
     if (state.highwayConfirmationPromptVisible) {
@@ -616,6 +590,8 @@ fun RoutePlannerScreen(
                         onVehicleProfileFuel = viewModel::updateVehicleProfileFuel,
                         vehicleProfileCngRangeInput = state.vehicleProfileCngRangeInput,
                         vehicleProfileCngReserveInput = state.vehicleProfileCngReserveInput,
+                        vehicleProfileReserveFuel = state.vehicleProfileReserveFuel,
+                        onVehicleProfileReserveFuel = viewModel::updateVehicleProfileReserveFuel,
                         vehicleProfileGasolineRangeInput = state.vehicleProfileGasolineRangeInput,
                         vehicleProfileGasolineReserveInput =
                             state.vehicleProfileGasolineReserveInput,
@@ -644,7 +620,17 @@ fun RoutePlannerScreen(
                         message = state.message,
                         onSelect = viewModel::selectStation,
                     )
-                    PlannerStage.PREDICTIVE_ITINERARY -> PredictiveItineraryContent(
+                    PlannerStage.PREDICTIVE_ITINERARY -> if (state.predictiveSuggestion?.mixedFuelPlan != null) {
+                        MixedFuelPlanContent(
+                            online = cngAvailable,
+                            suggestion = state.predictiveSuggestion,
+                            calculating = state.operation == PlannerOperation.SELECTED_ROUTE,
+                            message = state.message,
+                            onAccept = viewModel::acceptMixedFuelPlan,
+                            onEdit = viewModel::navigateBack,
+                            onCancel = viewModel::discardMixedFuelPlan,
+                        )
+                    } else PredictiveItineraryContent(
                         cngAvailable = cngAvailable,
                         suggestion = requireNotNull(state.predictiveSuggestion),
                         calculating = state.operation == PlannerOperation.SELECTED_ROUTE,

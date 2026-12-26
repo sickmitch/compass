@@ -46,6 +46,8 @@ data class NavigationFuelStop(
     val price: CngPrice? = null,
     /** Fuel bought here; null means the route fuel. */
     val fuelType: FuelType? = null,
+    /** The driver placed this stop: replanning must keep it. */
+    val chosenByDriver: Boolean = false,
 )
 
 data class NavigationIntermediateStop(
@@ -88,6 +90,9 @@ data class NavigationLeg(
     val availableRangeAtDepartureKm: Double? = null,
     val estimatedRemainingRangeAtArrivalKm: Double? = null,
     val reserveMarginAtArrivalKm: Double? = null,
+    /** Present only on a two-tank trip. */
+    val reserveFuelRangeAtDepartureKm: Double? = null,
+    val reserveFuelRangeAtArrivalKm: Double? = null,
     val speedLimits: List<RouteSpeedLimit> = emptyList(),
     val speedLimitSource: String? = null,
 ) {
@@ -107,6 +112,8 @@ data class NavigationFuelPlan(
     val reserveCngRangeKm: Double,
     val maximumDetourMinutes: Double? = null,
     val excludedMimitStationIds: Set<String> = emptySet(),
+    /** Set only when the driver accepted a trip on gas plus a reserve fuel. */
+    val reserveTank: NavigationReserveTank? = null,
 )
 
 data class NavigationRoute(
@@ -573,6 +580,7 @@ private fun SelectedCngStop.toNavigationFuelStop(sequence: Int): NavigationFuelS
         operator = operator,
         price = price,
         fuelType = fuelType,
+        chosenByDriver = chosenByDriver,
     )
 
 private data class NavigationRangeLeg(

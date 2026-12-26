@@ -27,6 +27,7 @@ import org.compass.cng.auth.RequestAccount
 import org.compass.cng.domain.fuel.routingFuel
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.model.Coordinate
+import org.compass.cng.domain.model.ReserveFuelRequest
 import org.compass.cng.domain.model.DEFAULT_CNG_REFUEL_DWELL_SECONDS
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.server.ServerConnection
@@ -466,6 +467,7 @@ class CompassApiClient(
         originDirection: RouteOriginDirection? = null,
         intermediateStops: List<Coordinate> = emptyList(),
         allowHighways: Boolean = true,
+        reserveFuel: ReserveFuelRequest? = null,
     ): ApiPredictiveCandidates {
         val payload = PredictiveCandidatesRequestDto(
             fuelType = routingFuel().apiValue,
@@ -478,6 +480,15 @@ class CompassApiClient(
             reserveCngRangeKm = reserveCngRangeKm,
             estimatedRemainingGasolineRangeKm = estimatedRemainingGasolineRangeKm,
             reserveGasolineRangeKm = reserveGasolineRangeKm,
+            mixedFuel = reserveFuel?.let {
+                MixedFuelRequestDto(
+                    fuelType = it.fuelType.apiValue,
+                    estimatedRemainingRangeKm = it.estimatedRemainingRangeKm,
+                    reserveRangeKm = it.reserveRangeKm,
+                    fullRangeKm = it.fullRangeKm,
+                    refuelIntermediateStopIndexes = it.refuelStopIndexes.sorted(),
+                )
+            },
             maximumDetourMinutes = maximumDetourMinutes,
             departureAt = departureAt,
             includeClosed = false,
@@ -1064,6 +1075,9 @@ private data class PredictiveCandidatesRequestDto(
     @SerialName("estimated_remaining_gasoline_range_km")
     val estimatedRemainingGasolineRangeKm: Double?,
     @SerialName("reserve_gasoline_range_km") val reserveGasolineRangeKm: Double?,
+    // Backends before 0.9.0 reject the field: never send it unless a mixed plan is requested.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("mixed_fuel") val mixedFuel: MixedFuelRequestDto? = null,
     @SerialName("maximum_detour_minutes") val maximumDetourMinutes: Double,
     @SerialName("departure_at") val departureAt: String,
     @SerialName("include_closed") val includeClosed: Boolean,
@@ -1073,6 +1087,15 @@ private data class PredictiveCandidatesRequestDto(
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("intermediate_stops") val intermediateStops: List<CoordinateDto> = emptyList(),
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+)
+
+@Serializable
+private data class MixedFuelRequestDto(
+    @SerialName("fuel_type") val fuelType: String,
+    @SerialName("estimated_remaining_range_km") val estimatedRemainingRangeKm: Double,
+    @SerialName("reserve_range_km") val reserveRangeKm: Double,
+    @SerialName("full_range_km") val fullRangeKm: Double?,
+    @SerialName("refuel_intermediate_stop_indexes") val refuelIntermediateStopIndexes: List<Int>,
 )
 
 @Serializable
@@ -1515,6 +1538,57 @@ private data class PredictiveCandidatesResponseDto(
     val candidates: List<PredictiveRankedCandidateDto>,
     val itinerary: PredictiveItineraryDto?,
     @SerialName("gasoline_fallback") val gasolineFallback: GasolineFallbackDto? = null,
+    @SerialName("mixed_fuel_plan") val mixedFuelPlan: MixedFuelPlanDto? = null,
+)
+
+@Serializable
+private data class MixedFuelPlanDto(
+    @SerialName("reserve_fuel_type") val reserveFuelType: String,
+    val stops: List<MixedFuelStopDto>,
+    @SerialName("destination_leg") val destinationLeg: MixedFuelLegDto,
+    @SerialName("destination_eta") val destinationEta: String,
+    @SerialName("reserve_fuel_stop_count") val reserveFuelStopCount: Int,
+    @SerialName("reserve_fuel_distance_meters") val reserveFuelDistanceMeters: Double,
+    @SerialName("total_distance_meters") val totalDistanceMeters: Double,
+    @SerialName("total_duration_seconds") val totalDurationSeconds: Double,
+    @SerialName("total_refueling_dwell_seconds") val totalRefuelingDwellSeconds: Double,
+    @SerialName("total_trip_duration_seconds") val totalTripDurationSeconds: Double,
+    @SerialName("refuel_assumption") val refuelAssumption: String,
+    @SerialName("consumption_order") val consumptionOrder: String,
+    @SerialName("distance_model") val distanceModel: String,
+)
+
+@Serializable
+private data class MixedFuelLegDto(
+    @SerialName("distance_meters") val distanceMeters: Double,
+    @SerialName("duration_seconds") val durationSeconds: Double,
+    @SerialName("reserve_fuel_distance_meters") val reserveFuelDistanceMeters: Double,
+    @SerialName("primary_range_at_departure_km") val primaryRangeAtDepartureKm: Double,
+    @SerialName("primary_range_at_arrival_km") val primaryRangeAtArrivalKm: Double,
+    @SerialName("reserve_fuel_range_at_departure_km") val reserveFuelRangeAtDepartureKm: Double,
+    @SerialName("reserve_fuel_range_at_arrival_km") val reserveFuelRangeAtArrivalKm: Double,
+)
+
+@Serializable
+private data class MixedFuelStopDto(
+    val sequence: Int,
+    @SerialName("fuel_type") val fuelType: String,
+    @SerialName("station_id") val stationId: Long,
+    @SerialName("mimit_station_id") val mimitStationId: String,
+    val name: String?,
+    val municipality: String?,
+    val province: String?,
+    val location: CoordinateDto,
+    @SerialName("arrival_at") val arrivalAt: String,
+    val leg: MixedFuelLegDto,
+    val opening: OpeningEvaluationDto,
+    val phone: String?,
+    val brand: String?,
+    val operator: String?,
+    @SerialName("osm_match_confidence") val osmMatchConfidence: Double?,
+    val price: CngPriceDto?,
+    @SerialName("dwell_time_seconds") val dwellTimeSeconds: Int,
+    @SerialName("insertion_leg_index") val insertionLegIndex: Int,
 )
 
 @Serializable
@@ -1907,6 +1981,7 @@ private fun PredictiveCandidatesResponseDto.toApiPredictiveCandidates(): ApiPred
             "not_needed",
             "suggested",
             "gasoline_fallback",
+            "mixed_fuel",
             "no_reachable_station",
             "no_eligible_station",
             "no_complete_itinerary",
@@ -1927,6 +2002,9 @@ private fun PredictiveCandidatesResponseDto.toApiPredictiveCandidates(): ApiPred
     }
     require((suggestionState == "gasoline_fallback") == (gasolineFallback != null)) {
         "only a gasoline fallback response may contain gasoline metrics"
+    }
+    require((suggestionState == "mixed_fuel") == (mixedFuelPlan != null)) {
+        "only a mixed-fuel response may contain a mixed-fuel plan"
     }
     val usableMeters = rangeBasis.usableRangeBeforeReserveKm * 1_000
     candidates.forEach { predictive ->
@@ -1960,6 +2038,7 @@ private fun PredictiveCandidatesResponseDto.toApiPredictiveCandidates(): ApiPred
             )
         },
         itinerary = itinerary?.toApiPredictiveItinerary(),
+        mixedFuelPlan = mixedFuelPlan?.toApiMixedFuelPlan(),
         gasolineFallback = gasolineFallback?.let {
             ApiGasolineFallback(
                 estimatedRemainingGasolineRangeKm = it.estimatedRemainingGasolineRangeKm,
@@ -1973,6 +2052,50 @@ private fun PredictiveCandidatesResponseDto.toApiPredictiveCandidates(): ApiPred
         },
     )
 }
+
+private fun MixedFuelPlanDto.toApiMixedFuelPlan(): ApiMixedFuelPlan {
+    require(refuelAssumption == "full_range_after_each_stop") { "unsupported mixed-fuel refuel assumption" }
+    require(consumptionOrder == "primary_then_reserve") { "unsupported mixed-fuel consumption order" }
+    require(distanceModel == "road_network") { "unsupported mixed-fuel distance model" }
+    require(reserveFuelStopCount == stops.count { it.fuelType == reserveFuelType }) {
+        "mixed-fuel stop count does not match its stops"
+    }
+    return ApiMixedFuelPlan(
+        reserveFuelType = reserveFuelType,
+        stops = stops.map { stop ->
+            ApiMixedFuelStop(
+                sequence = stop.sequence,
+                fuelType = stop.fuelType,
+                mimitStationId = stop.mimitStationId,
+                name = stop.name,
+                municipality = stop.municipality,
+                province = stop.province,
+                latitude = stop.location.latitude,
+                longitude = stop.location.longitude,
+                arrivalAt = stop.arrivalAt,
+                leg = stop.leg.toApiMixedFuelLeg(),
+                opening = stop.opening.toApiOpeningEvaluation(),
+                phone = stop.phone,
+                brand = stop.brand,
+                operator = stop.operator,
+                price = stop.price?.toApiCngPrice(),
+                dwellTimeSeconds = stop.dwellTimeSeconds,
+                insertionLegIndex = stop.insertionLegIndex,
+            )
+        },
+        destinationLeg = destinationLeg.toApiMixedFuelLeg(),
+        destinationEta = destinationEta,
+        reserveFuelDistanceMeters = reserveFuelDistanceMeters,
+        totalDistanceMeters = totalDistanceMeters,
+        totalDurationSeconds = totalDurationSeconds,
+        totalTripDurationSeconds = totalTripDurationSeconds,
+    )
+}
+
+private fun MixedFuelLegDto.toApiMixedFuelLeg() = ApiMixedFuelLeg(
+    distanceMeters, durationSeconds, reserveFuelDistanceMeters, primaryRangeAtDepartureKm,
+    primaryRangeAtArrivalKm, reserveFuelRangeAtDepartureKm, reserveFuelRangeAtArrivalKm,
+)
 
 private fun PredictiveItineraryDto.toApiPredictiveItinerary(): ApiPredictiveItinerary =
     ApiPredictiveItinerary(

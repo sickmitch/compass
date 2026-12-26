@@ -31,6 +31,7 @@ import org.compass.cng.navigation.NavigationLeg
 import org.compass.cng.navigation.NavigationLocationMode
 import org.compass.cng.navigation.NavigationPosition
 import org.compass.cng.navigation.NavigationProgressSnapshot
+import org.compass.cng.navigation.NavigationReserveTank
 import org.compass.cng.navigation.NavigationRoute
 import org.compass.cng.navigation.NavigationRouteStore
 
@@ -440,13 +441,15 @@ private data class StoredNavigationLeg(
     val reserveMarginAtArrivalKm: Double?,
     val speedLimits: List<StoredRouteSpeedLimit> = emptyList(),
     val speedLimitSource: String? = null,
+    val reserveFuelRangeAtDepartureKm: Double? = null,
+    val reserveFuelRangeAtArrivalKm: Double? = null,
 ) {
     fun toDomain() = NavigationLeg(
         sequence, origin.toDomain(), destination.toDomain(), distanceMeters, durationSeconds,
         geometry.map(StoredCoordinate::toDomain), maneuvers.map(StoredManeuver::toDomain),
         shapeIndexOffset, availableRangeAtDepartureKm, estimatedRemainingRangeAtArrivalKm,
-        reserveMarginAtArrivalKm, speedLimits.map(StoredRouteSpeedLimit::toDomain),
-        speedLimitSource,
+        reserveMarginAtArrivalKm, reserveFuelRangeAtDepartureKm, reserveFuelRangeAtArrivalKm,
+        speedLimits.map(StoredRouteSpeedLimit::toDomain), speedLimitSource,
     )
 
     companion object {
@@ -458,6 +461,7 @@ private data class StoredNavigationLeg(
             value.availableRangeAtDepartureKm, value.estimatedRemainingRangeAtArrivalKm,
             value.reserveMarginAtArrivalKm,
             value.speedLimits.map(StoredRouteSpeedLimit::fromDomain), value.speedLimitSource,
+            value.reserveFuelRangeAtDepartureKm, value.reserveFuelRangeAtArrivalKm,
         )
     }
 }
@@ -478,11 +482,12 @@ private data class StoredFuelStop(
     val operator: String? = null,
     val price: StoredCngPrice? = null,
     val fuel: FuelType? = null,
+    val chosenByDriver: Boolean = false,
 ) {
     fun toDomain() = NavigationFuelStop(
         sequence, mimitStationId, name, municipality, province, location.toDomain(),
         expectedArrivalAt?.let(OffsetDateTime::parse), dwellTimeSeconds, opening?.toDomain(),
-        phone, brand, operator, price?.toDomain(), fuel,
+        phone, brand, operator, price?.toDomain(), fuel, chosenByDriver,
     )
 
     companion object {
@@ -491,7 +496,7 @@ private data class StoredFuelStop(
             StoredCoordinate.fromDomain(value.location), value.expectedArrivalAt?.toString(),
             value.dwellTimeSeconds, value.opening?.let(StoredOpeningAtEta::fromDomain),
             value.phone, value.brand, value.operator, value.price?.let(StoredCngPrice::fromDomain),
-            value.fuelType,
+            value.fuelType, value.chosenByDriver,
         )
     }
 }
@@ -574,19 +579,34 @@ private data class StoredFuelPlan(
     val reserveCngRangeKm: Double,
     val maximumDetourMinutes: Double?,
     val excludedMimitStationIds: Set<String>,
+    val reserveTank: StoredReserveTank? = null,
 ) {
     fun toDomain() = NavigationFuelPlan(
         effectiveCngRangeKm, initialRemainingCngRangeKm, reserveCngRangeKm,
         maximumDetourMinutes, excludedMimitStationIds,
+        reserveTank?.run {
+            NavigationReserveTank(fuel, initialRemainingRangeKm, reserveRangeKm, fullRangeKm)
+        },
     )
 
     companion object {
         fun fromDomain(value: NavigationFuelPlan) = StoredFuelPlan(
             value.effectiveCngRangeKm, value.initialRemainingCngRangeKm,
             value.reserveCngRangeKm, value.maximumDetourMinutes, value.excludedMimitStationIds,
+            value.reserveTank?.run {
+                StoredReserveTank(fuelType, initialRemainingRangeKm, reserveRangeKm, fullRangeKm)
+            },
         )
     }
 }
+
+@Serializable
+private data class StoredReserveTank(
+    val fuel: FuelType,
+    val initialRemainingRangeKm: Double,
+    val reserveRangeKm: Double,
+    val fullRangeKm: Double? = null,
+)
 
 @Serializable
 private data class StoredGasolineFallback(

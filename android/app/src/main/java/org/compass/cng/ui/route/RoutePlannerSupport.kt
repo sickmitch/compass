@@ -109,7 +109,9 @@ internal fun NavigationState.futurePlannerStops(): List<PlannedIntermediateStop>
                             operator = stop.operator,
                             price = stop.price,
                             fuelType = route?.fuelOf(stop),
+                            chosenByDriver = stop.chosenByDriver,
                         ),
+                        addedByFuelPlan = route?.fuelPlan?.reserveTank != null && !stop.chosenByDriver,
                     ),
                 )
             }
@@ -281,9 +283,10 @@ internal fun RoutePreviewFailure.baseRouteMessage(): String = when (this) {
     RoutePreviewFailure.NO_ROUTE -> "Nessun percorso disponibile tra le coordinate impostate."
     RoutePreviewFailure.SERVER -> "Il servizio di routing non è disponibile."
     RoutePreviewFailure.INVALID_RESPONSE -> "Il server ha restituito un percorso non valido."
+    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE ->
+        "Il nuovo percorso non conserva le riserve di carburante. Riapri il piano carburante."
     RoutePreviewFailure.STATION_NOT_FOUND,
     RoutePreviewFailure.STATION_UNAVAILABLE,
-    RoutePreviewFailure.CNG_ITINERARY_OUT_OF_RANGE,
     RoutePreviewFailure.ROUTE_REQUIRED,
     RoutePreviewFailure.STALE_SEARCH_CONTEXT,
     RoutePreviewFailure.RATE_LIMITED,

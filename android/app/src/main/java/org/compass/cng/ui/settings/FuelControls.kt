@@ -38,10 +38,11 @@ internal fun FuelOptions(
     selected: FuelType?,
     enabled: Boolean = true,
     liquidNotice: String? = null,
+    fuels: List<FuelType> = FuelType.entries,
     onSelect: (FuelType) -> Unit,
 ) {
     Column(Modifier.selectableGroup()) {
-        FuelType.entries.forEachIndexed { index, fuel ->
+        fuels.forEachIndexed { index, fuel ->
             if (index > 0) SettingsDivider()
             val available = enabled && (fuel.isGas || liquidNotice == null)
             SettingsRow(
