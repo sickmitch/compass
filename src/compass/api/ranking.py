@@ -27,7 +27,6 @@ from compass.api.routes import (
     _detour_candidate_response,
     corridor_policy_for,
     to_route_request,
-    with_waypoints,
 )
 from compass.candidates.domain import CorridorCandidateRequest
 from compass.candidates.geometry import waypoint_route_as_base_route
@@ -42,6 +41,7 @@ from compass.routing.domain import (
     Coordinate,
     RoutingError,
     RoutingProvider,
+    with_waypoints,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["ranking"])

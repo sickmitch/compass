@@ -28,7 +28,6 @@ from compass.api.routes import (
     RouteSpeedLimitResponse,
     _navigation_timing_response,
     to_route_request,
-    with_waypoints,
 )
 from compass.config import Settings, get_api_settings
 from compass.db import get_session
@@ -45,6 +44,7 @@ from compass.routing.domain import (
     MatrixRequest,
     RoutingError,
     RoutingProvider,
+    with_waypoints,
 )
 from compass.stations.domain import StationDetail
 from compass.stations.repository import load_station_detail, load_station_route_points

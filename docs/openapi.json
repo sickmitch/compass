@@ -2919,6 +2919,490 @@
         "title": "ManeuverSignResponse",
         "type": "object"
       },
+      "MixedFuelApiRequest": {
+        "additionalProperties": false,
+        "description": "The liquid fuel that a CNG or LPG vehicle burns after its gas.",
+        "properties": {
+          "estimated_remaining_range_km": {
+            "description": "Driver-estimated range left in the reserve fuel tank at the request origin. Zero is valid. A value within the reserve counts as no usable range.",
+            "maximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Estimated Remaining Range Km",
+            "type": "number"
+          },
+          "fuel_type": {
+            "enum": [
+              "gasoline",
+              "diesel"
+            ],
+            "title": "Fuel Type",
+            "type": "string"
+          },
+          "full_range_km": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 2000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Range of a full reserve fuel tank. Without it no reserve fuel stop is proposed.",
+            "title": "Full Range Km"
+          },
+          "refuel_intermediate_stop_indexes": {
+            "description": "Zero-based intermediate_stops where the driver fills the reserve fuel tank. Requires full_range_km. These stops also add refuelling time to later arrivals. Do not list a stop for a fuel that this vehicle does not use.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 8,
+            "title": "Refuel Intermediate Stop Indexes",
+            "type": "array"
+          },
+          "reserve_range_km": {
+            "description": "Range that must remain in the reserve fuel tank.",
+            "exclusiveMaximum": 2000.0,
+            "minimum": 0.0,
+            "title": "Reserve Range Km",
+            "type": "number"
+          }
+        },
+        "required": [
+          "fuel_type",
+          "estimated_remaining_range_km",
+          "reserve_range_km"
+        ],
+        "title": "MixedFuelApiRequest",
+        "type": "object"
+      },
+      "MixedFuelCandidatesResponse": {
+        "additionalProperties": false,
+        "description": "Returned only when the request contains mixed_fuel.",
+        "properties": {
+          "base_route": {
+            "$ref": "#/components/schemas/BaseRouteResponse"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PredictiveRankedCandidateResponse"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "corridor": {
+            "$ref": "#/components/schemas/CorridorPolicyResponse"
+          },
+          "cost_basis": {
+            "$ref": "#/components/schemas/NetworkCostBasisResponse"
+          },
+          "departure_at": {
+            "format": "date-time",
+            "title": "Departure At",
+            "type": "string"
+          },
+          "excluded_mimit_station_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded Mimit Station Ids",
+            "type": "array"
+          },
+          "gasoline_fallback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GasolineFallbackResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "itinerary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PredictiveItineraryResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "maximum_detour_minutes": {
+            "minimum": 0.0,
+            "title": "Maximum Detour Minutes",
+            "type": "number"
+          },
+          "mixed_fuel_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixedFuelPlanResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "network_evaluation": {
+            "$ref": "#/components/schemas/NetworkEvaluationMetricsResponse"
+          },
+          "range_basis": {
+            "$ref": "#/components/schemas/PredictiveRangeBasisResponse"
+          },
+          "ranking_evaluation": {
+            "$ref": "#/components/schemas/RankingMetricsResponse"
+          },
+          "ranking_policy": {
+            "$ref": "#/components/schemas/RankingPolicyResponse"
+          },
+          "reachability_evaluation": {
+            "$ref": "#/components/schemas/PredictiveReachabilityMetricsResponse"
+          },
+          "spatial_pruning": {
+            "$ref": "#/components/schemas/SpatialPruningMetricsResponse"
+          },
+          "stage": {
+            "const": "predictive_ranking",
+            "default": "predictive_ranking",
+            "title": "Stage",
+            "type": "string"
+          },
+          "suggestion_state": {
+            "description": "mixed_fuel means that gas alone is not enough and mixed_fuel_plan holds a proposal. The other failures cover both fuels. search_incomplete means that no plan was found, but the search was bounded and cannot exclude one.",
+            "enum": [
+              "not_needed",
+              "suggested",
+              "mixed_fuel",
+              "no_reachable_station",
+              "no_eligible_station",
+              "no_complete_itinerary",
+              "search_incomplete"
+            ],
+            "title": "Suggestion State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "suggestion_state",
+          "departure_at",
+          "maximum_detour_minutes",
+          "excluded_mimit_station_ids",
+          "base_route",
+          "corridor",
+          "spatial_pruning",
+          "cost_basis",
+          "network_evaluation",
+          "range_basis",
+          "reachability_evaluation",
+          "ranking_policy",
+          "ranking_evaluation",
+          "candidates",
+          "itinerary",
+          "gasoline_fallback",
+          "mixed_fuel_plan"
+        ],
+        "title": "MixedFuelCandidatesResponse",
+        "type": "object"
+      },
+      "MixedFuelLegResponse": {
+        "additionalProperties": false,
+        "description": "Travel since the previous proposed stop. Ranges include each tank's reserve.\n\nA leg can cross mandatory waypoints. If the driver fills the reserve fuel tank at one of them,\nits range at arrival can exceed its range at departure.",
+        "properties": {
+          "distance_meters": {
+            "minimum": 0.0,
+            "title": "Distance Meters",
+            "type": "number"
+          },
+          "duration_seconds": {
+            "minimum": 0.0,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "primary_range_at_arrival_km": {
+            "minimum": 0.0,
+            "title": "Primary Range At Arrival Km",
+            "type": "number"
+          },
+          "primary_range_at_departure_km": {
+            "minimum": 0.0,
+            "title": "Primary Range At Departure Km",
+            "type": "number"
+          },
+          "reserve_fuel_distance_meters": {
+            "description": "Part of the leg driven on the reserve fuel, after the gas.",
+            "minimum": 0.0,
+            "title": "Reserve Fuel Distance Meters",
+            "type": "number"
+          },
+          "reserve_fuel_range_at_arrival_km": {
+            "minimum": 0.0,
+            "title": "Reserve Fuel Range At Arrival Km",
+            "type": "number"
+          },
+          "reserve_fuel_range_at_departure_km": {
+            "minimum": 0.0,
+            "title": "Reserve Fuel Range At Departure Km",
+            "type": "number"
+          }
+        },
+        "required": [
+          "distance_meters",
+          "duration_seconds",
+          "reserve_fuel_distance_meters",
+          "primary_range_at_departure_km",
+          "primary_range_at_arrival_km",
+          "reserve_fuel_range_at_departure_km",
+          "reserve_fuel_range_at_arrival_km"
+        ],
+        "title": "MixedFuelLegResponse",
+        "type": "object"
+      },
+      "MixedFuelPlanResponse": {
+        "additionalProperties": false,
+        "description": "A proposal that the driver accepts or refuses, checked leg by leg on the routed trip.\n\nTwo consecutive stops with the same station buy both fuels there.",
+        "properties": {
+          "consumption_order": {
+            "const": "primary_then_reserve",
+            "default": "primary_then_reserve",
+            "title": "Consumption Order",
+            "type": "string"
+          },
+          "destination_eta": {
+            "format": "date-time",
+            "title": "Destination Eta",
+            "type": "string"
+          },
+          "destination_leg": {
+            "$ref": "#/components/schemas/MixedFuelLegResponse"
+          },
+          "distance_model": {
+            "const": "road_network",
+            "default": "road_network",
+            "title": "Distance Model",
+            "type": "string"
+          },
+          "refuel_assumption": {
+            "const": "full_range_after_each_stop",
+            "default": "full_range_after_each_stop",
+            "title": "Refuel Assumption",
+            "type": "string"
+          },
+          "reserve_fuel_distance_meters": {
+            "minimum": 0.0,
+            "title": "Reserve Fuel Distance Meters",
+            "type": "number"
+          },
+          "reserve_fuel_stop_count": {
+            "minimum": 0.0,
+            "title": "Reserve Fuel Stop Count",
+            "type": "integer"
+          },
+          "reserve_fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "stops": {
+            "description": "Empty when the residual reserve fuel alone completes the trip.",
+            "items": {
+              "$ref": "#/components/schemas/MixedFuelStopResponse"
+            },
+            "title": "Stops",
+            "type": "array"
+          },
+          "total_distance_meters": {
+            "minimum": 0.0,
+            "title": "Total Distance Meters",
+            "type": "number"
+          },
+          "total_duration_seconds": {
+            "minimum": 0.0,
+            "title": "Total Duration Seconds",
+            "type": "number"
+          },
+          "total_refueling_dwell_seconds": {
+            "description": "Includes the listed intermediate stops where the driver refuels.",
+            "minimum": 0.0,
+            "title": "Total Refueling Dwell Seconds",
+            "type": "number"
+          },
+          "total_trip_duration_seconds": {
+            "minimum": 0.0,
+            "title": "Total Trip Duration Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "reserve_fuel_type",
+          "stops",
+          "destination_leg",
+          "destination_eta",
+          "reserve_fuel_stop_count",
+          "reserve_fuel_distance_meters",
+          "total_distance_meters",
+          "total_duration_seconds",
+          "total_refueling_dwell_seconds",
+          "total_trip_duration_seconds"
+        ],
+        "title": "MixedFuelPlanResponse",
+        "type": "object"
+      },
+      "MixedFuelStopResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "arrival_at": {
+            "format": "date-time",
+            "title": "Arrival At",
+            "type": "string"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "dwell_time_seconds": {
+            "minimum": 0.0,
+            "title": "Dwell Time Seconds",
+            "type": "integer"
+          },
+          "fuel_type": {
+            "$ref": "#/components/schemas/FuelType"
+          },
+          "insertion_leg_index": {
+            "description": "Zero-based leg of the intermediate_stops itinerary that holds this stop.",
+            "minimum": 0.0,
+            "title": "Insertion Leg Index",
+            "type": "integer"
+          },
+          "leg": {
+            "$ref": "#/components/schemas/MixedFuelLegResponse"
+          },
+          "location": {
+            "$ref": "#/components/schemas/CoordinateRequest"
+          },
+          "mimit_station_id": {
+            "title": "Mimit Station Id",
+            "type": "string"
+          },
+          "municipality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Municipality"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "opening": {
+            "$ref": "#/components/schemas/OpeningHoursEvaluationResponse"
+          },
+          "operator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator"
+          },
+          "osm_match_confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Osm Match Confidence"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentCngPriceResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "province": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Province"
+          },
+          "sequence": {
+            "exclusiveMinimum": 0.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "station_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Station Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "fuel_type",
+          "station_id",
+          "mimit_station_id",
+          "name",
+          "municipality",
+          "province",
+          "location",
+          "arrival_at",
+          "leg",
+          "opening",
+          "phone",
+          "brand",
+          "operator",
+          "price",
+          "dwell_time_seconds",
+          "insertion_leg_index"
+        ],
+        "title": "MixedFuelStopResponse",
+        "type": "object"
+      },
       "NavigationTimingResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3850,9 +4334,9 @@
             "type": "number"
           },
           "estimated_remaining_cng_range_km": {
-            "description": "Caller-estimated CNG range remaining at the request origin.",
-            "exclusiveMinimum": 0.0,
+            "description": "Caller-estimated range of the requested fuel at the request origin. It must exceed the reserve; with mixed_fuel it may also equal it, when no usable gas is left.",
             "maximum": 2000.0,
+            "minimum": 0.0,
             "title": "Estimated Remaining Cng Range Km",
             "type": "number"
           },
@@ -3916,6 +4400,17 @@
             "minimum": 0.0,
             "title": "Maximum Detour Minutes",
             "type": "number"
+          },
+          "mixed_fuel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MixedFuelApiRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reserve fuel of a CNG or LPG vehicle. If gas alone cannot complete the trip, the response may propose a trip that uses gas first and then this fuel. It replaces the gasoline fallback fields."
           },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
@@ -4398,7 +4893,7 @@
             "type": "number"
           },
           "estimated_remaining_cng_range_km": {
-            "exclusiveMinimum": 0.0,
+            "minimum": 0.0,
             "title": "Estimated Remaining Cng Range Km",
             "type": "number"
           },
@@ -4423,7 +4918,7 @@
             "type": "number"
           },
           "usable_range_before_reserve_km": {
-            "exclusiveMinimum": 0.0,
+            "minimum": 0.0,
             "title": "Usable Range Before Reserve Km",
             "type": "number"
           }
@@ -7429,7 +7924,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PredictiveCandidatesResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PredictiveCandidatesResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MixedFuelCandidatesResponse"
+                    }
+                  ],
+                  "title": "Response Predictive Candidates Api V1 Cng Predictive Candidates Post"
                 }
               }
             },

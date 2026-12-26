@@ -360,6 +360,38 @@ a gasoline refuelling stop. Its metrics expose usable gasoline range, estimated 
 the direct route and the remaining margin at destination. If gasoline is absent or insufficient,
 the original CNG failure state is preserved.
 
+### Reserve fuel of a gas vehicle
+
+A `cng` or `lpg` request may include `mixed_fuel` instead of the two gasoline fields:
+
+```json
+"mixed_fuel": {
+  "fuel_type": "diesel",
+  "estimated_remaining_range_km": 60,
+  "reserve_range_km": 30,
+  "full_range_km": 500,
+  "refuel_intermediate_stop_indexes": [0]
+}
+```
+
+- `fuel_type` is `gasoline` or `diesel`. The residual range may be zero.
+- `full_range_km` is optional. Without it Compass uses only the residual range and proposes no stop
+  for this fuel.
+- `refuel_intermediate_stop_indexes` lists the `intermediate_stops` where the driver fills this
+  tank. It requires `full_range_km`.
+- `estimated_remaining_cng_range_km` may equal the reserve when no usable gas is left.
+
+Only these responses contain `mixed_fuel_plan`, because released clients reject unknown fields.
+`suggestion_state` is `mixed_fuel` when gas alone is not enough and a plan was found; `itinerary`
+is then null and `candidates` is empty. The plan is a proposal for the driver, never an automatic
+change. Its `stops` can be empty when the residual fuel completes the trip. Each stop has its
+`fuel_type`, and two consecutive stops with the same station buy both fuels there. Every `leg`
+reports the ranges of both tanks and the distance driven on the reserve fuel. When no plan is found,
+the failure states cover both fuels and `search_incomplete` means that a limit prevents a definite
+answer. The search order is described in [ADR 0040](adr/0040-gasoline-and-diesel.md#mixed-plan).
+
+A backend older than this change answers 422 to `mixed_fuel`.
+
 ## Data freshness
 
 ```http

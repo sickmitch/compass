@@ -1,7 +1,8 @@
 # ADR 0040: Gasoline and diesel as primary or reserve fuels
 
-Status: Accepted. The data layer, the single-fuel API and planner, and the Android primary fuels
-and per-fuel stops are implemented. The mixed plan and the offline data follow in separate changes.
+Status: Accepted. The data layer, the single-fuel API and planner, the Android primary fuels and
+per-fuel stops, and the backend mixed plan are implemented. The Android mixed proposal and the
+offline data follow in separate changes.
 
 Extends [ADR 0034](0034-multifuel-stations-and-vehicle-profiles.md). Its reserve-fuel planner will
 replace the fallback of [ADR 0016](0016-vehicle-profiles-and-gasoline-fallback.md).
@@ -81,6 +82,35 @@ before and after.
 Of 11,521 OSM fuel stations with any gasoline tag, 11,179 use `fuel:octane_95`. Of 11,863 with any
 diesel tag, 11,838 use `fuel:diesel`. After matching, 2,103 of 21,161 gasoline stations have
 opening hours; the others stay unknown.
+
+## Mixed plan
+
+- `mixed_fuel` in a predictive request describes the reserve fuel: product, residual range, reserve
+  and, optionally, full range. Without it the response keeps its previous fields and values.
+- The vehicle burns gas down to its reserve, then the other fuel down to its own reserve. A stop
+  refills only the fuel bought there. The residual range is the driver's estimate and may be zero.
+- The gas-only search runs first and its result is final when it finds a plan. Otherwise the mixed
+  search uses gas stops and the residual reserve fuel. It considers stops for the reserve fuel only
+  when that also fails and the full range is known.
+- Plans are ordered by fewer reserve-fuel stops, then fewer kilometres on that fuel, then shorter
+  trip time including refuelling. Kilometres are compared as whole numbers: exact metres made the
+  search add a stop to save a fraction of a metre.
+- The driver's own reserve-fuel stop refills the tank when the request lists it, and its
+  refuelling time then delays every later arrival. A stop for another liquid fuel is a waypoint.
+- Both fuels at one station are two consecutive stops, each with its own refuelling time.
+- The chosen trip is routed for real and driven again leg by leg. If that breaks a reserve or
+  reaches a closed station, the answer is `search_incomplete`.
+- Arrivals at a station are merged first and kept apart per 15 minutes only when nothing was found
+  and a closed station may be the reason. When reserve-fuel stops are needed, a plan with a better
+  order that depends on a later arrival can therefore be missed.
+- The label limit is shared with the other searches. `MIXED_ITINERARY_MATRIX_CALL_LIMIT`, 60 by
+  default, bounds the road costs of the mixed search.
+
+On the Milan to Naples route with real stations and simulated road costs, starting without usable
+gas took 0.5 to 1.1 s and 15 matrix calls between stations. A deliberately hard case, with 70 km of
+usable gas range and required gasoline stops, took 4 to 6 s and up to 54 calls. Valhalla response
+time is not included and still has to be measured on a real server. In 36 real-data scenarios CNG
+and LPG plans without `mixed_fuel` were identical to those of the previous version.
 
 ## Android stops
 

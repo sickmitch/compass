@@ -7,6 +7,15 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- Predictive plans for CNG and LPG accept `mixed_fuel`, the gasoline or diesel tank of the vehicle.
+  When gas alone cannot complete the trip, the response can propose a plan that uses gas first and
+  then the reserve fuel, with stops for it only if they are necessary
+  ([ADR 0040](docs/adr/0040-gasoline-and-diesel.md#mixed-plan)). Requests without the field keep
+  their response unchanged, so existing Android clients are unaffected. New setting:
+  `MIXED_ITINERARY_MATRIX_CALL_LIMIT`. No database migration is required.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added
