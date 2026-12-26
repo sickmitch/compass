@@ -27,6 +27,18 @@ def publication(root, date, day):
     return record
 
 
+def with_liquid_fuels(root, record):
+    record["liquid_fuels"] = {}
+    for zip_name in record["files"]:
+        name = zip_name.replace(".zip", "_liquid-fuels.json.gz")
+        body = b"\x1f\x8b\x08\x00" + name.encode()
+        (root / name).write_bytes(body)
+        record["liquid_fuels"][name] = {
+            "bytes": len(body), "sha256": hashlib.sha256(body).hexdigest(),
+        }
+    return record
+
+
 class FakeGitHub:
     """In-memory REST API, release download redirector and signed asset host."""
 
@@ -155,6 +167,34 @@ def test_publishes_assets_then_probes_then_catalog_then_cleanup(tmp_path):
         ["notes.txt", "compass-0.1.0.apk",
          *(f"{a}_13122026.zip" for a in AREAS), *(f"{a}_20122026.zip" for a in AREAS)])
     assert not any(TOKEN in message for message in messages)
+
+
+def test_gasoline_and_diesel_files_use_their_own_catalog_key(tmp_path):
+    fake = FakeGitHub(tmp_path)
+    for day in (6, 13, 20):
+        record = with_liquid_fuels(tmp_path, publication(tmp_path, f"{day:02d}122026", day))
+        run(tmp_path, record, fake)
+    # Installed clients require exactly four entries in `files` and ignore unknown keys.
+    assert fake.catalog["files"] == record["files"] and len(record["files"]) == 4
+    assert fake.catalog["liquid_fuels"] == record["liquid_fuels"]
+    assert max(steps(fake, "GET", "release-assets.example")) < max(steps(fake, "PUT"))
+    assert len(fake.assets) == 16 and not any("_06122026" in name for name in fake.assets)
+
+
+@pytest.mark.parametrize("change", ["missing", "wrong date", "tampered"])
+def test_invalid_gasoline_and_diesel_files_stop_before_any_request(tmp_path, change):
+    fake = FakeGitHub(tmp_path)
+    record = with_liquid_fuels(tmp_path, publication(tmp_path, "20122026", 20))
+    name = "centro_20122026_liquid-fuels.json.gz"
+    if change == "tampered":
+        (tmp_path / name).write_bytes(b"x" * record["liquid_fuels"][name]["bytes"])
+    else:
+        item = record["liquid_fuels"].pop(name)
+        if change == "wrong date":
+            record["liquid_fuels"][name.replace("20122026", "13122026")] = item
+    with pytest.raises(ValueError):
+        run(tmp_path, record, fake)
+    assert fake.log == []
 
 
 def test_rerun_is_idempotent_and_older_set_is_rejected(tmp_path):

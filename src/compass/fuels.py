@@ -40,6 +40,8 @@ FUELS = {
 
 # The scarce gases own their OSM links and are the only products in the offline ZIP inventory.
 GAS_FUELS = (FuelType.CNG, FuelType.LPG)
+# Offline, these ship in a file of their own beside each ZIP.
+LIQUID_FUELS = (FuelType.GASOLINE, FuelType.DIESEL)
 GAS_FUEL_MASK = sum(FUELS[fuel].bit for fuel in GAS_FUELS)
 
 MIMIT_LABELS = {

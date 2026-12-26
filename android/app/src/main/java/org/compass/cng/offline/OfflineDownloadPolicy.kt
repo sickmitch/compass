@@ -4,6 +4,16 @@ package org.compass.cng.offline
 fun needsOfflineMobileConfirmation(wifi: Boolean, metered: Boolean, bytes: Long, mobile: Boolean = false): Boolean =
     !wifi && (mobile || metered) && bytes >= 100L * 1024 * 1024
 
+/** Gasoline and diesel are compared separately: they can be missing beside a current ZIP. */
+internal fun missingLiquidFuels(
+    item: RemoteOfflinePackage, subscriptions: List<OfflineSubscription>, installed: List<OfflineRoutingPackage>,
+): RemoteLiquidFuels? {
+    val datasets = subscriptions.filter { it.area == item.area }.map { it.datasetId }
+    return item.liquidFuels?.takeUnless { wanted ->
+        installed.any { it.id in datasets && it.liquidFuels?.sha256 == wanted.sha256 }
+    }
+}
+
 data class OfflineMobileConfirmation(val owner: String, val bytes: Long, val newArea: String? = null)
 
 enum class OfflineTransferNetwork { ANY, WIFI, UNMETERED }

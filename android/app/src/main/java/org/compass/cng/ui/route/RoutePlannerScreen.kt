@@ -187,7 +187,7 @@ fun RoutePlannerScreen(
     } else if (state.stage in setOf(PlannerStage.CONFIGURE_CNG, PlannerStage.CNG_CANDIDATES)) {
         state.activeStopFuel
     } else state.effectiveFuelType
-    val liquidNotice = liquidFuelNotice(cngAvailable, state.backendSystemInfo)
+    val liquidNotice = liquidFuelNotice(cngAvailable, state.backendSystemInfo, offlineStatus.hasLiquidFuels)
     val stopFuelAvailable = if (state.activeStopFuel.isGas) manualFuelAvailable else liquidNotice == null
     CompositionLocalProvider(LocalPlanningFuel provides currentFuel) {
     state.pendingActiveFuelChange?.let { change ->

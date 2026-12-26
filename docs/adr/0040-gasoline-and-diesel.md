@@ -1,8 +1,8 @@
 # ADR 0040: Gasoline and diesel as primary or reserve fuels
 
 Status: Accepted. The data layer, the single-fuel API and planner, the Android primary fuels and
-per-fuel stops, the backend mixed plan and the Android mixed proposal are implemented. The
-offline data follow in separate changes.
+per-fuel stops, the backend mixed plan, the Android mixed proposal and the offline data are
+implemented.
 
 Extends [ADR 0034](0034-multifuel-stations-and-vehicle-profiles.md). Its reserve-fuel planner will
 replace the fallback of [ADR 0016](0016-vehicle-profiles-and-gasoline-fallback.md).
@@ -30,7 +30,7 @@ gasoline-only or diesel-only vehicles could not use fuel planning at all.
 - A station that sells gas matches OSM features on its gas products only, and claims them before
   stations that sell only liquid fuels. Existing gas matches therefore do not change.
 - The inventory inside the offline ZIP files stays limited to CNG and LPG, because installed
-  clients reject an unknown product. Liquid fuels will ship in a separate offline file.
+  clients reject an unknown product. Liquid fuels ship in a separate offline file.
 
 ## Search for gasoline and diesel
 
@@ -121,7 +121,7 @@ and LPG plans without `mixed_fuel` were identical to those of the previous versi
 - Two fuels at one station are two consecutive stops. Routing engines reject a zero-length leg, so
   the app routes the point once and restores the second stop as an empty leg.
 - Gasoline and diesel need backend 0.8.0, read from its version. An older server disables them with
-  an explanation. Without a connection they stay disabled until the offline data exists.
+  an explanation. Without a connection they need an installed area that has their data.
 
 ## Android mixed proposal
 
@@ -141,6 +141,27 @@ and LPG plans without `mixed_fuel` were identical to those of the previous versi
   did for gas plans.
 - The app reads mixed support from the backend version, 0.9.0 or later. Older servers keep the
   direct gasoline check, and a diesel reserve is reported as unsupported.
+
+## Offline data
+
+- The ETL writes a second national inventory with only gasoline and diesel. A station that also
+  sells gas appears in both. If the second export fails, the gas refresh still succeeds.
+- Each area gets one gzip JSON file beside its ZIP, in the same schema as the gas inventory. It
+  cannot go inside the ZIP: installed clients check every entry and reject an unknown product.
+- The catalog names these files in an optional top-level `liquid_fuels` map. Installed clients
+  ignore unknown keys, but require exactly four entries in `files`. A set without the map is valid.
+- The app commits the areas first and then adds this file to each of them, so a failure never costs
+  the maps. The file is verified, decompressed within a fixed limit and replaced atomically. If a
+  new area is published without it, the app keeps the last one it had.
+- An up-to-date area downloads only the missing file. A manually imported ZIP has none until the
+  area is downloaded from the catalog.
+- Offline, gasoline and diesel use the same 15 km corridor limit as the backend. The app takes the
+  station nearest to the route in each of eight stretches, then the second nearest, and tries at
+  most 16 of them on the road until eight fit the detour. CNG and LPG keep the nearest eight.
+- Offline prices are always marked as not current, and opening hours at arrival stay unknown. The
+  automatic plan, on one fuel or two, still needs the backend.
+
+A synthetic area with 8,000 stations and four prices each takes 6 MB, or 0.6 MB compressed.
 
 ## Consequences
 

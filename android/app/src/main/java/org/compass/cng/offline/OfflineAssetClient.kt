@@ -64,11 +64,27 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
     suspend fun download(item: RemoteOfflinePackage, baseUrl: String, directory: File,
         checkTransfer: () -> Unit = {},
         progress: (Long, Long) -> Unit = { _, _ -> },
-    ): File = withContext(Dispatchers.IO) {
+    ): File {
         item.validate()
+        return fetch(OfflineFile(item.filename, item.bytes, item.sha256, ".zip.part", ZIP_HEADER), baseUrl,
+            directory, checkTransfer, progress)
+    }
+
+    /** Same transfer rules as the ZIP, for its small gasoline and diesel companion. */
+    suspend fun downloadLiquidFuels(item: RemoteLiquidFuels, baseUrl: String, directory: File,
+        checkTransfer: () -> Unit = {},
+    ): File = fetch(OfflineFile(item.filename, item.bytes, item.sha256, LIQUID_FUELS_PART, GZIP_HEADER), baseUrl,
+        directory, checkTransfer) { _, _ -> }
+
+    private class OfflineFile(val filename: String, val bytes: Long, val sha256: String, val suffix: String,
+        val header: okio.ByteString)
+
+    private suspend fun fetch(item: OfflineFile, baseUrl: String, directory: File,
+        checkTransfer: () -> Unit, progress: (Long, Long) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
         val source = offlineBaseUrl(baseUrl).newBuilder().addPathSegment(item.filename).build()
         directory.mkdirs()
-        val file = File(directory, item.sha256 + ".zip.part")
+        val file = File(directory, item.sha256 + item.suffix)
         if (file.length() > item.bytes) file.delete()
         val offset = file.length()
         if (offset < item.bytes) {
@@ -95,8 +111,8 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
                             if (resumed) require(response.header("Content-Range") == "bytes $offset-${item.bytes - 1}/${item.bytes}") {
                                 "Risposta parziale non valida"
                             }
-                            if (!resumed && !response.body.source().rangeEquals(0, ZIP_HEADER)) {
-                                throw IOException("Risposta priva del contenuto ZIP")
+                            if (!resumed && !response.body.source().rangeEquals(0, item.header)) {
+                                throw IOException("Risposta priva del contenuto atteso")
                             }
                             var count = if (resumed) offset else 0L
                             java.io.FileOutputStream(file, resumed).use { output ->
@@ -139,7 +155,9 @@ class OfflineAssetClient internal constructor(client: OkHttpClient, private val 
         }
         file
     }
-    private companion object {
-        val ZIP_HEADER = okio.ByteString.of(0x50, 0x4b, 0x03, 0x04)
+    internal companion object {
+        const val LIQUID_FUELS_PART = ".liquid-fuels.part"
+        private val ZIP_HEADER = okio.ByteString.of(0x50, 0x4b, 0x03, 0x04)
+        private val GZIP_HEADER = okio.ByteString.of(0x1f, 0x8b.toByte(), 0x08)
     }
 }

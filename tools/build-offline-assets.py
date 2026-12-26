@@ -26,6 +26,8 @@ MAX_ZIP_BYTES = 2_000_000_000
 TOKEN = Path("/run/secrets/compass_offline_publish_token")
 OUTPUT = Path("/offline_assets")
 FUEL_INVENTORY = Path("/osm-cache/fuel-stations.json")
+LIQUID_INVENTORY = Path("/osm-cache/liquid-fuel-stations.json")
+MAX_LIQUID_BYTES = 32 * 1024**2
 OSM_SNAPSHOT = Path("/osm-cache/latest")
 WORK = Path("/custom_files")
 TOOLS = Path(__file__).resolve().parent
@@ -50,6 +52,15 @@ def atomic_json(path: Path, data: dict) -> None:
         os.close(fd)
 
 
+def liquid_name(area: str, date: str) -> str:
+    return f"{area}_{date}_liquid-fuels.json.gz"
+
+
+def set_files(record: dict) -> dict:
+    """Every file of a set. Gasoline and diesel are optional: a set may predate them."""
+    return {**record["files"], **record.get("liquid_fuels", {})}
+
+
 def read_set(
     output: Path, date: str, *, verify_files: bool = True, legacy: bool = False
 ) -> dict | None:
@@ -64,7 +75,10 @@ def read_set(
     allowed = [expected, expected | {f"italia_{date}.zip"}] if legacy else [expected]
     if record.get("schema_version") != 1 or set(record.get("files", {})) not in allowed:
         raise ValueError("Invalid offline set manifest")
-    for filename, details in record["files"].items() if verify_files else []:
+    liquid = record.get("liquid_fuels")
+    if liquid is not None and set(liquid) != {liquid_name(name, date) for name in NAMES}:
+        raise ValueError("Invalid offline set manifest")
+    for filename, details in set_files(record).items() if verify_files else []:
         file = output / filename
         if file.is_symlink() or not file.is_file() or file.stat().st_size != details["bytes"]:
             raise ValueError(f"Published offline file missing or changed: {filename}")
@@ -81,26 +95,37 @@ def publish(staging: Path, output: Path, created: datetime, family: str, *, date
         "graph_family": family,
         "files": {},
     }
-    for name in NAMES:
-        source = staging / f"{name}.zip"
+
+    def describe(source: Path, limit: int) -> dict:
         size = source.stat().st_size
-        if not 0 < size <= MAX_ZIP_BYTES:
-            raise ValueError(f"{name} ZIP is {size} bytes, above the release asset limit or empty")
+        if not 0 < size <= limit:
+            raise ValueError(
+                f"{source.name} is {size} bytes, above the release asset limit or empty")
         with source.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
             os.fsync(stream.fileno())
-        record["files"][f"{name}_{date}.zip"] = {
-            "bytes": size,
-            "sha256": digest,
+        return {"bytes": size, "sha256": digest}
+
+    sources = {f"{name}_{date}.zip": staging / f"{name}.zip" for name in NAMES}
+    for target_name, source in sources.items():
+        record["files"][target_name] = describe(source, MAX_ZIP_BYTES)
+    liquid = {
+        liquid_name(name, date): staging / f"{name}-liquid-fuels.json.gz" for name in NAMES
+    }
+    if any(source.exists() for source in liquid.values()):
+        record["liquid_fuels"] = {
+            target_name: describe(source, MAX_LIQUID_BYTES)
+            for target_name, source in liquid.items()
         }
+        sources |= liquid
     linked = []
     committed = False
     try:
-        for name in NAMES:
-            target = output / f"{name}_{date}.zip"
+        for target_name, source in sources.items():
+            target = output / target_name
             # Only this job's uncommitted names for this date can be leftovers of a crash.
             target.unlink(missing_ok=True)
-            os.link(staging / f"{name}.zip", target)
+            os.link(source, target)
             linked.append(target)
         # A date's manifest is a durable candidate reused if the network publication fails.
         atomic_json(output / f"set-{date}.json", record)
@@ -130,7 +155,7 @@ def prune(output: Path) -> None:
             continue
         if record == latest:
             continue
-        for filename in record["files"]:
+        for filename in set_files(record):
             (output / filename).unlink(missing_ok=True)
         # Keep the manifest until cleanup completes so an interrupted prune can resume.
         marker.unlink()
@@ -233,22 +258,35 @@ def street_index(snapshot: Path) -> Path:
     return path
 
 
+def read_inventory(path: Path, fuels: set[str], limit: int) -> dict:
+    with path.open("rb") as source:
+        content = source.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError("Offline fuel inventory exceeds size limit")
+    inventory = json.loads(content)
+    if inventory["schemaVersion"] != 1 or set(inventory["fuels"]) != fuels:
+        raise ValueError("Offline fuel inventory is missing a supported product")
+    return inventory
+
+
 def generate(
     folder: Path, staging: Path, regions: list[dict],
-    *, inventory_path: Path | None = None, streets: Path | None = None,
+    *, inventory_path: Path | None = None, liquid_path: Path | None = None,
+    streets: Path | None = None,
 ) -> str:
     spec = importlib.util.spec_from_file_location(
         "offline_split", TOOLS / "split-offline-routing.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    with (inventory_path or FUEL_INVENTORY).open("rb") as source:
-        content = source.read(8 * 1024**2 + 1)
-    if len(content) > 8 * 1024**2:
-        raise ValueError("Offline fuel inventory exceeds size limit")
-    inventory = json.loads(content)
-    if inventory["schemaVersion"] != 1 or set(inventory["fuels"]) != {"cng", "lpg"}:
-        raise ValueError("Offline fuel inventory is missing a supported product")
+    inventory = read_inventory(inventory_path or FUEL_INVENTORY, {"cng", "lpg"}, 8 * 1024**2)
+    liquid_path = liquid_path or LIQUID_INVENTORY
+    liquid = None
+    if liquid_path.is_file():
+        # The regional limit applies to each area; the national file covers all of them.
+        liquid = read_inventory(liquid_path, {"gasoline", "diesel"}, 4 * MAX_LIQUID_BYTES)
+    else:
+        print("No gasoline and diesel inventory: publishing the areas without it", flush=True)
     results = module.export_regions(
         folder / "valhalla_tiles.tar", staging, regions, f"snapshot-{now():%Y-%m-%d}",
         workers=int(os.environ.get("COMPASS_OFFLINE_ZIP_WORKERS", "4")),
@@ -258,6 +296,8 @@ def generate(
     families = {entry["graphFamily"] for entry in results}
     if len(families) != 1 or {entry["file"] for entry in results} != {f"{n}.zip" for n in NAMES}:
         raise RuntimeError("Offline export must contain four compatible packages")
+    if liquid is not None:
+        module.export_liquid_fuels(liquid, staging, regions)
     return families.pop()
 
 

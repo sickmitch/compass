@@ -6,7 +6,7 @@ from pathlib import Path
 from compass.config import get_settings
 from compass.db import SessionLocal
 from compass.etl.acquisition import DownloadedPayload, download
-from compass.etl.offline_fuels import export_offline_fuels
+from compass.etl.offline_fuels import export_offline_fuels, export_offline_liquid_fuels
 from compass.etl.osm_cache import PBF, snapshot
 from compass.etl.osm_cache import payload as osm_payload
 from compass.etl.service import ingest_mimit, ingest_osm
@@ -110,9 +110,13 @@ def _normalize(_args: argparse.Namespace) -> dict[str, object]:
         result = normalize_and_reconcile(session)
         settings = get_settings()
         if settings.offline_fuels_export:
-            result["offline_fuel_stations"] = export_offline_fuels(
-                session, Path(settings.osm_cache_path),
-            )
+            directory = Path(settings.osm_cache_path)
+            result["offline_fuel_stations"] = export_offline_fuels(session, directory)
+            try:
+                result["offline_liquid_stations"] = export_offline_liquid_fuels(session, directory)
+            except ValueError as error:
+                # Gasoline and diesel must never block the gas refresh; the previous file stays.
+                LOGGER.warning("Offline gasoline and diesel export skipped: %s", error)
         return result
 
 

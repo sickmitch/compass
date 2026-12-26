@@ -3,8 +3,6 @@ package org.compass.cng.offline
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.compass.cng.domain.fuel.routingFuel
 import org.compass.cng.navigation.distanceMeters
@@ -116,54 +114,34 @@ class OfflinePlanningRepository(
         val base = if (stops.isEmpty()) legs.single() else RouteWithIntermediateStops(stops, legs.sumOf { it.distanceMeters },
             legs.sumOf { it.durationSeconds }, legs, OFFLINE_PROVIDER,
             NavigationTiming.legacy(legs.sumOf { it.durationSeconds })).asRoutePreview()
-        // Only gas inventories exist offline, and a gas search always states its range.
-        val rangeKm = effectiveCngRangeKm ?: throw RoutePreviewException(RoutePreviewFailure.NETWORK)
-        val radius = (rangeKm * 200).coerceIn(1_000.0, 40_000.0)
+        // A gas search always states its range. The range for another fuel can be unknown: then no
+        // station is excluded as unreachable, and the caller does not claim that it can be reached.
+        if (product.isGas && effectiveCngRangeKm == null) throw RoutePreviewException(RoutePreviewFailure.NETWORK)
+        val radius = ((effectiveCngRangeKm ?: Double.MAX_VALUE) * 200)
+            .coerceIn(1_000.0, if (product.isGas) 40_000.0 else LIQUID_CORRIDOR_METERS)
         // Like the backend, a stop must be reachable by road from the previous waypoint within range.
-        val reachableMeters = rangeKm * 1_000
+        val reachableMeters = effectiveCngRangeKm?.times(1_000)
         val stations = withContext(Dispatchers.Default) {
-            val samples = legs.map { leg ->
-                var length = 0.0
-                var previous = leg.geometry.first()
-                buildList {
-                    add(previous)
-                    leg.geometry.drop(1).forEach { point ->
-                        length += distanceMeters(previous, point)
-                        if (length >= 1_000.0) { add(point); length = 0.0 }
-                        previous = point
-                    }
-                    add(previous)
-                }
-            }
-            val request = currentCoroutineContext()
-            inventory.sortedByDescending { OffsetDateTime.parse(it.generatedAt) }
-                .asSequence().flatMap { snapshot -> snapshot.stations.asSequence().map { it to snapshot.generatedAt } }
-                .filter { product in it.first.fuels }.distinctBy { it.first.id }.mapNotNull { (station, snapshot) ->
-                    request.ensureActive()
-                    val point = station.coordinate
-                    val eligibleLegs = samples.mapIndexed { index, sample ->
-                        index to sample.minOf { distanceMeters(point, it) }
-                    }
-                    val nearest = eligibleLegs.filter { (index, _) ->
-                        // Straight-line distance is a lower bound of road distance: a safe prefilter.
-                        distanceMeters(legs[index].origin, point) <= reachableMeters
-                    }.minByOrNull { it.second }
-                    if (nearest == null || nearest.second > radius) null else Triple(station, snapshot, nearest)
-                }.sortedWith(compareBy({ it.third.second }, { it.first.id })).take(8).toList()
+            val matches = stationsAlongRoute(inventory.sortedByDescending { OffsetDateTime.parse(it.generatedAt) },
+                product, legs, radius, reachableMeters)
+            if (product.isGas) nearestToRoute(matches, MAX_CANDIDATES)
+            else spreadAlongRoute(matches, bands = MAX_CANDIDATES, count = 2 * MAX_CANDIDATES)
         }
         val candidates = mutableListOf<RankedCngStation>()
         val completed = withTimeoutOrNull(120_000) {
-            for ((station, snapshot, nearest) in stations) {
-                val leg = legs[nearest.first]
+            for (match in stations) {
+                if (candidates.size == MAX_CANDIDATES) break
+                val station = match.station
+                val leg = legs[match.leg]
                 val detour = try {
                     local(listOf(leg.origin, station.coordinate, leg.destination), allowHighways, null)
                 } catch (error: RoutePreviewException) {
                     if (error.failure == RoutePreviewFailure.NO_ROUTE) continue else throw error
                 }
-                if (detour.first().distanceMeters > reachableMeters) continue
+                if (reachableMeters != null && detour.first().distanceMeters > reachableMeters) continue
                 val extra = (detour.sumOf { it.durationSeconds } - leg.durationSeconds).coerceAtLeast(0.0) / 60
                 if (extra > maximumDetourMinutes) continue
-                val at = departureAt.plusSeconds((legs.take(nearest.first).sumOf { it.durationSeconds } +
+                val at = departureAt.plusSeconds((legs.take(match.leg).sumOf { it.durationSeconds } +
                     detour.first().durationSeconds).toLong())
                 val opening = OpeningAtEta(OpeningState.UNKNOWN, OpeningValidation.MISSING,
                     station.openingHours, null, null, at, "Europe/Rome", null, emptyList())
@@ -172,7 +150,7 @@ class OfflinePlanningRepository(
                     station.coordinate, detour.first().distanceMeters, extra, at,
                     departureAt.plusSeconds((base.durationSeconds + extra * 60).toLong()), opening,
                     station.phone, station.brand, station.operator, null,
-                    station.price(product, OffsetDateTime.parse(snapshot)),
+                    station.price(product, OffsetDateTime.parse(match.generatedAt)),
                     RankingBreakdown(0, 0.0, 0.0, 0.0, 0.0, 0.0),
                 )
             }
@@ -222,11 +200,7 @@ class OfflinePlanningRepository(
             is OfflineFuelInventorySource -> offline.inventory(routingFuel(), points)
             else -> emptyList()
         }.ifEmpty {
-            // Installed areas never contain gasoline or diesel: updating them would not help.
-            throw RoutePreviewException(
-                if (routingFuel().isGas) RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED
-                else RoutePreviewFailure.NETWORK,
-            )
+            throw RoutePreviewException(RoutePreviewFailure.OFFLINE_FUEL_DATA_REQUIRED)
         }
 
     private suspend fun <T> route(
@@ -261,4 +235,10 @@ class OfflinePlanningRepository(
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { throw RoutePreviewException(RoutePreviewFailure.NO_ROUTE, e) }
         catch (e: LinkageError) { throw RoutePreviewException(RoutePreviewFailure.SERVER, e) }
+
+    private companion object {
+        const val MAX_CANDIDATES = 8
+        /** Same width as the backend corridor for gasoline and diesel. */
+        const val LIQUID_CORRIDOR_METERS = 15_000.0
+    }
 }

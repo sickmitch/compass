@@ -29,9 +29,12 @@ TOKEN_HOSTS = frozenset({"api.github.com", "uploads.github.com"})
 TOKEN_FILE = Path("/run/secrets/compass_offline_publish_token")
 AREAS = ("nord-ovest", "nord-est", "centro", "sud-isole")
 ZIP = re.compile(r"(nord-ovest|nord-est|centro|sud-isole)_([0-9]{8})\.zip")
+LIQUID = re.compile(r"(nord-ovest|nord-est|centro|sud-isole)_([0-9]{8})_liquid-fuels\.json\.gz")
 # GitHub release assets are limited to 2 GiB each.
 MAX_BYTES = 2_000_000_000
+MAX_LIQUID_BYTES = 32 * 1024 * 1024
 ZIP_HEADER = b"PK\x03\x04"
+GZIP_HEADER = b"\x1f\x8b\x08\x00"
 RETAINED_SETS = 2
 ATTEMPTS = 3
 TIMEOUT = 300
@@ -77,6 +80,15 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def set_files(record: dict) -> dict:
+    """The ZIPs and, in sets that have them, the gasoline and diesel files."""
+    return {**record["files"], **record.get("liquid_fuels", {})}
+
+
+def owned(name: str) -> re.Match | None:
+    return ZIP.fullmatch(name) or LIQUID.fullmatch(name)
+
+
 def validate(root: Path, record: dict) -> str:
     """Check the local set exactly as the former publisher did; return its DDMMYYYY date."""
     files = record["files"]
@@ -85,21 +97,25 @@ def validate(root: Path, record: dict) -> str:
     dates = {name.rpartition("_")[2] for name in files}
     if len(dates) != 1:
         raise ValueError("Regional ZIPs do not share the same date")
-    for name, metadata in files.items():
-        if not ZIP.fullmatch(name) or not 0 < metadata["bytes"] <= MAX_BYTES:
+    date = dates.pop().removesuffix(".zip")
+    liquid = record.get("liquid_fuels", {})
+    if liquid and set(liquid) != {f"{area}_{date}_liquid-fuels.json.gz" for area in AREAS}:
+        raise ValueError("Expected gasoline and diesel files for all four regions")
+    for name, metadata in set_files(record).items():
+        limit = MAX_LIQUID_BYTES if name in liquid else MAX_BYTES
+        if not owned(name) or not 0 < metadata["bytes"] <= limit:
             raise ValueError(f"Invalid offline ZIP or release asset size: {name}")
         path = root / name
         if path.is_symlink() or path.stat().st_size != metadata["bytes"]:
-            raise ValueError(f"Offline ZIP changed: {name}")
+            raise ValueError(f"Offline file changed: {name}")
         if file_sha256(path) != metadata["sha256"]:
-            raise ValueError(f"Offline ZIP SHA-256 mismatch: {name}")
-    date = dates.pop().removesuffix(".zip")
+            raise ValueError(f"Offline file SHA-256 mismatch: {name}")
     datetime.strptime(date, "%d%m%Y")
     return date
 
 
 def catalog_for(record: dict, base_url: str = BASE_URL) -> dict:
-    return {
+    catalog = {
         "schema_version": 2,
         "created_at": record["created_at"],
         "graph_family": record["graph_family"],
@@ -109,6 +125,13 @@ def catalog_for(record: dict, base_url: str = BASE_URL) -> dict:
             for name, item in record["files"].items()
         },
     }
+    if liquid := record.get("liquid_fuels"):
+        # A separate key: installed clients ignore it, but reject a fifth entry in `files`.
+        catalog["liquid_fuels"] = {
+            name: {"bytes": item["bytes"], "sha256": item["sha256"]}
+            for name, item in liquid.items()
+        }
+    return catalog
 
 
 class GitHub:
@@ -183,7 +206,8 @@ class GitHub:
     def upload(self, release_id: int, path: Path, size: int) -> dict:
         query = urllib.parse.urlencode({"name": path.name})
         url = f"{UPLOADS}/repos/{self.repository}/releases/{release_id}/assets?{query}"
-        headers = self._headers(url, {"Content-Type": "application/zip",
+        kind = "application/zip" if path.suffix == ".zip" else "application/gzip"
+        headers = self._headers(url, {"Content-Type": kind,
                                       "Content-Length": str(size)})
         with path.open("rb") as stream:
             response = self.transport("POST", url, headers, stream)
@@ -232,7 +256,8 @@ def asset_ok(asset: dict, metadata: dict) -> bool:
             and asset.get("digest") == f"sha256:{metadata['sha256']}")
 
 
-def probe(url: str, size: int, *, transport=send, sleep=time.sleep, log=print) -> None:
+def probe(url: str, size: int, *, header: bytes = ZIP_HEADER, transport=send,
+          sleep=time.sleep, log=print) -> None:
     """Anonymous 4-byte Range request, following HTTPS redirects without credentials."""
     for attempt in range(ATTEMPTS):
         current, problem = url, None
@@ -251,8 +276,8 @@ def probe(url: str, size: int, *, transport=send, sleep=time.sleep, log=print) -
                     problem = f"HTTP {response.status}"
                 elif response.headers.get("content-range") != f"bytes 0-3/{size}":
                     problem = "unexpected Content-Range"
-                elif response.body != ZIP_HEADER:
-                    problem = "response is not a ZIP"
+                elif response.body != header:
+                    problem = "response is not the published file"
                 else:
                     return
                 break
@@ -267,11 +292,11 @@ def probe(url: str, size: int, *, transport=send, sleep=time.sleep, log=print) -
 
 
 def prune(github: GitHub, release_id: int, keep_names: set[str]) -> None:
-    """Keep the newest sets and the catalog set; delete only well-formed regional ZIPs."""
-    assets = [a for a in github.assets(release_id) if ZIP.fullmatch(a["name"])]
+    """Keep the newest sets and the catalog set; delete only files of regional sets."""
+    assets = [a for a in github.assets(release_id) if owned(a["name"])]
 
     def day(name: str) -> datetime:
-        return datetime.strptime(ZIP.fullmatch(name)[2], "%d%m%Y")
+        return datetime.strptime(owned(name)[2], "%d%m%Y")
 
     dates = sorted({day(a["name"]) for a in assets}, reverse=True)[:RETAINED_SETS]
     for item in assets:
@@ -290,14 +315,15 @@ def publish(root: Path, record: dict, github: GitHub, *, transport=send,
         record["created_at"]
     ):
         raise PublicationError("The public catalog already contains a newer publication")
-    cited = set(remote["files"]) if remote is not None else set()
+    cited = set(set_files(remote)) if remote is not None else set()
+    files = set_files(record)
 
     # a. The fixed prerelease must exist and accept asset replacement.
     release = github.release()
     existing = {asset["name"]: asset for asset in github.assets(release["id"])}
 
     # b, c. Upload missing or damaged assets and verify what the API reports.
-    for name, metadata in record["files"].items():
+    for name, metadata in files.items():
         asset = existing.get(name)
         if asset is not None and asset_ok(asset, metadata):
             github.log(f"Release asset already verified: {name}", flush=True)
@@ -329,9 +355,10 @@ def publish(root: Path, record: dict, github: GitHub, *, transport=send,
             sleep(2 ** attempt)
 
     # d. Every asset must be anonymously downloadable before the catalog references it.
-    for name, metadata in record["files"].items():
-        probe(catalog["base_url"] + name, metadata["bytes"], transport=transport,
-              sleep=sleep, log=github.log)
+    for name, metadata in files.items():
+        probe(catalog["base_url"] + name, metadata["bytes"],
+              header=ZIP_HEADER if ZIP.fullmatch(name) else GZIP_HEADER,
+              transport=transport, sleep=sleep, log=github.log)
 
     # e. Optimistic concurrency through the blob sha of the catalog we read.
     if remote == catalog:
@@ -342,7 +369,7 @@ def publish(root: Path, record: dict, github: GitHub, *, transport=send,
 
     # f. Cleanup never fails a completed publication.
     try:
-        prune(github, release["id"], set(catalog["files"]))
+        prune(github, release["id"], set(files))
     except (OSError, http.client.HTTPException, PublicationError, KeyError, ValueError) as error:
         github.log(f"WARNING: release asset cleanup failed: {type(error).__name__}: {error}",
                    flush=True)
