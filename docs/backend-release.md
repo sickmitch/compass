@@ -111,28 +111,31 @@ and check their digests against the release notes:
 
 ```bash
 docker compose --profile routing config --quiet
-docker compose --profile routing pull --policy always api scheduled-updates
+docker compose --profile routing pull --policy always api scheduled-updates valkey
 docker image inspect --format '{{json .RepoDigests}}' \
-  ghcr.io/sickmitch/compass-api:0.10.0 ghcr.io/sickmitch/compass-scheduler:0.10.0
+  ghcr.io/sickmitch/compass-api:0.11.0 ghcr.io/sickmitch/compass-scheduler:0.11.0
 docker compose exec -T db sh -ec \
   'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
 ```
 
 Before the `0008` migration expect `0007`, the revision of backend 0.4.0 through 0.7.1; after it
-expect `0008`. Backend 0.8.0 and 0.9.0 already use `0008`, so they need no migration to reach 0.10.0. If the revision differs, verify schema and migration
+expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.11.0. If the revision differs, verify schema and migration
 compatibility using the [database procedure](../SECURITY_DEPLOYMENT.md#compose-and-ingress)
 before proceeding. Run any required migrations with the existing migration role and
 database backup. After operator approval recreate only application services:
 
 ```bash
-docker compose --profile routing up -d --no-deps --no-build --pull never --wait api scheduled-updates
-docker compose logs --tail 50 api scheduled-updates
+docker compose --profile routing up -d --no-deps --no-build --pull never --wait valkey
+docker compose --profile routing up -d --no-deps --no-build --pull never --wait \
+  api scheduled-updates watchdog
+docker compose logs --tail 50 valkey api scheduled-updates
 curl -fsS http://127.0.0.1:8000/health/live
 ```
 
+`VALKEY_PASSWORD` must already be in the private `.env` ([shared state](deployment.md#shared-state)).
 Adjust the loopback URL if the host uses a different private bind. Expect version
-`0.10.0` and healthy services. Use an existing authenticated client to verify the API
-version endpoint reports `{"backend_version":"0.10.0","api_version":"v1"}`.
+`0.11.0` and healthy services. Use an existing authenticated client to verify the API
+version endpoint reports `{"backend_version":"0.11.0","api_version":"v1"}`.
 
 ## Rollback
 
