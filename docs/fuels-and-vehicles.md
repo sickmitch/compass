@@ -8,15 +8,20 @@ e `fuel:lpg=yes`.
 
 Il backend importa anche `Benzina` e `Gasolio` ordinari, in €/l, senza i prodotti
 premium né l'HVO. L'app li offre dalla versione 0.40.0 e richiede il backend
-0.8.0 o successivo ([ADR 0040](adr/0040-gasoline-and-diesel.md)). Con un backend
-precedente l'app mostra le due voci disabilitate e ne spiega il motivo.
+0.8.0 o successivo ([ADR 0040](adr/0040-gasoline-and-diesel.md)).
 
-Nelle nuove installazioni, scegli il carburante prima di entrare nella mappa.
-Negli aggiornamenti, Compass conserva l'impostazione iniziale CNG. Apri
-**Impostazioni → Carburante** per cambiarla.
+Dalla versione 0.43.0 i carburanti si scelgono a coppie, sia in **Impostazioni →
+Carburante** sia in ogni veicolo: **benzina o gasolio** e **GPL o metano**. Se il
+veicolo non ha un serbatoio di gas scegli **Nessuno**. Con un gas, Compass lo usa per
+primo e tratta l'altro carburante come riserva. Con un backend precedente a 0.8.0
+**Nessuno** è disabilitato e l'app ne spiega il motivo.
+
+Nelle nuove installazioni, scegli la coppia prima di entrare nella mappa. Negli
+aggiornamenti, Compass conserva il carburante già scelto e, accanto al gas, imposta la
+benzina. Se il tuo veicolo usa gasolio, cambialo nelle impostazioni.
 Un veicolo a benzina o gasolio ha una sola autonomia e una sola riserva. Un
-veicolo CNG o GPL conserva anche il **carburante di riserva**, benzina o gasolio,
-con la sua autonomia piena e la sua riserva. I profili già salvati usano la benzina.
+veicolo CNG o GPL ha autonomia piena e riserva anche per l'altro carburante. I
+profili già salvati conservano la loro coppia.
 In **I miei veicoli** puoi salvare più veicoli e sceglierne uno. Il veicolo
 selezionato determina carburante e autonomie piene per i nuovi viaggi.
 **Deseleziona** sul veicolo selezionato ripristina la preferenza manuale. L'autonomia residua va
@@ -29,8 +34,8 @@ Il pulsante carburante della mappa mostra i 5 distributori più vicini
 entro 50 km dal GPS (l'API ne accetta fino a 10). Nel viaggio, usa
 **Aggiungi tappe → Sosta CNG/GPL** oppure il piano automatico del backend.
 
-Un veicolo CNG o GPL può aggiungere anche una **Sosta benzina** o una **Sosta
-gasolio**. Compass non conosce quell'autonomia, perciò non verifica se la
+Un veicolo CNG o GPL può aggiungere anche una sosta per l'altro carburante della sua
+coppia, **Sosta benzina** oppure **Sosta gasolio**. Compass non conosce quell'autonomia, perciò non verifica se la
 stazione è raggiungibile. Ogni sosta conserva il proprio carburante e solo
 quella del carburante primario ripristina l'autonomia nel piano. Il piano
 automatico mantiene le altre soste come tappe obbligatorie, ma non conta il loro
@@ -64,7 +69,9 @@ Con un backend precedente resta la sola verifica del percorso diretto a benzina,
 mentre una riserva a gasolio non è pianificabile e l'app lo segnala.
 
 Cambiando carburante primario, Compass toglie le soste del vecchio carburante e
-conserva le altre se il nuovo veicolo può usarle.
+conserva le altre se il nuovo veicolo può usarle. Se cambi solo tra benzina e gasolio,
+toglie le soste e le proposte che usavano il carburante precedente. Un viaggio già in
+corso resta com'è.
 
 ### Benzina e gasolio offline
 

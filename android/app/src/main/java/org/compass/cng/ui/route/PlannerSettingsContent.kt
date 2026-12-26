@@ -19,7 +19,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.remember
 import androidx.compose.ui.semantics.Role
 import org.compass.cng.domain.vehicle.VehicleProfile
@@ -61,7 +60,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import org.compass.cng.BuildConfig
 import org.compass.cng.R
-import org.compass.cng.ui.settings.FuelOptions
+import org.compass.cng.ui.settings.FuelPairOptions
+import org.compass.cng.ui.settings.GasChoice
 import org.compass.cng.ui.settings.displayName
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.ui.settings.SettingsBody
@@ -350,27 +350,26 @@ internal fun VehicleProfileFields(
         value = name, onValueChange = onName, label = { Text(stringResource(R.string.vehicle_profile_name)) },
         singleLine = true, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth(),
     )
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        FuelOptions(fuel, liquidNotice = liquidNotice, onSelect = onFuel)
+    FuelPairOptions(
+        liquid = fuel?.takeUnless { it.isGas } ?: reserveFuel,
+        gas = fuel?.let { primary -> GasChoice(primary.takeIf { it.isGas }) },
+        liquidNotice = liquidNotice,
+        groupColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        onLiquid = onReserveFuel,
+        onGas = { gas -> onFuel(gas ?: reserveFuel) },
+    )
+    if (fuel != null) {
+        val product = fuel.abbreviation
+        VehicleProfileNumberField(range, onRange, stringResource(R.string.fuel_range_full, product))
+        VehicleProfileNumberField(reserve, onReserve, stringResource(R.string.fuel_range_reserve, product))
     }
-    val product = fuel?.abbreviation.orEmpty()
-    VehicleProfileNumberField(range, onRange, stringResource(R.string.fuel_range_full, product))
-    VehicleProfileNumberField(reserve, onReserve, stringResource(R.string.fuel_range_reserve, product))
     if (fuel?.isGas != false) {
-        val reserveProduct = reserveFuel.abbreviation
-        Text(stringResource(R.string.vehicle_reserve_fuel), style = MaterialTheme.typography.titleSmall)
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            FuelOptions(
-                reserveFuel,
-                fuels = listOf(FuelType.GASOLINE, FuelType.DIESEL),
-                onSelect = onReserveFuel,
-            )
-        }
+        val product = reserveFuel.abbreviation
         VehicleProfileNumberField(
-            reserveFuelRange, onReserveFuelRange, stringResource(R.string.fuel_range_full, reserveProduct),
+            reserveFuelRange, onReserveFuelRange, stringResource(R.string.fuel_range_full, product),
         )
         VehicleProfileNumberField(
-            reserveFuelReserve, onReserveFuelReserve, stringResource(R.string.fuel_range_reserve, reserveProduct),
+            reserveFuelReserve, onReserveFuelReserve, stringResource(R.string.fuel_range_reserve, product),
         )
     }
 }

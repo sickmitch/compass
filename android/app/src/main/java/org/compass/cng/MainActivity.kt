@@ -235,7 +235,7 @@ class MainActivity : ComponentActivity() {
                     FuelOnboarding(
                         error = plannerState.message,
                         liquidNotice = plannerState.liquidFuelSelectionNotice,
-                        onComplete = routePlannerViewModel::updateManualFuel,
+                        onComplete = routePlannerViewModel::updateManualFuels,
                     )
                     return@CompassTheme
                 }

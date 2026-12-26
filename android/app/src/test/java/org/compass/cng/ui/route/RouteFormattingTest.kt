@@ -60,13 +60,13 @@ class RouteFormattingTest {
         )
         val planningRows = intermediateStopActionRows(IntermediateStopsMode.CNG_PLAN)
 
-        assertEquals(listOf(2, 2, 2), routeRows.map { it.size })
+        assertEquals(listOf(2, 2, 1), routeRows.map { it.size })
         assertEquals(listOf(2, 2),
-            intermediateStopActionRows(IntermediateStopsMode.ROUTE, primaryFuel = org.compass.cng.domain.fuel.FuelType.DIESEL)
+            intermediateStopActionRows(IntermediateStopsMode.ROUTE, hasReserveFuel = false)
                 .map { it.size })
         assertEquals(listOf(2, 1), planningRows.map { it.size })
         assertEquals(
-            listOf("Preferiti", "Cerca", "Mappa", "Sosta CNG", "Sosta benzina", "Sosta gasolio"),
+            listOf("Preferiti", "Cerca", "Mappa", "Sosta CNG", "Sosta riserva"),
             routeRows.flatten().map(IntermediateStopAddAction::label),
         )
         assertEquals(

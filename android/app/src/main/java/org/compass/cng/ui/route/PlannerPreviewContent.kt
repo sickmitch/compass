@@ -274,6 +274,7 @@ internal fun IntermediateStopsContent(
     onSearch: () -> Unit,
     onMapSelection: () -> Unit,
     onFuelStop: (FuelType) -> Unit,
+    reserveFuel: FuelType? = null,
     liquidNotice: String? = null,
     onMove: (Int, Int) -> Unit,
     onEdit: (String) -> Unit,
@@ -475,19 +476,18 @@ internal fun IntermediateStopsContent(
                         val actions = intermediateStopActionRows(
                             mode = mode,
                             supportsCng = route.travelMode == RouteTravelMode.DRIVING,
-                            primaryFuel = fuel,
+                            hasReserveFuel = reserveFuel != null,
                         ).flatten()
-                        val stopFuels = actions.mapNotNull { it.stopFuel(fuel) }
+                        val stopFuels = actions.mapNotNull { it.stopFuel(fuel, reserveFuel) }
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CompassTileGrid(actions) { action, tileModifier ->
-                            val stopFuel = action.stopFuel(fuel)
+                            val stopFuel = action.stopFuel(fuel, reserveFuel)
                             val onClick = when (action) {
                                 IntermediateStopAddAction.FAVORITES -> onFavorites
                                 IntermediateStopAddAction.SEARCH -> onSearch
                                 IntermediateStopAddAction.MAP -> onMapSelection
                                 IntermediateStopAddAction.CNG,
-                                IntermediateStopAddAction.GASOLINE,
-                                IntermediateStopAddAction.DIESEL,
+                                IntermediateStopAddAction.RESERVE_FUEL,
                                 -> ({ onFuelStop(requireNotNull(stopFuel)) })
                             }
                             CompassChoiceTile(
@@ -498,8 +498,7 @@ internal fun IntermediateStopsContent(
                                     IntermediateStopAddAction.SEARCH -> Icons.Rounded.Search
                                     IntermediateStopAddAction.MAP -> Icons.Rounded.Map
                                     IntermediateStopAddAction.CNG,
-                                    IntermediateStopAddAction.GASOLINE,
-                                    IntermediateStopAddAction.DIESEL,
+                                    IntermediateStopAddAction.RESERVE_FUEL,
                                     -> Icons.Rounded.LocalGasStation
                                 },
                                 enabled = when {

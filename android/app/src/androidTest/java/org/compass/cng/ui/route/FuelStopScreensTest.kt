@@ -10,13 +10,13 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import java.time.OffsetDateTime
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.RoutingRepository
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.PredictiveCngSuggestion
@@ -40,12 +40,16 @@ class FuelStopScreensTest {
     private lateinit var planner: RoutePlannerViewModel
 
     @Test
-    fun gasVehicleOffersGasolineAndDieselStopsAndHidesTheGasRangeForThem() {
+    fun gasVehicleOffersTheLiquidStopOfItsPairWithoutTheGasRange() {
         show(version = "0.8.0")
-        compose.runOnIdle { planner.addIntermediateStop() }
-        for (label in listOf("Sosta CNG", "Sosta benzina", "Sosta gasolio")) {
+        compose.runOnIdle {
+            planner.updateManualFuels(FuelPair(FuelType.DIESEL, FuelType.CNG))
+            planner.addIntermediateStop()
+        }
+        for (label in listOf("Sosta CNG", "Sosta gasolio")) {
             button(label).performScrollTo().assertIsDisplayed().assertIsEnabled()
         }
+        compose.onNodeWithText("Sosta benzina").assertDoesNotExist()
         button("Sosta gasolio").performClick()
         compose.onNodeWithText("Cerca stazioni gasolio").assertIsDisplayed()
         compose.onNodeWithText("Autonomia CNG residua (km)").assertDoesNotExist()
@@ -69,22 +73,25 @@ class FuelStopScreensTest {
         show(version = "0.8.0")
         compose.runOnIdle { planner.openOptions() }
         button("Carburante").performScrollTo().performClick()
-        for (label in listOf("Metano (CNG)", "GPL", "Benzina", "Gasolio")) {
-            compose.onNodeWithText(label).assertIsDisplayed()
+        for (label in listOf("Benzina", "Gasolio", "GPL", "Metano (CNG)", "Nessuno")) {
+            compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
-        compose.onNodeWithText("Gasolio").performClick()
+        compose.onNodeWithText("Gasolio").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(FuelPair(FuelType.DIESEL, FuelType.CNG), planner.uiState.value.effectiveFuels)
+        }
+        compose.onNodeWithText("Nessuno").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(FuelType.DIESEL, planner.uiState.value.effectiveFuelType) }
-        compose.onNodeWithText("benzina e gasolio si cercano", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("benzina e gasolio si cercano", substring = true).performScrollTo().assertIsDisplayed()
 
         compose.runOnIdle { planner.openVehicleProfiles() }
         button("Aggiungi veicolo").performScrollTo().performClick()
-        compose.onNodeWithText("Autonomia benzina piena (km)").performScrollTo().assertIsDisplayed()
-        // The first list is the vehicle fuel, the second its reserve fuel.
-        compose.onAllNodesWithText("Gasolio")[1].performScrollTo().performClick()
-        compose.onNodeWithText("Autonomia benzina piena (km)").assertDoesNotExist()
+        // A new vehicle starts from the liquid fuel in use.
         compose.onNodeWithText("Autonomia gasolio piena (km)").performScrollTo().assertIsDisplayed()
-        compose.onAllNodesWithText("Gasolio")[0].performScrollTo().performClick()
-        compose.onNodeWithText("Carburante di riserva").assertDoesNotExist()
+        button("GPL").performScrollTo().performClick()
+        compose.onNodeWithText("Autonomia GPL piena (km)").performScrollTo().assertIsDisplayed()
+        button("Nessuno").performScrollTo().performClick()
+        compose.onNodeWithText("Autonomia GPL piena (km)").assertDoesNotExist()
         compose.onNodeWithText("Autonomia gasolio piena (km)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Riserva gasolio (km)").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Autonomia benzina piena (km)").assertDoesNotExist()

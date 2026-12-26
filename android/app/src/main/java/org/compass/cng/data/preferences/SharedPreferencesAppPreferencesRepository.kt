@@ -33,6 +33,7 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
         voiceGuidanceDefault = preferences.getBoolean(VOICE_DEFAULT_KEY, true),
         highwaysEnabled = preferences.getBoolean(HIGHWAYS_ENABLED_KEY, true),
         manualFuelPreference = loadManualFuel(),
+        manualReserveFuelPreference = manualReserveFuel(preferences.getString(RESERVE_FUEL_KEY, null)),
     )
 
     override fun save(value: AppPreferences): AppPreferences {
@@ -42,6 +43,7 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
                 .putBoolean(VOICE_DEFAULT_KEY, value.voiceGuidanceDefault)
                 .putBoolean(HIGHWAYS_ENABLED_KEY, value.highwaysEnabled)
                 .putString(FUEL_KEY, value.manualFuelPreference?.apiValue.orEmpty())
+                .putString(RESERVE_FUEL_KEY, value.manualReserveFuelPreference.apiValue)
                 .commit(),
         ) { "app preferences could not be persisted" }
         return value
@@ -50,6 +52,7 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
     private companion object {
         const val PREFERENCES_NAME = "compass_app_preferences"
         const val FUEL_KEY = "manual_fuel_v1"
+        const val RESERVE_FUEL_KEY = "manual_reserve_fuel_v1"
         const val THEME_KEY = "theme_v1"
         const val VOICE_DEFAULT_KEY = "voice_guidance_default_v1"
         const val HIGHWAYS_ENABLED_KEY = "highways_enabled_v1"
@@ -58,3 +61,7 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
 
 internal fun migratedManualFuel(stored: String?, initialized: Boolean, existingInstall: Boolean): FuelType? =
     FuelType.fromApiValue(stored) ?: FuelType.CNG.takeIf { !initialized && existingInstall }
+
+/** Preferences saved before the pair existed mean gasoline, as older vehicle profiles do. */
+internal fun manualReserveFuel(stored: String?): FuelType =
+    FuelType.fromApiValue(stored)?.takeUnless { it.isGas } ?: FuelType.GASOLINE

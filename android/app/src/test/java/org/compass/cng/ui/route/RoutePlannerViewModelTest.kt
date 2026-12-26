@@ -17,6 +17,7 @@ import org.compass.cng.domain.RoutePreviewFailure
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.RoutingRepository
 import org.compass.cng.domain.favorite.FavoritePlace
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.favorite.InMemoryFavoritePlaceRepository
 import org.compass.cng.domain.geometry.Polyline6Encoder
@@ -356,7 +357,7 @@ class RoutePlannerViewModelTest {
         }
         val vm = RoutePlannerViewModel(repository, backendAvailability = availability, offlineRoutingStatus = status)
         runCurrent()
-        vm.updateManualFuel(lpg)
+        vm.updateManualFuels(lpg.asPair())
         vm.openAddStop()
         vm.updateEffectiveRange("350")
         vm.searchCngStations()
@@ -438,7 +439,7 @@ class RoutePlannerViewModelTest {
         val old = RoutePlannerViewModel(multiFuelRepository(), backendSystemInfoRepository = systemInfo("0.7.1"))
         runCurrent()
         old.addIntermediateStop()
-        old.addCngIntermediateStop(FuelType.DIESEL)
+        old.addCngIntermediateStop(FuelType.GASOLINE)
         assertEquals(PlannerStage.INTERMEDIATE_STOPS, old.uiState.value.stage)
         assertTrue(old.uiState.value.message!!.contains("0.8.0"))
         assertNotNull(old.uiState.value.liquidFuelSelectionNotice)
@@ -470,6 +471,7 @@ class RoutePlannerViewModelTest {
                     fuels = setOf(FuelType.CNG), liquidFuels = org.compass.cng.offline.InstalledLiquidFuels(
                         "a".repeat(64), 1, "2026-12-26T08:00:00Z"))))))
         runCurrent()
+        vm.updateManualFuels(FuelPair(FuelType.DIESEL, FuelType.CNG))
         vm.addIntermediateStop()
         vm.addCngIntermediateStop(FuelType.DIESEL)
         assertEquals(PlannerStage.CONFIGURE_CNG, vm.uiState.value.stage)
@@ -477,7 +479,7 @@ class RoutePlannerViewModelTest {
         advanceUntilIdle()
         assertEquals(PlannerStage.CNG_CANDIDATES, vm.uiState.value.stage)
 
-        vm.updateManualFuel(FuelType.DIESEL)
+        vm.updateManualFuels(FuelType.DIESEL.asPair())
         vm.openPredictiveRange()
         vm.updateEstimatedRemainingRange("150")
         vm.evaluatePredictiveRange()
@@ -551,12 +553,79 @@ class RoutePlannerViewModelTest {
         runCurrent()
         vm.addFuelStop(FuelType.GASOLINE)
         vm.addFuelStop(FuelType.CNG)
-        vm.updateManualFuel(FuelType.LPG)
+        vm.updateManualFuels(FuelType.LPG.asPair())
         assertEquals(listOf(FuelType.GASOLINE),
             vm.uiState.value.plannedIntermediateStops.map { it.cngStop?.fuelType })
         assertNull(vm.uiState.value.intermediateStopsRoute)
-        vm.updateManualFuel(FuelType.DIESEL)
+        vm.updateManualFuels(FuelType.DIESEL.asPair())
         assertTrue(vm.uiState.value.plannedIntermediateStops.isEmpty())
+    }
+
+    @Test
+    fun aGasVehicleUsesOnlyTheLiquidFuelOfItsPair() = runTest {
+        val preferences = org.compass.cng.domain.preferences.InMemoryAppPreferencesRepository()
+        fun viewModel() = RoutePlannerViewModel(multiFuelRepository(), appPreferencesRepository = preferences,
+            backendSystemInfoRepository = systemInfo("0.8.0"))
+        val vm = viewModel()
+        runCurrent()
+        assertEquals(FuelPair(FuelType.GASOLINE, FuelType.CNG), vm.uiState.value.effectiveFuels)
+        vm.updateEffectiveRange("250")
+        vm.addFuelStop(FuelType.GASOLINE)
+        vm.addFuelStop(FuelType.CNG)
+
+        vm.updateManualFuels(FuelPair(FuelType.DIESEL, FuelType.CNG))
+        assertEquals(FuelType.DIESEL, vm.uiState.value.reserveFuelType)
+        // The gas did not change: its stop and its range stay, the gasoline stop goes.
+        assertEquals(listOf(FuelType.CNG), vm.uiState.value.plannedIntermediateStops.map { it.cngStop?.fuelType })
+        assertEquals("250", vm.uiState.value.effectiveRangeKmInput)
+        assertEquals(vm.uiState.value.effectiveFuels, viewModel().uiState.value.effectiveFuels)
+
+        vm.openDestinationSearch()
+        vm.acceptVoiceQuery("distributore di benzina")
+        assertTrue(vm.uiState.value.message!!.contains("CNG e gasolio"))
+        vm.updateManualFuels(FuelPair(FuelType.DIESEL))
+        assertEquals(FuelType.DIESEL, vm.uiState.value.effectiveFuelType)
+        assertNull(vm.uiState.value.reserveFuelType)
+    }
+
+    @Test
+    fun aNewLiquidFuelDoesNotTouchATripUnderway() = runTest {
+        val session = NavigationSession()
+        val route = sampleSelectedRoute().toNavigationRoute()
+        session.preview(route)
+        session.start()
+        val vm = RoutePlannerViewModel(multiFuelRepository(), navigationSession = session)
+        vm.updateManualFuels(FuelPair(FuelType.DIESEL, FuelType.CNG))
+        assertNull(vm.uiState.value.pendingActiveFuelChange)
+        assertEquals(FuelType.DIESEL, vm.uiState.value.reserveFuelType)
+        assertEquals(route, session.state.value.route)
+    }
+
+    @Test
+    fun vehicleFormKeepsTheLiquidRangeWhenTheGasTankIsAddedOrRemoved() = runTest {
+        val vm = RoutePlannerViewModel(multiFuelRepository())
+        vm.editVehicleProfile(null)
+        vm.updateVehicleProfileReserveFuel(FuelType.DIESEL)
+        vm.updateVehicleProfileGasolineRange("700")
+        vm.updateVehicleProfileGasolineReserve("60")
+        vm.updateVehicleProfileFuel(FuelType.DIESEL)
+        assertEquals("700" to "60", vm.uiState.value.run { vehicleProfileCngRangeInput to vehicleProfileCngReserveInput })
+        vm.updateVehicleProfileReserveFuel(FuelType.GASOLINE)
+        assertEquals(FuelType.GASOLINE, vm.uiState.value.vehicleProfileFuel)
+        vm.updateVehicleProfileFuel(FuelType.LPG)
+        vm.uiState.value.run {
+            assertEquals(FuelType.GASOLINE, vehicleProfileReserveFuel)
+            assertEquals("700" to "60", vehicleProfileGasolineRangeInput to vehicleProfileGasolineReserveInput)
+            assertEquals("", vehicleProfileCngRangeInput)
+        }
+    }
+
+    @Test
+    fun storedReserveFuelDefaultsToGasoline() {
+        assertEquals(FuelType.DIESEL, org.compass.cng.data.preferences.manualReserveFuel("diesel"))
+        for (value in listOf(null, "", "lpg")) {
+            assertEquals(FuelType.GASOLINE, org.compass.cng.data.preferences.manualReserveFuel(value))
+        }
     }
 
     @Test
@@ -3129,14 +3198,14 @@ class RoutePlannerViewModelTest {
         vm.clearVehicleProfileSelection()
         assertEquals(cng, vm.uiState.value.effectiveFuelType)
         assertEquals(RoutePlannerUiState.DEFAULT_EFFECTIVE_RANGE_KM, vm.uiState.value.effectiveRangeKmInput)
-        vm.updateManualFuel(lpg)
+        vm.updateManualFuels(lpg.asPair())
         assertEquals("", vm.uiState.value.effectiveRangeKmInput)
         val recreated = RoutePlannerViewModel(
             routingRepository = FakeRoutingRepository(Result.success(sampleRoute())),
             vehicleProfileRepository = profiles, appPreferencesRepository = manual,
         )
         assertEquals(lpg, recreated.uiState.value.effectiveFuelType)
-        recreated.updateManualFuel(cng)
+        recreated.updateManualFuels(cng.asPair())
         recreated.selectVehicleProfile(saved.id)
         recreated.editVehicleProfile(saved)
         recreated.updateVehicleProfileName("Sandero GPL")
@@ -3160,7 +3229,7 @@ class RoutePlannerViewModelTest {
         val vm = RoutePlannerViewModel(routingRepository = repository, navigationSession = session)
         val cng = org.compass.cng.domain.fuel.FuelType.CNG
         val lpg = org.compass.cng.domain.fuel.FuelType.LPG
-        vm.updateManualFuel(lpg)
+        vm.updateManualFuels(lpg.asPair())
         assertEquals(lpg, vm.uiState.value.pendingActiveFuelChange?.fuelType)
         assertEquals(route, session.state.value.route)
         assertEquals(cng, vm.uiState.value.effectiveFuelType)
@@ -4256,3 +4325,5 @@ class RoutePlannerViewModelTest {
         travelType = "car",
     )
 }
+
+private fun FuelType.asPair() = FuelPair.of(this, FuelType.GASOLINE)

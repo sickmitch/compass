@@ -9,6 +9,7 @@ import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.geometry.Polyline6Encoder
 import org.compass.cng.domain.model.AlongRouteContext
 import org.compass.cng.domain.model.AlongRouteLeg
+import org.compass.cng.domain.model.PredictiveSuggestionState
 import org.compass.cng.domain.model.RouteWithIntermediateStops
 import org.compass.cng.domain.model.SelectedCngStop
 import org.compass.cng.domain.server.ServerConnection
@@ -219,6 +220,15 @@ internal fun liquidFuelNotice(
         "Il server non supporta ancora benzina e gasolio: aggiorna il backend alla versione 0.8.0."
     else -> null
 }
+
+/** True when stops, results or a running search use the vehicle's liquid fuel beside its gas. */
+internal fun RoutePlannerUiState.dependsOnReserveFuel(keptStopCount: Int): Boolean =
+    keptStopCount != plannedIntermediateStops.size ||
+        manualStopFuel?.isGas == false ||
+        predictiveSuggestion?.state in setOf(
+            PredictiveSuggestionState.MIXED_FUEL, PredictiveSuggestionState.GASOLINE_FALLBACK,
+        ) ||
+        operation == PlannerOperation.PREDICTIVE_CANDIDATES
 
 internal const val DEFAULT_INTERMEDIATE_STOP_TIME_DIVISOR = 3.0
 

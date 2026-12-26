@@ -25,6 +25,7 @@ import org.compass.cng.domain.favorite.FavoritePlaceRepository
 import org.compass.cng.domain.favorite.InMemoryFavoritePlaceRepository
 import org.compass.cng.domain.favorite.MAX_FAVORITE_PLACE_NAME_LENGTH
 import org.compass.cng.domain.favorite.PARKING_PLACE_ID
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.fuel.RoutingFuel
 import org.compass.cng.domain.model.AlongRouteSearchRequest
@@ -189,6 +190,7 @@ class RoutePlannerViewModel(
                 voiceGuidanceDefault = initialAppPreferences.voiceGuidanceDefault,
                 highwaysEnabled = initialAppPreferences.highwaysEnabled,
                 manualFuelPreference = initialAppPreferences.manualFuelPreference,
+                manualReserveFuelPreference = initialAppPreferences.manualReserveFuelPreference,
             )
             .let { state ->
                 if (
@@ -1126,9 +1128,10 @@ class RoutePlannerViewModel(
             destinationSearchJob?.cancel()
             mutableUiState.value = state.copy(operation = null, destinationSuggestions = emptyList(),
                 destinationSearchRevision = state.destinationSearchRevision + 1)
-            if (requestedFuel !in state.effectiveFuelType.stopFuels) {
+            if (requestedFuel !in state.effectiveFuels.stopFuels) {
                 mutableUiState.value = mutableUiState.value.copy(
-                    message = "Il carburante in uso è ${state.effectiveFuelType.abbreviation}. Modificalo in Impostazioni.",
+                    message = state.effectiveFuels.stopFuels.joinToString(" e ") { it.abbreviation }
+                        .let { "Carburante in uso: $it. Puoi cambiarlo in Impostazioni." },
                 )
             } else if (state.routeTravelMode == RouteTravelMode.DRIVING && state.baseRoute != null && !state.routeInputsDirty) {
                 cngSelectionReturnsToStops = state.placeSearchTarget == RouteEndpoint.INTERMEDIATE_STOP
@@ -2143,7 +2146,7 @@ class RoutePlannerViewModel(
     fun cancelIntermediateStopEdit() = beginAddingIntermediateStop()
 
     fun addCngIntermediateStop(fuel: FuelType = mutableUiState.value.effectiveFuelType) {
-        if (fuel !in mutableUiState.value.effectiveFuelType.stopFuels) return
+        if (fuel !in mutableUiState.value.effectiveFuels.stopFuels) return
         if (!requireFuelServer(fuel, allowOffline = true)) return
         val state = mutableUiState.value
         if (
@@ -2476,7 +2479,7 @@ class RoutePlannerViewModel(
     }
 
     fun openAddStop(fuel: FuelType = mutableUiState.value.effectiveFuelType) {
-        if (fuel !in mutableUiState.value.effectiveFuelType.stopFuels) return
+        if (fuel !in mutableUiState.value.effectiveFuels.stopFuels) return
         if (!requireFuelServer(fuel, allowOffline = true)) return
         if (
             mutableUiState.value.baseRoute != null &&
@@ -2554,7 +2557,7 @@ class RoutePlannerViewModel(
             editingVehicleProfileId = profile?.id,
             vehicleProfileNameInput = profile?.name.orEmpty(),
             vehicleProfileFuel = profile?.fuelType,
-            vehicleProfileReserveFuel = profile?.reserveFuelType ?: FuelType.GASOLINE,
+            vehicleProfileReserveFuel = (profile?.fuels ?: mutableUiState.value.effectiveFuels).liquid,
             vehicleProfileCngRangeInput = profile?.effectiveCngRangeKm?.toInput().orEmpty(),
             vehicleProfileCngReserveInput = profile?.cngReserveKm?.toInput() ?: "0",
             vehicleProfileGasolineRangeInput = (
@@ -2592,26 +2595,54 @@ class RoutePlannerViewModel(
 
     fun updateVehicleProfileReserveFuel(fuelType: FuelType) {
         if (fuelType.isGas) return
+        val primary = mutableUiState.value.vehicleProfileFuel
         mutableUiState.value = mutableUiState.value.copy(
+            // Without gas the liquid fuel is also the primary one.
+            vehicleProfileFuel = if (primary?.isGas == false) fuelType else primary,
             vehicleProfileReserveFuel = fuelType,
             message = null,
         )
     }
 
+    /** Adding or removing the gas tank moves the liquid range, so that it keeps its own fuel. */
     fun updateVehicleProfileFuel(fuelType: FuelType) {
-        mutableUiState.value = mutableUiState.value.copy(vehicleProfileFuel = fuelType)
+        val state = mutableUiState.value
+        val previous = state.vehicleProfileFuel
+        val next = state.copy(vehicleProfileFuel = fuelType, message = null)
+        mutableUiState.value = when {
+            fuelType.isGas && previous?.isGas == false -> next.copy(
+                vehicleProfileReserveFuel = previous,
+                vehicleProfileGasolineRangeInput = state.vehicleProfileCngRangeInput,
+                vehicleProfileGasolineReserveInput = state.vehicleProfileCngReserveInput,
+                vehicleProfileCngRangeInput = "",
+                vehicleProfileCngReserveInput = "0",
+            )
+            fuelType.isGas -> next
+            previous?.isGas == false -> next.copy(vehicleProfileReserveFuel = fuelType)
+            else -> next.copy(
+                vehicleProfileReserveFuel = fuelType,
+                vehicleProfileCngRangeInput = state.vehicleProfileGasolineRangeInput,
+                vehicleProfileCngReserveInput = state.vehicleProfileGasolineReserveInput,
+                vehicleProfileGasolineRangeInput = "",
+                vehicleProfileGasolineReserveInput = "0",
+            )
+        }
     }
 
     private var commitFuelChange: (() -> Unit)? = null
 
+    private fun tripUnderway(): Boolean = navigationSession.state.value.let { nav ->
+        nav.route != null && nav.phase !in setOf(
+            NavigationPhase.IDLE, NavigationPhase.ARRIVED, NavigationPhase.ROUTE_PREVIEW,
+        )
+    }
+
     private fun deferActiveFuelChange(
-        target: FuelType, vehicle: VehicleProfile?, commit: () -> Unit,
+        target: FuelPair, vehicle: VehicleProfile?, commit: () -> Unit,
     ): Boolean {
         val nav = navigationSession.state.value
         val route = nav.route ?: return false
-        if (route.fuelType == target || nav.phase in setOf(
-                NavigationPhase.IDLE, NavigationPhase.ARRIVED, NavigationPhase.ROUTE_PREVIEW,
-            ) || nav.futurePlannerStops().all { it.survivesFuelChange(route.fuelType, target) }
+        if (route.fuelType == target.primary || !tripUnderway() || nav.futurePlannerStops().all { it.survivesFuelChange(route.fuelType, target) }
         ) return false
         val state = mutableUiState.value
         commitFuelChange = commit
@@ -2648,7 +2679,7 @@ class RoutePlannerViewModel(
         requestJob = viewModelScope.launch(RoutingFuel(change.fuelType)) {
             try {
                 val origin = nav.rawLocation?.coordinate ?: nav.snappedLocation ?: previous.origin
-                val personal = nav.futurePlannerStops().filter { it.survivesFuelChange(previous.fuelType, change.fuelType) }
+                val personal = nav.futurePlannerStops().filter { it.survivesFuelChange(previous.fuelType, change.fuels) }
                 val detour = previous.fuelPlan?.maximumDetourMinutes
                     ?: state.maximumDetourMinutesInput.parseDecimal() ?: 15.0
                 val suggestion = routingRepository.predictiveCngStationsAlongItinerary(
@@ -2710,45 +2741,60 @@ class RoutePlannerViewModel(
         }
     }
 
-    fun updateManualFuel(fuelType: FuelType) {
+    fun updateManualFuels(fuels: FuelPair) {
         if (mutableUiState.value.vehicleProfiles.selectedProfile != null) return
-        if (!deferActiveFuelChange(fuelType, null) { persistManualFuel(fuelType) }) persistManualFuel(fuelType)
+        if (!deferActiveFuelChange(fuels, null) { persistManualFuels(fuels) }) persistManualFuels(fuels)
     }
 
-    private fun persistManualFuel(fuelType: FuelType) {
+    private fun persistManualFuels(fuels: FuelPair) {
         val state = mutableUiState.value
         if (state.vehicleProfiles.selectedProfile != null) return
         val saved = runCatching {
             appPreferencesRepository.save(
-                appPreferencesRepository.load().copy(manualFuelPreference = fuelType),
+                appPreferencesRepository.load().copy(
+                    manualFuelPreference = fuels.primary,
+                    manualReserveFuelPreference = fuels.liquid,
+                ),
             )
         }.getOrElse {
             mutableUiState.value = state.copy(message = "Impossibile salvare il carburante.")
             return
         }
-        applyFuelPreferences(state.copy(manualFuelPreference = saved.manualFuelPreference))
+        applyFuelPreferences(state.copy(
+            manualFuelPreference = saved.manualFuelPreference,
+            manualReserveFuelPreference = saved.manualReserveFuelPreference,
+        ))
     }
 
     private fun applyFuelPreferences(state: RoutePlannerUiState) {
-        if (state.effectiveFuelType == mutableUiState.value.effectiveFuelType) {
+        val previous = mutableUiState.value.effectiveFuels
+        val fuels = state.effectiveFuels
+        if (fuels == previous) {
             mutableUiState.value = state
             return
         }
-        if (state.pendingActiveFuelChange == null) requestJob?.cancel()
-        val previousFuel = mutableUiState.value.effectiveFuelType
+        val primaryChanged = fuels.primary != previous.primary
         val keptStops = state.plannedIntermediateStops.filter {
-            it.survivesFuelChange(previousFuel, state.effectiveFuelType)
+            it.survivesFuelChange(previous.primary, fuels)
         }
+        // A new liquid fuel beside the same gas leaves a trip underway and gas-only results alone.
+        if (!primaryChanged && (tripUnderway() || !state.dependsOnReserveFuel(keptStops.size))) {
+            mutableUiState.value = state.copy(estimatedRemainingGasolineRangeKmInput = "")
+            return
+        }
+        if (state.pendingActiveFuelChange == null) requestJob?.cancel()
         val selected = state.vehicleProfiles.selectedProfile
         val usingCng = state.effectiveFuelType == FuelType.CNG
         mutableUiState.value = state.copy(
-            effectiveRangeKmInput = selected?.effectiveCngRangeKm?.toInput()
-                ?: RoutePlannerUiState.DEFAULT_EFFECTIVE_RANGE_KM.takeIf { usingCng }.orEmpty(),
-            reserveRangeKmInput = selected?.cngReserveKm?.toInput()
-                ?: if (usingCng) RoutePlannerUiState.DEFAULT_RESERVE_RANGE_KM else "0",
+            effectiveRangeKmInput = if (!primaryChanged) state.effectiveRangeKmInput else
+                selected?.effectiveCngRangeKm?.toInput()
+                    ?: RoutePlannerUiState.DEFAULT_EFFECTIVE_RANGE_KM.takeIf { usingCng }.orEmpty(),
+            reserveRangeKmInput = if (!primaryChanged) state.reserveRangeKmInput else
+                selected?.cngReserveKm?.toInput()
+                    ?: if (usingCng) RoutePlannerUiState.DEFAULT_RESERVE_RANGE_KM else "0",
             effectiveGasolineRangeKmInput = selected?.effectiveGasolineRangeKm?.toInput().orEmpty(),
             gasolineReserveRangeKmInput = selected?.gasolineReserveKm?.toInput().orEmpty(),
-            estimatedRemainingRangeKmInput = "",
+            estimatedRemainingRangeKmInput = if (primaryChanged) "" else state.estimatedRemainingRangeKmInput,
             estimatedRemainingGasolineRangeKmInput = "",
             operation = null,
             rankedStations = null,
@@ -2778,7 +2824,7 @@ class RoutePlannerViewModel(
         val gasolineReserve = if (hasReserveFuel) state.vehicleProfileGasolineReserveInput.parseDecimal() else 0.0
         val error = when {
             name.isEmpty() -> "Inserisci un nome per il mezzo."
-            state.vehicleProfileFuel == null -> "Scegli il carburante del veicolo."
+            state.vehicleProfileFuel == null -> "Scegli il gas del veicolo oppure Nessuno."
             cngRange == null || cngRange <= 0 || cngRange > 2_000 ->
                 "Inserisci un'autonomia ${state.vehicleProfileFuel.abbreviation} piena tra 0 e 2.000 km."
             cngReserve == null || cngReserve < 0 || cngReserve >= cngRange ->
@@ -2826,7 +2872,7 @@ class RoutePlannerViewModel(
                 ))
             }
             if ((select || state.vehicleProfiles.selectedProfileId == profile.id) &&
-                deferActiveFuelChange(profile.fuelType, profile, save)
+                deferActiveFuelChange(profile.fuels, profile, save)
             ) return false
             save()
             true
@@ -2838,7 +2884,7 @@ class RoutePlannerViewModel(
 
     fun selectVehicleProfile(profileId: String) {
         val profile = mutableUiState.value.vehicleProfiles.profiles.firstOrNull { it.id == profileId } ?: return
-        if (!deferActiveFuelChange(profile.fuelType, profile) { persistVehicleSelection(profileId) }) {
+        if (!deferActiveFuelChange(profile.fuels, profile) { persistVehicleSelection(profileId) }) {
             persistVehicleSelection(profileId)
         }
     }
@@ -2855,7 +2901,7 @@ class RoutePlannerViewModel(
     }
 
     fun clearVehicleProfileSelection() {
-        val target = mutableUiState.value.manualFuelPreference ?: FuelType.CNG
+        val target = mutableUiState.value.manualFuels
         if (!deferActiveFuelChange(target, null) { persistClearedVehicleSelection() }) {
             persistClearedVehicleSelection()
         }
@@ -2877,7 +2923,7 @@ class RoutePlannerViewModel(
     fun deleteVehicleProfile(profileId: String) {
         val state = mutableUiState.value
         if (state.vehicleProfiles.selectedProfileId == profileId &&
-            deferActiveFuelChange(state.manualFuelPreference ?: FuelType.CNG, null) { persistVehicleDeletion(profileId) }
+            deferActiveFuelChange(state.manualFuels, null) { persistVehicleDeletion(profileId) }
         ) return
         persistVehicleDeletion(profileId)
     }

@@ -22,9 +22,6 @@ enum class FuelType(val apiValue: String, val abbreviation: String, val priceUni
 
     val isGas: Boolean get() = this == CNG || this == LPG
 
-    /** Fuels that can be added as a manual stop when this is the vehicle's primary fuel. */
-    val stopFuels: List<FuelType> get() = if (isGas) listOf(this, GASOLINE, DIESEL) else listOf(this)
-
     companion object {
         fun fromApiValue(value: String?): FuelType? = entries.firstOrNull { it.apiValue == value }
     }

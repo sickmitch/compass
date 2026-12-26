@@ -14,6 +14,8 @@ data class AppPreferences(
     val voiceGuidanceDefault: Boolean = true,
     val highwaysEnabled: Boolean = true,
     val manualFuelPreference: FuelType? = FuelType.CNG,
+    /** Gasoline or diesel beside a manual CNG or LPG preference. */
+    val manualReserveFuelPreference: FuelType = FuelType.GASOLINE,
 )
 
 interface AppPreferencesRepository {

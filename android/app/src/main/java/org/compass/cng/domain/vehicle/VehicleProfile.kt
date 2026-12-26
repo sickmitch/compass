@@ -1,5 +1,6 @@
 package org.compass.cng.domain.vehicle
 
+import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 
 data class VehicleProfile(
@@ -14,6 +15,8 @@ data class VehicleProfile(
     /** Used by CNG and LPG vehicles only. */
     val reserveFuelType: FuelType = FuelType.GASOLINE,
 ) {
+    val fuels: FuelPair get() = FuelPair.of(fuelType, reserveFuelType)
+
     init {
         require(!reserveFuelType.isGas) { "reserve fuel must be gasoline or diesel" }
         require(id.isNotBlank()) { "vehicle profile id must not be blank" }

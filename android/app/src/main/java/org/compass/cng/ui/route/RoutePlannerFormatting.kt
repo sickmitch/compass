@@ -65,22 +65,20 @@ internal enum class IntermediateStopAddAction(val label: String) {
     SEARCH("Cerca"),
     MAP("Mappa"),
     CNG("Sosta CNG"),
-    GASOLINE("Sosta benzina"),
-    DIESEL("Sosta gasolio"),
+    RESERVE_FUEL("Sosta riserva"),
 }
 
 /** Fuel searched by a stop action, or null for an ordinary waypoint. */
-internal fun IntermediateStopAddAction.stopFuel(primary: FuelType): FuelType? = when (this) {
+internal fun IntermediateStopAddAction.stopFuel(primary: FuelType, reserve: FuelType?): FuelType? = when (this) {
     IntermediateStopAddAction.CNG -> primary
-    IntermediateStopAddAction.GASOLINE -> FuelType.GASOLINE
-    IntermediateStopAddAction.DIESEL -> FuelType.DIESEL
+    IntermediateStopAddAction.RESERVE_FUEL -> reserve
     else -> null
 }
 
 internal fun intermediateStopActionRows(
     mode: IntermediateStopsMode,
     supportsCng: Boolean = true,
-    primaryFuel: FuelType = FuelType.CNG,
+    hasReserveFuel: Boolean = true,
 ): List<List<IntermediateStopAddAction>> = when (mode) {
     IntermediateStopsMode.ROUTE -> if (supportsCng) listOfNotNull(
         listOf(
@@ -91,10 +89,7 @@ internal fun intermediateStopActionRows(
             IntermediateStopAddAction.MAP,
             IntermediateStopAddAction.CNG,
         ),
-        listOf(
-            IntermediateStopAddAction.GASOLINE,
-            IntermediateStopAddAction.DIESEL,
-        ).takeIf { primaryFuel.isGas },
+        listOf(IntermediateStopAddAction.RESERVE_FUEL).takeIf { hasReserveFuel },
     ) else listOf(
         listOf(IntermediateStopAddAction.FAVORITES, IntermediateStopAddAction.SEARCH),
         listOf(IntermediateStopAddAction.MAP),
