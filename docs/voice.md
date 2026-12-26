@@ -10,6 +10,10 @@ microphone permission, privacy information and licenses. A failed or cancelled m
 migration retains the previous files. The app removes those files after verifying the
 new model. Model management affects voice files only.
 
+The operator confirmed FastConformer recognition on the phone on 26 December 2026. The earlier
+Whisper model had failed the quality gate on the Fairphone 4. Use the checks below for
+regressions and after a model or runtime change.
+
 Tap the field microphone once to listen. The pulse follows input intensity and a
 haptic cue marks the start and end. Tap again to finish early. Silero listens locally,
 with optional Android noise suppression when supported. The recorder ends at 1.5 s
@@ -40,8 +44,8 @@ Run these checks while stationary:
    generic Places result masquerading as the CNG inventory. Test ordinary intermediate-stop
    voice search as well as origin/destination search.
 4. Run the WAV benchmark in airplane mode after installing the model. Offline transcription
-   requires only the local model files. The destination search screen still follows backend
-   availability, so testing Places results requires a connected backend.
+   requires only the local model files. Without the backend, the search screen stays available
+   only when an installed area has a street index; Places results require a connected backend.
 5. Finish one request with a second tap. In another request, wait for the 1.5 s of silence.
    Check the 8 s initial timeout and the 30 s recording cap. Test ordinary pauses and
    the first and last words in a parked car with ventilation and with the engine running
@@ -107,13 +111,13 @@ Check cabin conditions on the target device to validate the endpoint and suppres
 
 The synchronous JNI decoder cannot be killed safely mid-call. Cancellation suppresses delivery
 and waits for that call to return before unloading; the UI remains responsive but starting another
-recording waits for cleanup. Low-memory/native crashes, OEM audio routing, speech accuracy and
+recording waits for cleanup. Low-memory/native crashes, OEM audio routing and
 16 KiB-page device compatibility still require hardware evidence. The shipped sherpa ELF LOAD
 segments have 16 KiB alignment; static alignment inspection alone is not a device test.
 
 ## Quality measurement and operator handoff
 
-For Fairphone 4 acceptance, use recorded utterances covering favorite labels,
+To measure quality on the Fairphone 4, use recorded utterances covering favorite labels,
 addresses, civic numbers, businesses, ambiguous names and silence/noise negatives. Report
 raw word errors separately from whether the **correct favorite/place** is recovered; `5` versus
 `cinque` need not change the intended destination. Use identical recordings for A/B runs and
@@ -131,7 +135,7 @@ Test several saved names, including Lavoro.
   with no automatic navigation. Confirm one and verify its coordinates/name.
 - `vai al preferito <unknown>`: show the local favorites list, not external search.
 - An unrelated external POI still enters normal search. Text search, CNG planning and parking
-  remain available. The other reported acoustic errors are still open acceptance cases.
+  remain available.
 
 For reproducible recognition checks, follow the [existing WAV benchmark preparation](#reproducible-cpu-benchmark-optional-device-test).
 Copy the same WAV again if removed by the timing test. Additionally create a local UTF-8 `voice-expected.txt` containing the intended utterance; do not

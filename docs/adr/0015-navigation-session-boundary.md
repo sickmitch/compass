@@ -45,9 +45,11 @@ but is never rendered as the vehicle puck. Stage 2 was accepted from physical-de
 
 `ManeuverController`, `RouteUpdateController` and `NavigationCameraController` are pure Kotlin and
 fixture-testable. The foreground service owns their Android adapters and TextToSpeech lifecycle.
-Off-route confirmation requires three poor fixes; default policy uses a 35 metre minimum distance,
-1.5 times reported accuracy, heading mismatch above 110 degrees at 4 m/s or faster, and a 60 metre
-backwards-progress guard. Announcement stages use time-to-maneuver plus distance thresholds and are
+Off-route confirmation requires three poor fixes over at least two seconds; the default (car) policy
+uses a 20 metre minimum distance, 1.5 times reported accuracy, heading mismatch of at least 65 degrees
+at 4 m/s or faster (only when also more than 10 metres, or the reported accuracy, from the route),
+and a 60 metre backwards-progress guard. `NavigationEnginePolicy` holds the current values, including
+the walking and cycling variants. Announcement stages use time-to-maneuver plus distance thresholds and are
 keyed by route, maneuver and stage to prevent repeats caused by GPS oscillation.
 
 Every route update uses `RoutingRepository`: the Android client never calls Valhalla directly. The existing route continues locally during network loss. Stage 3

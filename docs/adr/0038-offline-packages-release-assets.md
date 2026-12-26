@@ -1,7 +1,9 @@
 # ADR 0038: GitHub release assets for offline packages
 
 Status: accepted. Supersedes [ADR 0029](0029-offline-packages-git-lfs.md) for distribution.
-Production publication and Android device acceptance pending.
+Implemented in backend 0.7.0 and Android 0.38.0. The schema 2 catalog was published on
+24 December 2026, and the operator confirmed device acceptance of package downloads on
+26 December 2026.
 
 ## Context
 

@@ -1,7 +1,8 @@
 # ADR 0037: Offline street and locality search in regional packages
 
-Status: accepted. Implemented in backend Unreleased and Android 0.37.0. The first weekly
-publication that includes the index and device acceptance are pending.
+Status: accepted. Implemented in backend 0.6.0 and Android 0.37.0. Packages with the
+index were published on 24 December 2026 in the schema 2 catalog. The operator confirmed device
+acceptance of street search on 26 December 2026.
 
 ## Context
 

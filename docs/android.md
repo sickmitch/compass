@@ -139,7 +139,9 @@ adb logcat -d -t 300 -s CompassNavigation:I CompassPlanner:I CompassApi:I Androi
 
 Use `debug` for the debug package. Review logs privately and return only sanitized
 status codes, durations, version, scenario and error categories. Never share exact trips.
-Test while stationary, by replay or with a passenger. Device acceptance remains pending.
+Test while stationary, by replay or with a passenger. The operator
+confirmed phone acceptance of cross-region routes, offline street search, package downloads and
+voice recognition on 26 December 2026. Frame timing (below) is still unmeasured.
 
 ### Navigation motion
 

@@ -12,13 +12,13 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.2.0 |
+| Component | Compatibility for backend 0.7.1 |
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
 | Images | Use API and scheduler from the same backend release. The watchdog uses the scheduler image. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
-| Database | Revision `0006` is the Alembic head for this release. An installation already at that revision can switch images without schema changes. Future releases must record the migration and rollback constraints. |
-| Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity on `offline-assets`. Backend releases never publish offline assets. |
+| Database | Revision `0007` is the Alembic head for this release (introduced in 0.4.0). An installation already at that revision can switch images without schema changes; one at `0006` must first run the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione). Future releases must record the migration and rollback constraints. |
+| Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity. The ZIPs are assets of the `offline-packages` prerelease and the catalog is on the `offline-assets` branch. Backend releases never publish offline assets. |
 
 The old Docker image variables and image tags can be removed from deployment configuration
 after the first migration. Keep the previous images and release metadata for rollback.
@@ -93,8 +93,8 @@ currently running image IDs before replacing the containers:
 cd ~/docker/compass
 git rev-parse HEAD
 docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' compass-api compass-scheduled-updates
-git fetch origin tag backend/v0.2.0
-git switch --detach backend/v0.2.0
+git fetch origin tag backend/v0.7.1
+git switch --detach backend/v0.7.1
 ```
 
 In the existing `.env`, remove any `COMPASS_IMAGE`, `COMPASS_BACKEND_VERSION` or
@@ -112,12 +112,12 @@ and check their digests against the release notes:
 docker compose --profile routing config --quiet
 docker compose --profile routing pull --policy always api scheduled-updates
 docker image inspect --format '{{json .RepoDigests}}' \
-  ghcr.io/sickmitch/compass-api:0.2.0 ghcr.io/sickmitch/compass-scheduler:0.2.0
+  ghcr.io/sickmitch/compass-api:0.7.1 ghcr.io/sickmitch/compass-scheduler:0.7.1
 docker compose exec -T db sh -ec \
   'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
 ```
 
-Expect `0006` for this cutover. If the revision differs, verify schema and migration
+Expect `0007` for backend 0.4.0 through 0.7.1. If the revision differs, verify schema and migration
 compatibility using the [database procedure](../SECURITY_DEPLOYMENT.md#compose-and-ingress)
 before proceeding. Run any required migrations with the existing migration role and
 database backup. After operator approval recreate only application services:
@@ -129,8 +129,8 @@ curl -fsS http://127.0.0.1:8000/health/live
 ```
 
 Adjust the loopback URL if the host uses a different private bind. Expect version
-`0.2.0` and healthy services. Use an existing authenticated client to verify the API
-version endpoint reports `{"backend_version":"0.2.0","api_version":"v1"}`.
+`0.7.1` and healthy services. Use an existing authenticated client to verify the API
+version endpoint reports `{"backend_version":"0.7.1","api_version":"v1"}`.
 
 ## Rollback
 

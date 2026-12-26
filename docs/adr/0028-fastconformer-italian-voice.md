@@ -1,5 +1,8 @@
 # ADR 0028 — FastConformer Italian for offline speech
 
+Status: accepted and implemented. The operator confirmed voice recognition acceptance on the
+phone on 26 December 2026.
+
 ## Decision
 
 Use the pinned NVIDIA FastConformer Italian CTC INT8 export as Compass's speech model.
@@ -32,6 +35,7 @@ Word errors ignore case, accents and punctuation.
 
 A separate batch of six synthetic addresses decoded faster with FastConformer but used
 more peak RAM than Whisper. Both models made street or locality errors. These samples
-cover compatibility and provide an exploratory comparison. Android ARM64 performance,
-battery and address accuracy in a real cabin require the [device procedure](../voice.md).
+cover compatibility and provide an exploratory comparison. Phone acceptance is recorded in the
+status above, without ARM64 timing, battery or word-error figures; to measure them, use the
+[device procedure](../voice.md).
 See [attribution](../data-sources.md#offline-voice-models-and-runtime).

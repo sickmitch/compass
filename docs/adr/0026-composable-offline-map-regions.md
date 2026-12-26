@@ -1,6 +1,7 @@
 # ADR 0026 — Compose offline regions from one graph build
 
-Status: implemented in 0.28.63; phone cross-region acceptance pending.
+Status: implemented in 0.28.63; the operator confirmed phone acceptance of
+cross-region routes on 26 December 2026.
 
 ## Decision
 
