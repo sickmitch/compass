@@ -73,7 +73,7 @@ def test_visit_is_engine_owned_and_keeps_manual_completion() -> None:
     assert "remainingFuelDwellSeconds" in engine
     assert "fun completeFuelStop" in engine
     assert "ACTION_COMPLETE_FUEL_STOP" in service
-    assert "demo replay paused for CNG refuelling" in service
+    assert "demo replay paused for refuelling" in service
 
 
 def test_driving_surface_exposes_refuelling_feedback_and_action() -> None:
