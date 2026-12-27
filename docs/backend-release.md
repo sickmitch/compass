@@ -12,7 +12,7 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.13.0 |
+| Component | Compatibility for backend 0.14.0 |
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
@@ -20,7 +20,7 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 | Database | Revision `0008` is the Alembic head for this release ([gasoline and diesel](fuels-and-vehicles.md#migrazione-0008-benzina-e-gasolio)). An installation at `0007` must run it before the new ETL image starts; one at `0006` must follow the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione), which reaches the same head. Future releases must record the migration and rollback constraints. |
 | Shared state | 0.11.0 adds the `valkey` service. Set `VALKEY_PASSWORD` in the private `.env` first ([shared state](deployment.md#shared-state)). A rollback to 0.10.x leaves it unused. |
 | Balancer | 0.12.0 adds `balancer`, `valhalla-balancer` and `pgbouncer`. The ingress address does not change. Before a rollback, remove `balancer`: the older API publishes port 8000 itself. |
-| Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity. The ZIPs are assets of the `offline-packages` prerelease and the catalog is on the `offline-assets` branch. Backend releases never publish offline assets. Since 0.13.0 each publication keeps only the last set ([retention](scheduled-updates.md#offline-package-retention)); a rollback does not restore deleted sets. |
+| Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity. The ZIPs are assets of the `offline-packages` prerelease and the catalog is on the `offline-assets` branch. Backend releases never publish offline assets. Since 0.14.0 each publication keeps only the last set ([retention](scheduled-updates.md#offline-package-retention)); a rollback does not restore deleted sets. |
 
 The old Docker image variables and image tags can be removed from deployment configuration
 after the first migration. Keep the previous images and release metadata for rollback.
@@ -95,8 +95,8 @@ currently running image IDs before replacing the containers:
 cd ~/docker/compass
 git rev-parse HEAD
 docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' compass-api compass-scheduled-updates
-git fetch origin tag backend/v0.13.0
-git switch --detach backend/v0.13.0
+git fetch origin tag backend/v0.14.0
+git switch --detach backend/v0.14.0
 ```
 
 In the existing `.env`, remove any `COMPASS_IMAGE`, `COMPASS_BACKEND_VERSION` or
@@ -115,13 +115,13 @@ docker compose --profile routing config --quiet
 docker compose --profile routing pull --policy always api scheduled-updates valkey
 docker compose build pgbouncer balancer
 docker image inspect --format '{{json .RepoDigests}}' \
-  ghcr.io/sickmitch/compass-api:0.13.0 ghcr.io/sickmitch/compass-scheduler:0.13.0
+  ghcr.io/sickmitch/compass-api:0.14.0 ghcr.io/sickmitch/compass-scheduler:0.14.0
 docker compose exec -T db sh -ec \
   'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
 ```
 
 Before the `0008` migration expect `0007`, the revision of backend 0.4.0 through 0.7.1; after it
-expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.13.0. If the revision differs, verify schema and migration
+expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.14.0. If the revision differs, verify schema and migration
 compatibility using the [database procedure](../SECURITY_DEPLOYMENT.md#compose-and-ingress)
 before proceeding. Run any required migrations with the existing migration role and
 database backup. After operator approval recreate only application services:
@@ -138,8 +138,8 @@ curl -fsS http://127.0.0.1:8000/health/live
 
 `VALKEY_PASSWORD` must already be in the private `.env` ([shared state](deployment.md#shared-state)).
 Adjust the loopback URL if the host uses a different private bind. Expect version
-`0.13.0` and healthy services. Use an existing authenticated client to verify the API
-version endpoint reports `{"backend_version":"0.13.0","api_version":"v1"}`.
+`0.14.0` and healthy services. Use an existing authenticated client to verify the API
+version endpoint reports `{"backend_version":"0.14.0","api_version":"v1"}`.
 
 ## Rollback
 
