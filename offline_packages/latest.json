@@ -1,24 +1,42 @@
 {
   "schema_version": 2,
-  "created_at": "2026-12-24T19:45:22.624381+01:00",
-  "graph_family": "c6677eda2f1b41e10a59345deaa47dac57f6d27a1f470badeb0d5cf137591d6a",
+  "created_at": "2026-12-27T18:46:56.914232+01:00",
+  "graph_family": "496403cfcbdf0b2d26a1d944876835d2cc8580e4ea0152e3f26367e9ae5f8a2b",
   "base_url": "https://github.com/sickmitch/compass/releases/download/offline-packages/",
   "files": {
-    "nord-ovest_24122026.zip": {
-      "bytes": 534692709,
-      "sha256": "2d70a9155eb7e3e4a184898dfcef9c5442323c9c652100de87a3992adf1b6e4d"
+    "nord-ovest_27122026.zip": {
+      "bytes": 534844474,
+      "sha256": "0d68c7bd23ee09d674e6af32da40358128ee92bad01172c3dd70a75c55906a98"
     },
-    "nord-est_24122026.zip": {
-      "bytes": 475773734,
-      "sha256": "9e1e7fd117675ea716f62308ff0817596b80fa66213154bfafc6b9596f0f44a2"
+    "nord-est_27122026.zip": {
+      "bytes": 475858002,
+      "sha256": "cddb7694585a79758ec6275122bf32a3942ed2747d7c084050574eecaf32393f"
     },
-    "centro_24122026.zip": {
-      "bytes": 495826373,
-      "sha256": "1df6f30d5bffbb2d64f178a7fec403f0cfc5864b016c44d942255209a60d551d"
+    "centro_27122026.zip": {
+      "bytes": 495955515,
+      "sha256": "35b5760210a65daf0fd1fadab70afd23689a46a0c4f8c0c315b7c3c2a9779053"
     },
-    "sud-isole_24122026.zip": {
-      "bytes": 508472973,
-      "sha256": "e0c3089b6a0ad9ec6b83a3adb00124a5336b011e3a6d4b5d319b0829f90ae823"
+    "sud-isole_27122026.zip": {
+      "bytes": 508634494,
+      "sha256": "a7e558694cb5b2a275d0416362cc9967eea08e63e3b3b3df53648252d20dc25b"
+    }
+  },
+  "liquid_fuels": {
+    "nord-ovest_27122026_liquid-fuels.json.gz": {
+      "bytes": 422544,
+      "sha256": "7cad52e7366906615a538513ce878d64af09252cf91ab11d147333a86ca44434"
+    },
+    "nord-est_27122026_liquid-fuels.json.gz": {
+      "bytes": 343596,
+      "sha256": "dfa0a6595a289a0e902ee7ff5a8261e738d08f07646a7fb333dc0853e06a1aea"
+    },
+    "centro_27122026_liquid-fuels.json.gz": {
+      "bytes": 432096,
+      "sha256": "c6f4b550c0996f38b665db9504225ceca8088d82fd3ac74a3104a4ee3caca1b4"
+    },
+    "sud-isole_27122026_liquid-fuels.json.gz": {
+      "bytes": 582957,
+      "sha256": "22473516c29c5e89ce3c41d47bb9bbef63cbfac7d186fbe90542e4eb55d2029f"
     }
   }
 }
