@@ -459,6 +459,9 @@ jobs:
           cp .env.example .env
           compose=(docker compose --env-file .env -f compose.yaml --profile '*')
           image=$("${compose[@]}" config --format json | jq -er '.services["offline-assets"].image')
+          # The deployment host provides these networks; Compose checks them before it starts a job.
+          "${compose[@]}" config --format json \
+            | jq -r '.networks[] | select(.external) | .name' | xargs -rn1 docker network create
           docker image rm --force "$image"
           "${compose[@]}" run --rm --no-deps -T --entrypoint python3 scheduled-updates -c '
           import runpy
