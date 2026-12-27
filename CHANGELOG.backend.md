@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-27
+
 ### Added
 
 - The scheduler builds the `offline-assets` image when it is missing, for example after
