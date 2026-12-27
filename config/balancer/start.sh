@@ -86,6 +86,8 @@ backend valhalla-nodes
     balance leastconn
     # Routing calls only read, so another node can answer one that a stopping node dropped.
     retry-on conn-failure empty-response
+    # The check waits behind the running calculations, and the API gives up on one after 60 seconds.
+    timeout check 60s
     option httpchk
     http-check send meth GET uri /status ver HTTP/1.1 hdr Host 127.0.0.1
     http-check expect status 200

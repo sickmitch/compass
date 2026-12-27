@@ -28,12 +28,15 @@ class Node:
 
     def __init__(self, name, port=0):
         self.name, self.requests, self.drop, self.healthy = name, [], False, True
+        self.busy = False
         node = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def do_GET(self):
+                while node.busy:  # The check waits, as behind the calculations of a router.
+                    time.sleep(0.05)
                 self.answer(200 if node.healthy else 503)
 
             def do_POST(self):
@@ -91,6 +94,8 @@ def balanced(request):
             wait_for(lambda: post(client).status_code == 200)
             yield request.param, client, nodes
     finally:
+        for node in nodes:
+            node.busy = False
         process.terminate()
         process.wait(timeout=20)
         for node in nodes:
@@ -135,6 +140,17 @@ def test_requests_are_shared_and_survive_the_loss_of_a_node(balanced):
     nodes[0].drop = True
     statuses = [post(client).status_code for _ in range(4)]
     assert statuses.count(200) == (4 if role == "valhalla" else 3)
+
+
+def test_busy_nodes_keep_receiving_requests(balanced):
+    _role, client, nodes = balanced
+    for node in nodes:
+        node.busy = True
+    # Two checks of 3 seconds used to take out every node here.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        assert post(client).status_code == 200
+        time.sleep(0.2)
 
 
 def test_api_gets_one_forwarding_header_and_packages_stay_on_their_host(balanced):
