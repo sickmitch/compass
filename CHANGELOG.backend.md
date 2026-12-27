@@ -7,6 +7,12 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- The balancers no longer take out a node that is only busy. Since 0.12.0 a few long plans at the same
+  time delayed the check of Valhalla beyond 3 seconds, and every other plan then failed with
+  `503 routing_unavailable`.
+
 ## [0.14.0] - 2026-12-27
 
 ### Added

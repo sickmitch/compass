@@ -23,7 +23,8 @@ flowchart LR
 ```
 
 - `compass-balancer` answers on port 8000 and as `compass-api:8000` on the `proxy` network, so the
-  ingress keeps its configuration. It checks every node each 2 seconds and skips those that fail.
+  ingress keeps its configuration. It checks every node each 2 seconds and skips those that fail. A node that
+  stops or reports 503 is skipped at once; one that is only busy keeps its work.
 - `compass-pgbouncer` lets any number of API processes share 60 PostgreSQL connections
   (`DATABASE_POOLER_CONNECTIONS`). ETL and migrations connect directly.
 - The API trusts the balancer by its name. `SECURITY_TRUSTED_PROXIES` still lists only your ingress.
