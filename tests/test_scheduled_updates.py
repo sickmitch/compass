@@ -523,6 +523,7 @@ def test_legacy_lfs_marker_does_not_suppress_republication(tmp_path, monkeypatch
     assert module.offline_due(now)
     calls = []
     monkeypatch.setattr(module, "compose", lambda *args: calls.append(args))
+    monkeypatch.setattr(module, "ensure_image", lambda service: None)
     monkeypatch.setattr(module, "offline_slot", lambda instant: slot)
     module.execute("offline-assets")
     # The worker receives the same slot date, so build-offline-assets reuses set-20122026.
@@ -544,17 +545,54 @@ def test_offline_job_refreshes_source_and_records_only_success(tmp_path, monkeyp
             raise RuntimeError("build failed")
 
     monkeypatch.setattr(module, "compose", compose)
+    monkeypatch.setattr(module, "ensure_image", lambda service: calls.append(("image", service)))
     if fails:
         with pytest.raises(RuntimeError, match="build failed"):
             module.execute("offline-assets")
     else:
         module.execute("offline-assets")
+    assert calls.pop(0) == ("image", "offline-assets")
     assert calls[0] == ("run", "--rm", "--no-deps", "etl", "osm-cache")
     assert calls[1] == ("run", "--rm", "--no-deps", "etl", "offline-streets")
     assert calls[2][:-1] == ("run", "--rm", "--no-deps", "-T", "offline-assets", "--date")
     datetime.strptime(calls[2][-1], "%d%m%Y")
     assert len(calls) == 3
     assert (tmp_path / "offline-assets.last-success").exists() is not fails
+
+
+@pytest.mark.parametrize("state", ["present", "missing", "unmounted", "daemon down"])
+def test_missing_image_is_built_from_the_mounted_context(tmp_path, monkeypatch, state):
+    monkeypatch.setattr(module, "ROOT", tmp_path)
+    monkeypatch.setenv("COMPASS_HOST_REPOSITORY", "/host/compass")
+    context = tmp_path / "deploy/valhalla"
+    if state != "unmounted":
+        context.mkdir(parents=True)
+        (context / "Dockerfile").touch()
+    service = {"image": "local:1", "build": {"context": "/host/compass/deploy/valhalla",
+                                             "args": {"BASE_IMAGE": "base@sha256:0"}}}
+    monkeypatch.setattr(module, "compose", lambda *args, **kwargs: module.json.dumps(
+        {"services": {"offline-assets": service}}))
+    commands = []
+
+    def run(*args, **kwargs):
+        commands.append(args)
+        if state == "daemon down":
+            raise subprocess.CalledProcessError(1, args)
+        return "sha256:1" if state == "present" else ""
+
+    monkeypatch.setattr(module, "run", run)
+    if state == "unmounted":
+        with pytest.raises(RuntimeError, match="not mounted"):
+            module.ensure_image("offline-assets")
+    elif state == "daemon down":
+        with pytest.raises(subprocess.CalledProcessError):
+            module.ensure_image("offline-assets")
+    else:
+        module.ensure_image("offline-assets")
+    assert commands[0] == ("docker", "image", "ls", "--quiet", "local:1")
+    assert commands[1:] == ([("docker", "build", "--tag", "local:1", "--build-arg",
+                              "BASE_IMAGE=base@sha256:0", str(context))]
+                            if state == "missing" else [])
 
 
 @pytest.mark.parametrize("job", ["map", "offline-assets"])

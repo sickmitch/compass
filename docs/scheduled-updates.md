@@ -162,6 +162,12 @@ docker compose --profile routing up -d --no-deps --force-recreate --wait schedul
 docker compose logs -f scheduled-updates
 ```
 
+No permanent container uses the `offline-assets` image, so `docker image prune -a` deletes it. When it
+is missing, the scheduler builds it from `deploy/valhalla`, mounted read-only, with the image name and
+pinned base of the Compose file, and logs `Image … is missing: building it`. This needs access to the
+registry and the Ubuntu archive. An existing image is never rebuilt: after a change of its Dockerfile,
+run the build command above.
+
 The scheduler catches up automatically. For a manual execution if no job is running:
 
 ```bash
@@ -269,7 +275,7 @@ it copies the graph confirmed on the first host, verifies it and activates it li
 
 ## Compose integration and privileges
 
-The scheduler mounts the Compose file, private .env and two Valhalla scripts individually and read-only under `/workspace`. It also mounts the Docker socket. It discovers
+The scheduler mounts the Compose file, private .env, two Valhalla scripts and `deploy/valhalla` individually and read-only under `/workspace`. It also mounts the Docker socket. It discovers
 the host repository path through its own container mounts so sibling Compose jobs resolve
 bind mounts correctly even when the project moves to a different host directory. Keep the
 standard container hostname (Docker container ID); do not override it. The Compose file
