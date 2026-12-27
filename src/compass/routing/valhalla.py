@@ -104,7 +104,8 @@ class ValhallaRoutingAdapter:
             ],
             "costing": request.costing,
             "units": "kilometers",
-            "verbose": True,
+            # A verbose answer rebuilds every path to add details that nobody reads here.
+            "verbose": False,
             "shape_format": "no_shape",
         }
 
@@ -527,41 +528,21 @@ def _parse_matrix(
         if units != "kilometers":
             raise RoutingProviderError("Valhalla matrix units must be kilometers")
         algorithm = _string(payload["algorithm"], "algorithm")
-        rows = _list(payload["sources_to_targets"], "sources_to_targets")
-        if len(rows) != source_count:
-            raise RoutingProviderError("Valhalla matrix source dimension is invalid")
-
-        parsed_rows: list[tuple[MatrixCost | None, ...]] = []
-        for source_index, row_value in enumerate(rows):
-            row = _list(row_value, f"sources_to_targets[{source_index}]")
-            if len(row) != target_count:
-                raise RoutingProviderError("Valhalla matrix target dimension is invalid")
-            parsed_row: list[MatrixCost | None] = []
-            for target_index, cell_value in enumerate(row):
-                field = f"sources_to_targets[{source_index}][{target_index}]"
-                cell = _mapping(cell_value, field)
-                if _integer(cell["from_index"], f"{field}.from_index") != source_index:
-                    raise RoutingProviderError(f"{field}.from_index is invalid")
-                if _integer(cell["to_index"], f"{field}.to_index") != target_index:
-                    raise RoutingProviderError(f"{field}.to_index is invalid")
-                distance = cell.get("distance")
-                duration = cell.get("time")
-                if distance is None and duration is None:
-                    parsed_row.append(None)
-                elif distance is None or duration is None:
-                    raise RoutingProviderError(
-                        f"{field} must contain both distance and time or neither"
-                    )
-                else:
-                    parsed_row.append(
-                        MatrixCost(
-                            distance_meters=_number(distance, f"{field}.distance") * 1000,
-                            duration_seconds=_number(duration, f"{field}.time"),
-                        )
-                    )
-            parsed_rows.append(tuple(parsed_row))
+        costs = _mapping(payload["sources_to_targets"], "sources_to_targets")
+        durations = _matrix_rows(costs["durations"], "durations", source_count, target_count)
+        distances = _matrix_rows(costs["distances"], "distances", source_count, target_count)
         return MatrixResult(
-            costs=tuple(parsed_rows),
+            costs=tuple(
+                tuple(
+                    _matrix_cost(distance, duration, f"[{source_index}][{target_index}]")
+                    for target_index, (distance, duration) in enumerate(
+                        zip(distance_row, duration_row, strict=True)
+                    )
+                )
+                for source_index, (distance_row, duration_row) in enumerate(
+                    zip(distances, durations, strict=True)
+                )
+            ),
             provider="valhalla",
             algorithm=algorithm,
         )
@@ -569,6 +550,29 @@ def _parse_matrix(
         raise RoutingProviderError(
             f"Valhalla matrix response is missing {error.args[0]}"
         ) from error
+
+
+def _matrix_rows(value: Any, field: str, source_count: int, target_count: int) -> list[list[Any]]:
+    rows = _list(value, field)
+    if len(rows) != source_count:
+        raise RoutingProviderError(f"Valhalla matrix source dimension is invalid in {field}")
+    for index, row in enumerate(rows):
+        if len(_list(row, f"{field}[{index}]")) != target_count:
+            raise RoutingProviderError(f"Valhalla matrix target dimension is invalid in {field}")
+    return rows
+
+
+def _matrix_cost(distance: Any, duration: Any, position: str) -> MatrixCost | None:
+    if distance is None and duration is None:
+        return None
+    if distance is None or duration is None:
+        raise RoutingProviderError(
+            f"Valhalla matrix cell {position} must contain both distance and time or neither"
+        )
+    return MatrixCost(
+        distance_meters=_number(distance, f"distances{position}") * 1000,
+        duration_seconds=_number(duration, f"durations{position}"),
+    )
 
 
 def _parse_maneuver(value: Mapping[str, Any], index: int, *, leg_index: int = 0) -> Maneuver:

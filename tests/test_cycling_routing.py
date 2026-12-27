@@ -48,9 +48,7 @@ def test_valhalla_bicycle_waypoints_and_matrix_keep_mode_without_auto_options():
             return httpx.Response(200, json=fixture)
         assert request.url.path == "/sources_to_targets"
         return httpx.Response(200, json={
-            "sources_to_targets": [[{
-                "from_index": 0, "to_index": 0, "distance": 1.2, "time": 300,
-            }]],
+            "sources_to_targets": {"durations": [[300]], "distances": [[1.2]]},
             "units": "kilometers",
             "algorithm": "costmatrix",
         })

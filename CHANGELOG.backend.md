@@ -7,6 +7,17 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- One log line for each CNG, LPG or mixed plan with the time and the number of matrices of each phase,
+  without positions. `scripts/bench-routing.py` measures the router alone
+  ([load testing](docs/load-testing.md#find-where-the-time-goes)).
+
+### Changed
+
+- Valhalla no longer rebuilds the path of every matrix cell, whose details the API ignored. The costs are
+  the same.
+
 ## [0.14.1] - 2026-12-27
 
 ### Fixed

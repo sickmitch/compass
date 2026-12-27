@@ -1,3 +1,5 @@
+import logging
+import time
 from dataclasses import replace
 from datetime import timedelta
 
@@ -63,6 +65,8 @@ from compass.routing.domain import (
     WaypointRoute,
 )
 
+LOGGER = logging.getLogger("compass.predictive")
+
 
 async def evaluate_predictive_cng_candidates(
     session: Session,
@@ -83,6 +87,7 @@ async def evaluate_predictive_cng_candidates(
 ) -> PredictiveCandidatesResult:
     if dwell_seconds_per_refueling_stop < 0:
         raise ValueError("refuelling dwell must not be negative")
+    started = time.perf_counter()
     reserve_fuel = request.reserve_fuel
     if reserve_fuel is not None and mixed_fuel_policy is None:
         raise ValueError("a reserve fuel requires its policy")
@@ -99,6 +104,7 @@ async def evaluate_predictive_cng_candidates(
         base_route = await provider.route(network_request.corridor_request.route)
     remaining_route_km = base_route.distance_meters / 1_000
     destination_reachable = remaining_route_km <= first_usable_range_km
+    routed = time.perf_counter()
 
     if destination_reachable:
         network = _skipped_network_result(
@@ -123,6 +129,7 @@ async def evaluate_predictive_cng_candidates(
             mandatory_waypoints=mandatory_waypoints,
         )
         enrichments = {}
+    detoured = time.perf_counter()
     waypoint_dwell: tuple[float, ...] = ()
     if reserve_fuel is not None and reserve_fuel.refuel_waypoint_indexes:
         network, waypoint_dwell = _with_waypoint_dwell(
@@ -311,6 +318,20 @@ async def evaluate_predictive_cng_candidates(
     else:
         suggestion_state = "no_complete_itinerary"
 
+    LOGGER.info(
+        "plan computed: %s %s in %.2f s, route %.2f s, detours of %d stations %.2f s with "
+        "%d matrices, stops among %d stations %.2f s with %d matrices",
+        network_request.corridor_request.fuel_type.value,
+        suggestion_state,
+        time.perf_counter() - started,
+        routed - started,
+        network.metrics.matrix_candidate_count,
+        detoured - routed,
+        network.metrics.matrix_calls,
+        len(network.candidates),
+        time.perf_counter() - detoured,
+        matrix_stats.calls,
+    )
     return PredictiveCandidatesResult(
         suggestion_state=suggestion_state,
         range_basis=PredictiveRangeBasis(

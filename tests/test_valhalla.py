@@ -588,7 +588,7 @@ def test_matrix_translates_request_and_preserves_unreachable_pairs() -> None:
             "costing": "auto",
             "costing_options": {"auto": {"speed_types": ["constrained", "freeflow"]}},
             "units": "kilometers",
-            "verbose": True,
+            "verbose": False,
             "shape_format": "no_shape",
         }
         return httpx.Response(
@@ -596,22 +596,10 @@ def test_matrix_translates_request_and_preserves_unreachable_pairs() -> None:
             json={
                 "algorithm": "costmatrix",
                 "units": "kilometers",
-                "sources_to_targets": [
-                    [
-                        {
-                            "from_index": 0,
-                            "to_index": 0,
-                            "distance": 12.345,
-                            "time": 678,
-                        },
-                        {
-                            "from_index": 0,
-                            "to_index": 1,
-                            "distance": None,
-                            "time": None,
-                        },
-                    ]
-                ],
+                "sources_to_targets": {
+                    "durations": [[678, None]],
+                    "distances": [[12.345, None]],
+                },
             },
         )
 
@@ -648,16 +636,7 @@ def test_matrix_applies_hard_highway_exclusion() -> None:
             json={
                 "algorithm": "costmatrix",
                 "units": "kilometers",
-                "sources_to_targets": [
-                    [
-                        {
-                            "from_index": 0,
-                            "to_index": 0,
-                            "distance": 1.0,
-                            "time": 60.0,
-                        }
-                    ]
-                ],
+                "sources_to_targets": {"durations": [[60]], "distances": [[1.0]]},
             },
         )
 
@@ -723,41 +702,29 @@ def test_matrix_reports_uncorrelatable_locations_separately() -> None:
 
 
 @pytest.mark.parametrize(
-    ("payload", "message"),
+    ("changes", "message"),
     [
-        (
-            {
-                "algorithm": "costmatrix",
-                "units": "miles",
-                "sources_to_targets": [[]],
-            },
-            "units",
-        ),
-        (
-            {
-                "algorithm": "costmatrix",
-                "units": "kilometers",
-                "sources_to_targets": [
-                    [{"from_index": 1, "to_index": 0, "distance": 1, "time": 2}]
-                ],
-            },
-            "from_index",
-        ),
-        (
-            {
-                "algorithm": "costmatrix",
-                "units": "kilometers",
-                "sources_to_targets": [
-                    [{"from_index": 0, "to_index": 0, "distance": 1, "time": None}]
-                ],
-            },
-            "both distance and time",
-        ),
+        ({"units": "miles"}, "units"),
+        ({"sources_to_targets": None}, "sources_to_targets"),
+        ({"sources_to_targets": [[{"from_index": 0, "to_index": 0}]]}, "sources_to_targets"),
+        ({"sources_to_targets": {"durations": [[2]]}}, "distances"),
+        ({"sources_to_targets": {"durations": [[2]], "distances": [[1]] * 2}}, "source dimension"),
+        ({"sources_to_targets": {"durations": [[2, 3]], "distances": [[1]]}}, "target dimension"),
+        ({"sources_to_targets": {"durations": [None], "distances": [[1]]}}, "durations"),
+        ({"sources_to_targets": {"durations": [[None]], "distances": [[1]]}},
+         "both distance and time"),
+        ({"sources_to_targets": {"durations": [["2"]], "distances": [[1]]}}, "durations"),
     ],
 )
 def test_matrix_rejects_malformed_success_response(
-    payload: dict[str, object], message: str
+    changes: dict[str, object], message: str
 ) -> None:
+    payload = {
+        "algorithm": "costmatrix",
+        "units": "kilometers",
+        "sources_to_targets": {"durations": [[2]], "distances": [[1]]},
+        **changes,
+    }
     adapter, client = _adapter(
         httpx.MockTransport(lambda _request: httpx.Response(200, json=payload))
     )
@@ -782,16 +749,7 @@ def test_matrix_rejects_non_finite_costs(value: float) -> None:
             {
                 "algorithm": "costmatrix",
                 "units": "kilometers",
-                "sources_to_targets": [
-                    [
-                        {
-                            "from_index": 0,
-                            "to_index": 0,
-                            "distance": value,
-                            "time": 2,
-                        }
-                    ]
-                ],
+                "sources_to_targets": {"durations": [[2]], "distances": [[value]]},
             },
             source_count=1,
             target_count=1,

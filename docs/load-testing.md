@@ -55,3 +55,23 @@ private `.env` for the duration of the test, recreate the API, then restore them
 Add numbered accounts (`COMPASS_STRESS_USERNAME_2`, ...) instead of raising the account limits when
 possible. The capacity of the API processes is in
 [deployment](deployment.md#capacity-of-the-api-processes).
+
+## Find where the time goes
+
+The API logs one line for each plan, without any position: the total time, then the time and the
+number of matrices spent on the detours and on the costs between stations.
+
+```bash
+docker compose logs --since 10m --no-log-prefix api | grep 'plan computed'
+```
+
+`scripts/bench-routing.py` measures Valhalla alone. It asks for the matrices of one long plan, first
+one at a time and then several together, and takes about a minute. Run it while nobody else plans a
+trip:
+
+```bash
+docker compose exec -T api python - < scripts/bench-routing.py
+```
+
+More matrices at a time help until they reach the CPUs of the router. When a higher number is no
+faster, the CPUs are the limit.

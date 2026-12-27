@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import AsyncIterator
 from datetime import datetime
 from types import SimpleNamespace
@@ -365,6 +366,27 @@ def test_predictive_planner_builds_complete_multi_refuel_chain(
     assert result.reachability.itinerary_search_labels >= 3
     assert network_calls == 1
     assert base_route_calls == 1
+
+
+def test_each_plan_logs_its_phases_without_positions(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("INFO", logger="compass.predictive"):
+        _evaluate(
+            monkeypatch,
+            remaining_km=65,
+            reserve_km=30,
+            effective_range_km=100,
+            network_result=_network_result((20_000, 80_000, 140_000)),
+        )
+
+    [line] = [item.getMessage() for item in caplog.records if item.name == "compass.predictive"]
+    numbers = r"[\d.]+"
+    assert re.fullmatch(
+        rf"plan computed: cng suggested in {numbers} s, route {numbers} s, detours of \d+ stations "
+        rf"{numbers} s with \d+ matrices, stops among 3 stations {numbers} s with 1 matrices",
+        line,
+    )
 
 
 def test_later_station_opening_check_includes_previous_refuelling_dwell(
