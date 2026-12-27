@@ -77,7 +77,10 @@ def identity_server(requests, *, action="/realms/compass/login?session=1"):
         if path.endswith("/login"):
             form = parse_qs(request.content.decode())
             if form["password"] != ["synthetic-1"]:
-                return httpx.Response(200, html="<p>Invalid</p>")
+                return httpx.Response(200, html=(
+                    '<h1 id="kc-page-title">Sign in</h1><span id="input-error" class="x">'
+                    f'Invalid &amp; refused {form["password"][0]}</span>'
+                ))
             state = next(r for r in requests if r.url.path.endswith("/auth")).url.params["state"]
             return httpx.Response(302, headers={
                 "Location": f"org.compass.cng.oauth:/callback?state={state}&code=one-time",
@@ -116,7 +119,8 @@ def test_login_uses_pkce_and_signs_out(stress):
 
 
 @pytest.mark.parametrize(("overrides", "action", "message"), [
-    ({"COMPASS_STRESS_PASSWORD": "wrong"}, "/realms/compass/login", "login refused"),
+    ({"COMPASS_STRESS_PASSWORD": "wrong"}, "/realms/compass/login",
+     r"login refused.*HTTP 200: Sign in; Invalid & refused \*\*\*"),
     ({}, "https://elsewhere.invalid/login", "no usable login form"),
 ])
 def test_login_failures_never_leak_credentials(stress, overrides, action, message):
@@ -133,6 +137,15 @@ def test_login_failures_never_leak_credentials(stress, overrides, action, messag
         asyncio.run(run())
     assert target.accounts[0].password not in str(failure.value)
     assert all(request.url.host == "id.example.invalid" for request in requests)
+
+
+def test_login_names_the_pending_action(stress):
+    response = httpx.Response(
+        200, html="<h1 id='x'>Hidden</h1>", request=httpx.Request(
+            "GET", ISSUER + "/login-actions/required-action?execution=UPDATE_PROFILE&tab_id=one"),
+    )
+    account = stress.load_target(environment()).accounts[0]
+    assert stress.refusal_reason(response, account) == "UPDATE_PROFILE"
 
 
 @pytest.mark.parametrize("users", [5, 15, 30, 60, 120])
