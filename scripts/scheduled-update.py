@@ -186,7 +186,32 @@ def refresh_osm_for_graph() -> None:
               flush=True)
 
 
+def ensure_image(service: str) -> None:
+    """Build a local image that is missing, for example after `docker image prune -a`."""
+    config = json.loads(compose("config", "--format", "json", capture=True))
+    definition = config["services"][service]
+    image = definition["image"]
+    # An empty list means a missing image; a daemon failure raises instead.
+    if run("docker", "image", "ls", "--quiet", image):
+        return
+    build = definition["build"]
+    # Compose names the context by its path on the host. Only this folder is mounted here.
+    context = ROOT / Path(build["context"]).relative_to(os.environ["COMPASS_HOST_REPOSITORY"])
+    if not (context / "Dockerfile").is_file():
+        raise RuntimeError(f"{image} is missing and {context} is not mounted; recreate the "
+                           f"scheduler or run `docker compose build {service}` on the host")
+    print(f"Image {image} is missing: building it", flush=True)
+    arguments = [part for name, value in build.get("args", {}).items()
+                 for part in ("--build-arg", f"{name}={value}")]
+    # This image has no buildx plugin; the Dockerfile needs no BuildKit feature.
+    run("docker", "build", "--tag", image, *arguments, str(context),
+        env=dict(os.environ, DOCKER_BUILDKIT="0"), capture=False)
+    print(f"Image {image} built", flush=True)
+
+
 def update_offline_assets() -> datetime:
+    # The only image that no permanent container keeps from being pruned.
+    ensure_image("offline-assets")
     refresh_osm_for_graph()
     # Streets and localities come from the same snapshot as the graph; reused when current.
     compose("run", "--rm", "--no-deps", "etl", "offline-streets")
@@ -434,7 +459,9 @@ def execute(job: str, source_volume: str | None = None) -> None:
             except ShutdownRequested:
                 raise
             except Exception as error:
-                print(f"{current} update failed: {type(error).__name__}; see job logs", flush=True)
+                # A RuntimeError here is our own message; other errors were logged by their command.
+                detail = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+                print(f"{current} update failed: {detail}; see job logs", flush=True)
                 errors.append(error)
         if errors:
             raise errors[0]

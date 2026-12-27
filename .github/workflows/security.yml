@@ -450,6 +450,23 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      - name: Check that the scheduler rebuilds a missing offline image
+        if: always() && steps.build.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export COMPASS_DOCKER_SOCKET=/var/run/docker.sock
+          cp .env.example .env
+          compose=(docker compose --env-file .env -f compose.yaml --profile '*')
+          image=$("${compose[@]}" config --format json | jq -er '.services["offline-assets"].image')
+          docker image rm --force "$image"
+          "${compose[@]}" run --rm --no-deps -T --entrypoint python3 scheduled-updates -c '
+          import runpy
+          scheduler = runpy.run_path("/opt/compass/scheduled-update.py")
+          scheduler["initialize"]()
+          scheduler["ensure_image"]("offline-assets")
+          '
+          docker run --rm --network none --entrypoint sh "$image" -c 'command -v valhalla_service'
       - name: Scan the configured PostGIS image
         if: always() && steps.build.outcome == 'success'
         shell: bash

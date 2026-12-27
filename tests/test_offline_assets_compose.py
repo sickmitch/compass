@@ -107,6 +107,11 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
     env_mount, = [m for m in scheduler["volumes"] if m["target"] == "/workspace/config/env"]
     assert env_mount["source"] == str(project / "config/env")
     assert env_mount["read_only"]
+    # The scheduler finds the build context of a missing image below its own /workspace.
+    context = Path(worker["build"]["context"]).relative_to(project)
+    build, = [m for m in scheduler["volumes"] if m["target"] == str(Path("/workspace") / context)]
+    assert build["source"] == worker["build"]["context"]
+    assert build["read_only"]
     socket = next(m for m in scheduler["volumes"] if m["target"] == "/var/run/docker.sock")
     # Compose v2 omits the false boolean from normalized long-form bind options.
     assert socket["type"] == "bind"

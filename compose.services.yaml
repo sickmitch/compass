@@ -437,6 +437,8 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Lets the scheduler rebuild the offline-assets image when it is missing.
+      - ./deploy/valhalla:/workspace/deploy/valhalla:ro
       - ./tools/build-valhalla-graph.py:/workspace/tools/build-valhalla-graph.py:ro
       - ./tools/valhalla-datasets.py:/workspace/tools/valhalla-datasets.py:ro
       - ./tools/configure-valhalla-runtime.py:/workspace/tools/configure-valhalla-runtime.py:ro

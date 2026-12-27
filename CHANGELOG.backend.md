@@ -7,6 +7,13 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- The scheduler builds the `offline-assets` image when it is missing, for example after
+  `docker image prune -a`, instead of failing every weekly attempt
+  ([details](docs/scheduled-updates.md#enable-and-validate-on-the-server)). Deploy the matching Compose
+  files with the scheduler image: they mount `deploy/valhalla` read-only.
+
 ## [0.13.0] - 2026-12-26
 
 ### Changed

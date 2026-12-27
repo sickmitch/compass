@@ -89,6 +89,7 @@ def test_production_service_boundaries(bind_address):
         "/workspace/compose.yaml", "/workspace/compose.services.yaml", "/workspace/.env",
         "/workspace/tools/valhalla-datasets.py", "/workspace/tools/configure-valhalla-runtime.py",
         "/workspace/tools/build-valhalla-graph.py", "/workspace/config/env",
+        "/workspace/deploy/valhalla",
     }
     for volume in scheduler["volumes"]:
         if volume["target"].startswith("/workspace/"):
