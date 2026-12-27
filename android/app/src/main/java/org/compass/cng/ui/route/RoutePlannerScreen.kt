@@ -110,7 +110,7 @@ import org.compass.cng.ui.settings.SettingsBody
 import org.compass.cng.ui.settings.SettingsList
 import org.compass.cng.ui.settings.SettingsNote
 import org.compass.cng.ui.theme.CompassButton
-import org.compass.cng.ui.theme.CompassTextButton
+import org.compass.cng.ui.theme.CompassDialogActions
 
 internal val LocalPlanningFuel = staticCompositionLocalOf { FuelType.CNG }
 
@@ -170,9 +170,11 @@ fun RoutePlannerScreen(
             onDismissRequest = { exitConfirmationVisible = false },
             title = { Text("Annullare il viaggio?") },
             text = { Text("Il percorso calcolato verrà chiuso e tornerai alla mappa. Partenza e destinazione restano impostate.") },
-            confirmButton = { CompassButton(onClick = leaveTrip) { Text("Torna alla mappa") } },
-            dismissButton = {
-                CompassTextButton(onClick = { exitConfirmationVisible = false }) { Text("Continua a modificare") }
+            confirmButton = {
+                CompassDialogActions(
+                    "Torna alla mappa", leaveTrip,
+                    "Continua a modificare", { exitConfirmationVisible = false },
+                )
             },
         )
     }
@@ -206,16 +208,13 @@ fun RoutePlannerScreen(
                 }
             },
             confirmButton = {
-                CompassButton(
-                    onClick = { viewModel.confirmActiveFuelChange(full, remaining) },
-                    enabled = !state.isBusy && remaining.isNotBlank() &&
+                CompassDialogActions(
+                    "Ricalcola", { viewModel.confirmActiveFuelChange(full, remaining) },
+                    "Annulla", viewModel::cancelActiveFuelChange,
+                    confirmEnabled = !state.isBusy && remaining.isNotBlank() &&
                         (change.fullRangeKm != null || full.isNotBlank()),
-                ) { Text("Ricalcola") }
-            },
-            dismissButton = {
-                CompassTextButton(onClick = viewModel::cancelActiveFuelChange, enabled = !state.isBusy) {
-                    Text("Annulla")
-                }
+                    dismissEnabled = !state.isBusy,
+                )
             },
         )
     }
@@ -237,8 +236,12 @@ fun RoutePlannerScreen(
             onDismissRequest = viewModel::dismissParkingDialog,
             title = { Text("Sostituire il parcheggio?") },
             text = { Text("Il parcheggio già salvato verrà sostituito con questa posizione.") },
-            confirmButton = { CompassButton(onClick = viewModel::confirmReplaceParking) { Text("Sostituisci") } },
-            dismissButton = { CompassTextButton(onClick = viewModel::dismissParkingDialog) { Text("Annulla") } },
+            confirmButton = {
+                CompassDialogActions(
+                    "Sostituisci", viewModel::confirmReplaceParking,
+                    "Annulla", viewModel::dismissParkingDialog,
+                )
+            },
         )
     }
     state.parkingNotice?.let { notice ->
@@ -277,18 +280,12 @@ fun RoutePlannerScreen(
                 )
             },
             confirmButton = {
-                CompassButton(onClick = viewModel::confirmHighwayRoute) {
-                    Text("Usa autostrada")
-                }
-            },
-            dismissButton = {
-                CompassTextButton(
-                    onClick = viewModel::recalculateWithoutHighways,
-                    enabled = cngAvailable || (state.selectedItineraryRoute == null &&
+                CompassDialogActions(
+                    "Usa autostrada", viewModel::confirmHighwayRoute,
+                    "Ricalcola senza", viewModel::recalculateWithoutHighways,
+                    dismissEnabled = cngAvailable || (state.selectedItineraryRoute == null &&
                         (state.selectedRoute == null || manualFuelAvailable)),
-                ) {
-                    Text("Ricalcola senza")
-                }
+                )
             },
         )
     }

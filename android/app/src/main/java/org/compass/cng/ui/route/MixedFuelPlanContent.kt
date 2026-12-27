@@ -29,6 +29,7 @@ import org.compass.cng.domain.model.MixedFuelStop
 import org.compass.cng.domain.model.PredictiveCngSuggestion
 import org.compass.cng.ui.map.RouteMap
 import org.compass.cng.ui.theme.CompassButton
+import org.compass.cng.ui.theme.CompassDialogActions
 import org.compass.cng.ui.theme.CompassButtonProgress
 import org.compass.cng.ui.theme.CompassButtonRow
 import org.compass.cng.ui.theme.CompassIconBadge
@@ -40,7 +41,6 @@ import org.compass.cng.ui.theme.CompassOutlinedButton
 import org.compass.cng.ui.theme.CompassPaddedCard
 import org.compass.cng.ui.theme.CompassScreenPadding
 import org.compass.cng.ui.theme.CompassSheetActions
-import org.compass.cng.ui.theme.CompassTextButton
 import org.compass.cng.ui.theme.CompassTitleBlock
 
 /** Asks for the reserve fuel left in this trip. The answer is an estimate and is never saved. */
@@ -63,7 +63,7 @@ internal fun ReserveFuelDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.mixed_fuel_dialog_title, gas.abbreviation)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(
                     stringResource(
                         if (plansStops) R.string.mixed_fuel_dialog_body else R.string.mixed_fuel_dialog_body_direct,
@@ -81,6 +81,8 @@ internal fun ReserveFuelDialog(
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (!hasProfile) {
                     Text(
@@ -93,13 +95,13 @@ internal fun ReserveFuelDialog(
             }
         },
         confirmButton = {
-            CompassButton(
-                onClick = onConfirm,
-                enabled = online && hasProfile && remainingInput.isNotBlank(),
-            ) { Text(stringResource(R.string.mixed_fuel_search)) }
-        },
-        dismissButton = {
-            CompassTextButton(onClick = onDismiss) { Text(stringResource(R.string.mixed_fuel_edit_inputs)) }
+            CompassDialogActions(
+                confirmLabel = stringResource(R.string.mixed_fuel_search),
+                onConfirm = onConfirm,
+                confirmEnabled = online && hasProfile && remainingInput.isNotBlank(),
+                dismissLabel = stringResource(R.string.mixed_fuel_edit_inputs),
+                onDismiss = onDismiss,
+            )
         },
     )
 }

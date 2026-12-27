@@ -287,7 +287,7 @@ internal fun ConfigurePredictiveContent(
                         CompassButton(
                             onClick = onSaveVehicleProfile,
                             modifier = Modifier.weight(1f),
-                        ) { Text("Salva modifiche", maxLines = 1) }
+                        ) { Text("Salva modifiche") }
                     }
                 }
             }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +17,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.awaitCancellation
+import org.compass.cng.ui.theme.CompassTextButton
 
 @Composable
 fun ClientUpdateDialog(viewModel: ClientUpdateViewModel, allowed: Boolean) {
@@ -67,12 +67,12 @@ fun ClientUpdateDialog(viewModel: ClientUpdateViewModel, allowed: Boolean) {
             }
         },
         confirmButton = {
-            if (!state.downloading) TextButton(onClick = {
+            if (!state.downloading) CompassTextButton(onClick = {
                 if (state.ready) install() else viewModel.download()
             }) { Text(if (state.ready) "Installa" else if (state.error != null) "Riprova" else "Sì") }
         },
         dismissButton = {
-            if (!state.downloading) TextButton(onClick = viewModel::dismiss) { Text("Non ora") }
+            if (!state.downloading) CompassTextButton(onClick = viewModel::dismiss) { Text("Non ora") }
         },
     )
 }

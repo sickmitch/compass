@@ -525,13 +525,14 @@ fun CompassChoiceTile(
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Text(
                 label,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
+                textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

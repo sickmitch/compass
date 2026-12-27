@@ -86,16 +86,16 @@ internal fun VoiceSettings(licensesExpanded: Boolean, onToggleLicenses: () -> Un
                 else {
                     LinearProgressIndicator(progress = { percent / 100f }, modifier = progressModifier)
                     SettingsNote("Download · $percent%", Modifier.padding(horizontal = 12.dp))
-                    CompassTextButton(onClick = controller::cancel) { Text("Annulla download") }
+                    CompassTextButton(onClick = controller::cancel, modifier = Modifier.fillMaxWidth()) { Text("Annulla download") }
                 }
             } else {
                 if (!state.hasModel) {
-                    CompassButton(onClick = { consent = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                    CompassButton(onClick = { consent = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                         Text("Scarica modello")
                     }
                 }
                 if (state.hasModel || state.hasLegacyModel) {
-                    CompassTextButton(onClick = controller::removeModel) {
+                    CompassTextButton(onClick = controller::removeModel, modifier = Modifier.fillMaxWidth()) {
                         Text(if (state.hasModel) "Rimuovi modelli scaricati" else "Rimuovi vecchio modello")
                     }
                 }
@@ -109,7 +109,9 @@ internal fun VoiceSettings(licensesExpanded: Boolean, onToggleLicenses: () -> Un
             SettingsRow("Microfono", if (granted) "Accesso consentito" else "Consenti accesso",
                 Icons.Rounded.Mic, onClick = managePermission)
             if (!granted) {
-                CompassTextButton(onClick = { context.openAppPermissions() }) { Text("Permessi Android") }
+                CompassTextButton(onClick = { context.openAppPermissions() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Permessi Android")
+                }
             }
             SettingsDivider()
             SettingsAccordionRow(
@@ -126,8 +128,8 @@ internal fun VoiceSettings(licensesExpanded: Boolean, onToggleLicenses: () -> Un
         onDismissRequest = { consent = false },
         title = { Text("Scaricare il modello vocale?") },
         text = { Text("Il download usa circa 174 MB da Hugging Face e GitHub e può consumare dati mobili.") },
-        confirmButton = { TextButton(onClick = { consent = false; controller.download() }) { Text("Scarica") } },
-        dismissButton = { TextButton(onClick = { consent = false }) { Text("Annulla") } },
+        confirmButton = { CompassTextButton(onClick = { consent = false; controller.download() }) { Text("Scarica") } },
+        dismissButton = { CompassTextButton(onClick = { consent = false }) { Text("Annulla") } },
     )
 }
 
