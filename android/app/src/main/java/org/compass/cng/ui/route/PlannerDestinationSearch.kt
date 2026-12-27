@@ -57,7 +57,6 @@ import org.compass.cng.domain.model.DestinationSuggestion
 import org.compass.cng.domain.model.ResolvedDestination
 import org.compass.cng.ui.theme.CompassButton
 import org.compass.cng.ui.theme.CompassOutlinedButton
-import org.compass.cng.ui.theme.CompassTextButton
 
 @Composable
 internal fun DestinationSearchContent(

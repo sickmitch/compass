@@ -30,6 +30,7 @@ import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.SelectedCngStop
 import org.compass.cng.ui.theme.CompassTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -52,6 +53,13 @@ class MixedFuelScreensTest {
         }
         compose.onNodeWithText("Il solo GPL non basta").assertIsDisplayed()
         compose.onNodeWithText("Cerca un piano").assertIsNotEnabled()
+        // The two answers share a row with the same size, dismiss first.
+        val confirm = compose.onNodeWithText("Cerca un piano").fetchSemanticsNode().boundsInRoot
+        val dismiss = compose.onNodeWithText("Modifica").fetchSemanticsNode().boundsInRoot
+        assertEquals(dismiss.top, confirm.top, 1f)
+        assertEquals(dismiss.size.width, confirm.size.width, 1f)
+        assertEquals(dismiss.size.height, confirm.size.height, 1f)
+        assertTrue(dismiss.right < confirm.left)
         compose.onNodeWithText("Autonomia gasolio residua (km)").performTextInput("0")
         compose.onNodeWithText("Cerca un piano").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, confirmed) }

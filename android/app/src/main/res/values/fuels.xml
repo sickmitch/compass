@@ -34,7 +34,7 @@
     <string name="mixed_fuel_zero_allowed">Stima per questo viaggio, non viene salvata. Zero è ammesso.</string>
     <string name="mixed_fuel_needs_profile">Serve un profilo veicolo con autonomia e riserva %1$s.</string>
     <string name="mixed_fuel_search">Cerca un piano</string>
-    <string name="mixed_fuel_edit_inputs">Modifica parametri</string>
+    <string name="mixed_fuel_edit_inputs">Modifica</string>
     <string name="mixed_fuel_title">Proposta %1$s + %2$s</string>
     <string name="mixed_fuel_explanation">Usa prima %1$s e poi %2$s. Ogni sosta presume un pieno del solo carburante indicato.</string>
     <string name="mixed_fuel_distance">Circa %1$s da percorrere a %2$s.</string>

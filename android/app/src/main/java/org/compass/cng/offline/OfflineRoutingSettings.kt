@@ -20,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -59,9 +58,9 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
             title = { Text("Usare i dati mobili?") },
             text = { Text("Il download richiede circa ${prompt.bytes / (1024 * 1024)} MB.") },
             confirmButton = {
-                TextButton(enabled = !remote.busy, onClick = downloads::confirmMobileDownload) { Text("Scarica") }
+                CompassTextButton(enabled = !remote.busy, onClick = downloads::confirmMobileDownload) { Text("Scarica") }
             },
-            dismissButton = { TextButton(onClick = downloads::dismissMobileConfirmation) { Text("Annulla") } },
+            dismissButton = { CompassTextButton(onClick = downloads::dismissMobileConfirmation) { Text("Annulla") } },
         )
     }
     state.packages.firstOrNull { it.id == pendingRemoval }?.let { selected ->
@@ -70,7 +69,7 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
             title = { Text("Rimuovere ${selected.label}?") },
             text = { Text("Il pacchetto verrà eliminato dal telefono.") },
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
+                CompassTextButton(enabled = !busy, onClick = {
                     pendingRemoval = null
                     scope.launch {
                         controller.removePackage(selected.id)
@@ -78,7 +77,7 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                     }
                 }) { Text("Rimuovi") }
             },
-            dismissButton = { TextButton(onClick = { pendingRemoval = null }) { Text("Annulla") } },
+            dismissButton = { CompassTextButton(onClick = { pendingRemoval = null }) { Text("Annulla") } },
         )
     }
     SettingsBody {
@@ -94,7 +93,9 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                 SettingsRow("Catalogo da caricare")
             }
             SettingsDivider()
-            CompassTextButton(enabled = !busy, onClick = downloads::refreshCatalog) { Text("Aggiorna catalogo") }
+            CompassTextButton(enabled = !busy, onClick = downloads::refreshCatalog, modifier = Modifier.fillMaxWidth()) {
+                Text("Aggiorna catalogo")
+            }
         }
         if (remote.busy) {
             // A subscription update also makes the controller busy: show its import here, once.
@@ -136,7 +137,7 @@ internal fun OfflineRoutingSettings(scope: CoroutineScope) {
                         }, dataset.area != null).takeIf { dataset.usable },
                     ).joinToString("\n")
                     SettingsRow(dataset.label, detail, trailing = {
-                        TextButton(enabled = !busy, onClick = { pendingRemoval = dataset.id }) { Text("Rimuovi") }
+                        CompassTextButton(enabled = !busy, onClick = { pendingRemoval = dataset.id }) { Text("Rimuovi") }
                     })
                 }
             }
@@ -190,7 +191,7 @@ private fun AreaRow(
                 }
             }
         } else {
-            TextButton(enabled = enabled, onClick = { onSubscribe(true) }) { Text("Scarica") }
+            CompassTextButton(enabled = enabled, onClick = { onSubscribe(true) }) { Text("Scarica") }
         }
     })
 }

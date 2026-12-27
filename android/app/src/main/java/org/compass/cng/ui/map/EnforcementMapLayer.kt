@@ -11,7 +11,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +40,7 @@ import org.compass.cng.enforcement.EnforcementControl
 import org.compass.cng.enforcement.EnforcementMapState
 import org.compass.cng.enforcement.mapControls
 import org.compass.cng.navigation.NavigationLocation
+import org.compass.cng.ui.theme.CompassTextButton
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -227,8 +227,8 @@ internal fun EnforcementMapOverlay(mapView: MapView, state: EnforcementMapState,
                 append("L’assenza di icone non garantisce l’assenza di controlli.\n\n")
                 append(data?.attribution ?: "© OpenStreetMap contributors — ODbL 1.0")
             }) },
-            confirmButton = { TextButton(onClick = { details = false }) { Text("Chiudi") } },
-            dismissButton = { TextButton(onClick = {
+            confirmButton = { CompassTextButton(onClick = { details = false }) { Text("Chiudi") } },
+            dismissButton = { CompassTextButton(onClick = {
                 uriHandler.openUri("https://www.openstreetmap.org/copyright")
             }) { Text("Fonte e licenza") } })
     }

@@ -197,7 +197,7 @@ internal fun IntermediateStopPreviewContent(
         CompassSheetActions {
             CompassButtonRow {
                 CompassOutlinedButton(onClick = onChange, modifier = Modifier.weight(1f)) {
-                    Text("Cambia risultato", maxLines = 1)
+                    Text("Cambia risultato")
                 }
                 CompassButton(onClick = onChoose, modifier = Modifier.weight(1f)) {
                     Text("Scegli")
@@ -827,7 +827,7 @@ internal fun NavigationPreviewContent(
                 ) {
                     Icon(if (editSummary) Icons.Rounded.ExpandLess else Icons.Rounded.Edit, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (editSummary) "Chiudi modifica" else "Modifica", maxLines = 1)
+                    Text(if (editSummary) "Chiudi" else "Modifica")
                 }
                 CompassButton(
                     onClick = onStartNavigation,
@@ -835,7 +835,7 @@ internal fun NavigationPreviewContent(
                 ) {
                     Icon(Icons.Rounded.Navigation, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Avvia navigazione", maxLines = 1)
+                    Text("Avvia")
                 }
             }
         }
