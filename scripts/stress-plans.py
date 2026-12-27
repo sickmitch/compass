@@ -9,9 +9,11 @@ import argparse
 import asyncio
 import base64
 import hashlib
+import html
 import json
 import math
 import os
+import re
 import secrets
 import sys
 import time
@@ -112,6 +114,23 @@ class _LoginForm(HTMLParser):
             self._current = None
 
 
+def refusal_reason(response: httpx.Response, account: Account) -> str:
+    """What the identity server says on the page that is shown instead of the redirect."""
+    found = re.findall(
+        r"""<[^>]*(?:id="(?:input-error[^"]*|kc-error-message|kc-page-title)"|"""
+        r"""class="[^"]*kc-feedback-text[^"]*")[^>]*>(.*?)</(?:span|div|h1|h2|p)>""",
+        response.text, re.DOTALL,
+    )
+    texts = [" ".join(html.unescape(re.sub(r"<[^>]*>", " ", text)).split()) for text in found]
+    # Keycloak names a pending step, such as UPDATE_PROFILE, in the address of its page.
+    texts += parse_qs(urlsplit(str(response.url)).query).get("execution", []) \
+        if "required-action" in response.url.path else []
+    reason = "; ".join(dict.fromkeys(text for text in texts if text))[:300]
+    for private in (account.password, account.username):
+        reason = reason.replace(private, "***")
+    return reason or "no message"
+
+
 class Session:
     """One account signed in like the app: authorization code with PKCE S256."""
 
@@ -191,7 +210,9 @@ class Session:
         if not location.startswith(REDIRECT_URI):
             raise StressError(
                 "login refused: check the credentials and that the account has no pending "
-                "action, such as a second factor or a password change"
+                "action, such as a second factor or a password change. "
+                f"The server answered HTTP {response.status_code}: "
+                f"{refusal_reason(response, self._account)}"
             )
         answer = parse_qs(urlsplit(location).query)
         if answer.get("state") != [state] or "code" not in answer:
