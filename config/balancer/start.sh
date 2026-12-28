@@ -3,11 +3,12 @@ set -eu
 
 # Usage: start.sh api|valhalla|gateway
 # Node lists are host:port entries separated by spaces or commas.
+# VALHALLA_NODE_CALLS: calls that each router runs at once; auto or nothing sets no limit.
 role=${1:?}
 port=${BALANCER_PORT:-}
 config=$(mktemp /tmp/balancer.XXXXXX)
 
-servers() {
+servers() { # nodes, calls at once for each node
     number=0
     for node in $(printf '%s' "$1" | tr ',' ' '); do
         case $node in
@@ -16,7 +17,7 @@ servers() {
             *) echo "Missing port in node: $node" >&2; exit 1 ;;
         esac
         number=$((number + 1))
-        echo "    server node$number $node"
+        echo "    server node$number $node${2:+ maxconn $2}"
     done
     [ "$number" -gt 0 ] || { echo "No nodes configured for $role" >&2; exit 1; }
 }
@@ -76,6 +77,15 @@ EOF
             api_nodes package-nodes "${API_PACKAGE_NODES:-$API_NODES}"
             ;;
         valhalla)
+            calls=${VALHALLA_NODE_CALLS:-auto}
+            case $calls in
+                auto) calls= ;;
+                *[!0-9.]* | .* | *.*.*) echo "Invalid VALHALLA_NODE_CALLS: $calls" >&2; exit 1 ;;
+                # Part of a CPU adds a worker, as in valhalla-datasets.py.
+                *.*[1-9]*) calls=$((${calls%.*} + 1)) ;;
+                *) calls=${calls%.*} ;;
+            esac
+            [ "$calls" != 0 ] || { echo "VALHALLA_NODE_CALLS must be positive" >&2; exit 1; }
             cat <<EOF
 frontend valhalla
     no log
@@ -86,13 +96,19 @@ backend valhalla-nodes
     balance leastconn
     # Routing calls only read, so another node can answer one that a stopping node dropped.
     retry-on conn-failure empty-response
-    # The check waits behind the running calculations, and the API gives up on one after 60 seconds.
+    # A plan asks for many matrices at once and tells how long ago it began. They wait here, not in the
+    # router, so that short calls pass first and the oldest plan ends as early as possible.
+    http-request set-priority-class int(1) if { req.hdr(x-compass-plan-age) -m found }
+    http-request set-priority-offset req.hdr(x-compass-plan-age),neg if { req.hdr(x-compass-plan-age) -m found }
+    # As long as the API waits for a whole plan.
+    timeout queue 90s
+    # The check waits behind the running calculations.
     timeout check 60s
     option httpchk
     http-check send meth GET uri /status ver HTTP/1.1 hdr Host 127.0.0.1
     http-check expect status 200
 EOF
-            servers "${VALHALLA_NODES:?}"
+            servers "${VALHALLA_NODES:?}" "$calls"
             ;;
         gateway)
             forward valkey 6379 valkey:6379

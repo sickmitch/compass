@@ -141,6 +141,11 @@ The API and Valhalla read their own CPU quota at startup, so raising `API_CPUS` 
 `VALHALLA_RUNTIME_CPUS` is enough to add processes or threads. `API_WORKERS` and
 `VALHALLA_RUNTIME_THREADS` force a number instead.
 
+A routing worker keeps up to about 300 MB, and all of them share the pages of the map. Raise
+`VALHALLA_RUNTIME_MEMORY` together with `VALHALLA_RUNTIME_CPUS`, and recreate `valhalla-balancer` with
+`valhalla`, because it sends each router as many calls as it has workers
+([ADR 0043](adr/0043-parallel-route-costs.md)).
+
 On a larger host, let the interactive services use all of it. This prints limits for the private
 `.env`, after setting aside the memory of one nightly build:
 
@@ -225,6 +230,8 @@ recreate the API:
 | `DATABASE_POOLER_CONNECTIONS` | 60 | PostgreSQL connections that all API processes share |
 | `SECURITY_DATABASE_POOL_SIZE` | 2 | Connections of each process for the daily Google budget |
 | `VALHALLA_MAX_CONNECTIONS` | 100 | Simultaneous routing calls of each process; more wait |
+| `VALHALLA_MATRIX_CONCURRENCY` | 24 | Matrices that one plan asks for at once; 1 asks for them in turn |
+| `VALHALLA_NODE_CALLS` | routing CPUs | Calls that each router runs at once; more wait in the balancer, short ones first |
 | `API_LIMIT_CONCURRENCY` | 1000 | Open client connections of each process, idle ones included, before a 503 |
 | `SECURITY_CONCURRENCY` | 0 | Requests running at once on the whole server; 0 follows the live processes |
 | `SECURITY_CONCURRENCY_PER_PROCESS` | 8 | Requests that each live process adds |

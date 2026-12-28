@@ -70,6 +70,9 @@ def test_production_service_boundaries(bind_address):
     assert api["environment"]["SHARED_STATE_URL"] == "valkey://:CHANGE_ME@valkey:6379/0"
     assert api["environment"]["DATABASE_POOLER"] == "pgbouncer:6432"
     assert api["environment"]["VALHALLA_URL"] == "http://valhalla-balancer:8002"
+    assert float(services["valhalla-balancer"]["environment"]["VALHALLA_NODE_CALLS"]) == float(
+        services["valhalla"]["cpus"]
+    )
     assert services["etl"]["environment"]["VALHALLA_URL"] == "http://valhalla:8002"
     assert "DATABASE_POOLER" not in services["etl"]["environment"]
     valkey = services["valkey"]

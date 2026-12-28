@@ -259,8 +259,13 @@ def test_serve_execs_native_service_with_resolved_immutable_config(datasets, mon
     monkeypatch.setattr(datasets.os, "execvp", native)
     monkeypatch.setenv("server_threads", "3")
     monkeypatch.setenv("VALHALLA_RUNTIME_CACHE_BYTES", "268435456")
+    for name in ("MALLOC_MMAP_THRESHOLD_", "MALLOC_TRIM_THRESHOLD_"):
+        monkeypatch.setenv(name, "")  # Restored after the test.
+        monkeypatch.delenv(name)
     datasets.serve()
     assert len(calls) == 1
+    assert calls[0]["thor"]["clear_reserved_memory"] is True
+    assert datasets.os.environ["MALLOC_MMAP_THRESHOLD_"] == "4194304"
     runtime = calls[0]["mjolnir"]
     assert runtime["concurrency"] == 3
     assert runtime["tile_extract"] == str(folder / "valhalla_tiles.tar")

@@ -1,6 +1,7 @@
 # ADR 0042: Replicas and load distribution
 
-Status: Accepted. Extends [ADR 0041](0041-scalable-api-and-shared-state.md).
+Status: Accepted. Extends [ADR 0041](0041-scalable-api-and-shared-state.md). Extended by
+[ADR 0043](0043-parallel-route-costs.md).
 
 ## Context
 

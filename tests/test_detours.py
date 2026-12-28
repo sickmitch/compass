@@ -185,7 +185,8 @@ def test_network_service_batches_only_pruned_candidates_and_applies_inclusive_li
         )
     )
 
-    assert len(provider.matrix_calls) == 6
+    # Two for each of the three batches, and one for the trip without stops.
+    assert len(provider.matrix_calls) == 7
     assert all(
         len(call.sources) == 1 or len(call.targets) == 1
         for call in provider.matrix_calls
@@ -197,7 +198,7 @@ def test_network_service_batches_only_pruned_candidates_and_applies_inclusive_li
     assert result.metrics.eligible_candidate_count == 3
     assert result.metrics.excluded_by_range_count is None
     assert result.metrics.excluded_by_detour_count == 1
-    assert result.metrics.matrix_calls == 6
+    assert result.metrics.matrix_calls == 7
     assert result.metrics.matrix_fallback_splits == 0
     assert result.metrics.matrix_location_failures == 0
     assert result.metrics.base_route_calls == 1
@@ -335,11 +336,11 @@ def test_waypoint_detour_costs_keep_mandatory_stops_before_the_candidate(
         async def matrix(self, request: MatrixRequest) -> MatrixResult:
             self.requests.append(request)
             if request.sources == (waypoint,):
-                return MatrixResult(
-                    ((MatrixCost(400, 40), MatrixCost(1_000, 100)),),
-                    "valhalla",
-                    "fixture",
+                cost = (
+                    MatrixCost(1_000, 100) if request.targets == (destination,)
+                    else MatrixCost(400, 40)
                 )
+                return MatrixResult(((cost,),), "valhalla", "fixture")
             return MatrixResult(((MatrixCost(500, 50),),), "valhalla", "fixture")
 
     provider = Provider()
@@ -361,8 +362,10 @@ def test_waypoint_detour_costs_keep_mandatory_stops_before_the_candidate(
     assert evaluated.itinerary_leg_index == 1
     assert evaluated.distance_from_previous_waypoint_meters == 1_400
     assert evaluated.station_to_destination_distance_meters == 500
-    assert provider.requests[0].sources == (waypoint,)
-    assert provider.requests[1].targets == (destination,)
+    station = (Coordinate(candidate.latitude, candidate.longitude),)
+    assert {(request.sources, request.targets) for request in provider.requests} == {
+        ((waypoint,), (destination,)), ((waypoint,), station), (station, (destination,)),
+    }
 
 
 def test_network_service_skips_matrix_when_spatial_pruning_returns_no_candidates(
@@ -412,7 +415,7 @@ def test_network_service_isolates_bad_matrix_location_without_losing_batch(
         )
     )
 
-    assert result.metrics.matrix_calls == 12
+    assert result.metrics.matrix_calls == 13
     assert result.metrics.matrix_fallback_splits == 2
     assert result.metrics.matrix_location_failures == 1
     assert result.metrics.reachable_candidate_count == 3

@@ -378,7 +378,7 @@ async def nearest_fuel_stations(
             )
             result = await provider.matrix(MatrixRequest(
                 sources=(origin,), targets=targets, departure_at=now,
-                allow_highways=allow_highways,
+                allow_highways=allow_highways, urgent=True,
             ))
             costs[offset:offset + len(targets)] = result.costs[0]
     except RoutingError:

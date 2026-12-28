@@ -17,6 +17,7 @@ from compass.routing.domain import (
     RoutingProviderError,
     WaypointRoute,
 )
+from compass.routing.parallel import together
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,47 +124,25 @@ async def matrix_block(
     except MatrixLocationError:
         if len(sources) == 1 and len(targets) == 1:
             return ((None,),), MatrixStats(calls=1, location_failures=1)
-        if len(sources) >= len(targets) and len(sources) > 1:
-            split_at = len(sources) // 2
-            left, left_stats = await matrix_block(
-                provider,
-                sources[:split_at],
-                targets,
-                costing=costing,
-                departure_at=departure_at,
-                allow_highways=allow_highways,
-            )
-            right, right_stats = await matrix_block(
-                provider,
-                sources[split_at:],
-                targets,
-                costing=costing,
-                departure_at=departure_at,
-                allow_highways=allow_highways,
-            )
-            return (
-                left + right,
-                MatrixStats(calls=1, fallback_splits=1) + left_stats + right_stats,
-            )
-        split_at = len(targets) // 2
-        left, left_stats = await matrix_block(
-            provider,
-            sources,
-            targets[:split_at],
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
+        by_source = len(sources) >= len(targets)
+        split_at = (len(sources) if by_source else len(targets)) // 2
+        halves = (
+            ((sources[:split_at], targets), (sources[split_at:], targets)) if by_source
+            else ((sources, targets[:split_at]), (sources, targets[split_at:]))
         )
-        right, right_stats = await matrix_block(
-            provider,
-            sources,
-            targets[split_at:],
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
+        (left, left_stats), (right, right_stats) = await together(
+            matrix_block(
+                provider,
+                *half,
+                costing=costing,
+                departure_at=departure_at,
+                allow_highways=allow_highways,
+            )
+            for half in halves
         )
         return (
-            tuple(left_row + right_row for left_row, right_row in zip(left, right, strict=True)),
+            left + right if by_source
+            else tuple(first + second for first, second in zip(left, right, strict=True)),
             MatrixStats(calls=1, fallback_splits=1) + left_stats + right_stats,
         )
     if not isinstance(result, MatrixResult):

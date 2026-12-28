@@ -78,11 +78,14 @@ class Settings(BaseSettings):
     osm_pbf_max_download_bytes: int = Field(default=5 * 1024**3, gt=0)
     valhalla_url: str = "http://valhalla:8002"
     valhalla_connect_timeout_seconds: float = Field(default=5, gt=0)
-    valhalla_read_timeout_seconds: float = Field(default=60, gt=0)
+    valhalla_read_timeout_seconds: float = Field(default=90, gt=0)
     # Upper bound for each API process; requests beyond it wait for a free connection.
     valhalla_max_connections: int = Field(default=100, ge=1, le=10_000)
+    # Matrices that one plan asks for at the same time; 1 asks for them one by one.
+    valhalla_matrix_concurrency: int = Field(default=24, ge=1, le=1_000)
     valhalla_route_language: str = Field(default="it-IT", pattern=r"^[A-Za-z]{2}(-[A-Za-z]{2})?$")
-    valhalla_matrix_batch_size: int = Field(default=40, gt=0, le=100)
+    # Smaller batches let the router use more threads; much smaller ones repeat too much work.
+    valhalla_matrix_batch_size: int = Field(default=20, gt=0, le=100)
     valhalla_speed_limits_enabled: bool = True
     destination_search_providers: str = "none"
     google_places_enabled: bool = False
@@ -130,9 +133,9 @@ class Settings(BaseSettings):
     liquid_corridor_maximum_radius_km: float = Field(default=15, gt=0)
     # Bounds the multi-stop search of every fuel.
     itinerary_search_label_limit: int = Field(default=20_000, gt=0, le=1_000_000)
-    liquid_itinerary_matrix_call_limit: int = Field(default=40, gt=0, le=500)
+    liquid_itinerary_matrix_call_limit: int = Field(default=160, gt=0, le=500)
     # Two fuels double the stations of a trip, so their joint search has its own allowance.
-    mixed_itinerary_matrix_call_limit: int = Field(default=60, gt=0, le=500)
+    mixed_itinerary_matrix_call_limit: int = Field(default=240, gt=0, le=500)
     route_geometry_max_points: int = Field(default=200_000, ge=2)
     opening_hours_timezone: str = "Europe/Rome"
     cng_ranking_detour_weight: float = Field(default=0.50, ge=0, le=1)

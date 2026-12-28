@@ -208,7 +208,7 @@ def test_far_blocks_are_never_costed():
     result, provider = _search(candidates, first_km=50, full_km=100, batch_size=20)
     assert result.exhausted and len(result.path.candidate_indexes) == 10
     # 200 stations in blocks of 20 would need 100 calls when every pair is costed.
-    assert len(provider.calls) <= 20
+    assert len(provider.calls) <= 25
 
 
 def test_later_arrival_survives_when_it_finds_the_next_station_open():

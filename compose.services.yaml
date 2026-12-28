@@ -176,6 +176,8 @@ services:
     command: ["valhalla"]
     environment:
       VALHALLA_NODES: ${VALHALLA_NODES:-valhalla:8002 valhalla-2:8002}
+      # The workers of each router, which follow the same settings.
+      VALHALLA_NODE_CALLS: ${VALHALLA_NODE_CALLS:-${VALHALLA_RUNTIME_THREADS:-${VALHALLA_THREADS:-${VALHALLA_RUNTIME_CPUS:-6.0}}}}
       BALANCER_CONNECTIONS: ${BALANCER_CONNECTIONS:-10000}
     networks:
       - compass-backend
