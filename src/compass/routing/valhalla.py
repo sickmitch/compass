@@ -1,4 +1,6 @@
+import asyncio
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from math import isfinite
@@ -30,6 +32,9 @@ from compass.routing.domain import (
 VALHALLA_NO_ROUTE_ERROR_CODES = {442}
 VALHALLA_MATRIX_LOCATION_ERROR_CODES = {171}
 LOGGER = logging.getLogger("compass.routing.valhalla")
+# Read by config/balancer/start.sh. HAProxy cannot order calls older than 524 seconds.
+PLAN_AGE_HEADER = "X-Compass-Plan-Age"
+MAX_PLAN_AGE_MS = 300_000
 
 
 def _use_graph_speeds(payload: dict[str, Any]) -> None:
@@ -50,6 +55,7 @@ class ValhallaRoutingAdapter:
         user_agent: str,
         speed_limits_enabled: bool = False,
         client: httpx.AsyncClient | None = None,
+        matrix_concurrency: int = 24,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = httpx.Timeout(
@@ -62,6 +68,9 @@ class ValhallaRoutingAdapter:
         self._headers = {"User-Agent": user_agent}
         self._speed_limits_enabled = speed_limits_enabled
         self._client = client
+        # An adapter serves one request, so this limits the matrices of one plan.
+        self._matrix_slots = asyncio.Semaphore(matrix_concurrency)
+        self._began = time.monotonic()
 
     async def route(self, request: RouteRequest) -> BaseRoute:
         locations = (request.origin, request.destination)
@@ -116,7 +125,15 @@ class ValhallaRoutingAdapter:
         )
         if request.costing == "auto":
             _use_graph_speeds(payload)
-        response = await self._request("POST", "/sources_to_targets", json=payload)
+        async with self._matrix_slots:
+            headers = {}
+            if not request.urgent:
+                # The balancer lets other calls pass before these and serves the oldest plan first.
+                age = int((time.monotonic() - self._began) * 1_000)
+                headers[PLAN_AGE_HEADER] = str(min(age, MAX_PLAN_AGE_MS))
+            response = await self._request(
+                "POST", "/sources_to_targets", headers=headers, json=payload
+            )
         if response.status_code >= 500:
             raise RoutingUnavailableError(f"Valhalla returned HTTP {response.status_code}")
         if response.status_code >= 400:
@@ -233,14 +250,17 @@ class ValhallaRoutingAdapter:
             )
             return (), None
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+    async def _request(
+        self, method: str, path: str, *, headers: Mapping[str, str] | None = None, **kwargs: Any
+    ) -> httpx.Response:
+        headers = {**self._headers, **(headers or {})}
         try:
             if self._client is not None:
                 return await self._client.request(
                     method,
                     f"{self._base_url}{path}",
                     timeout=self._timeout,
-                    headers=self._headers,
+                    headers=headers,
                     **kwargs,
                 )
             async with httpx.AsyncClient() as client:
@@ -248,7 +268,7 @@ class ValhallaRoutingAdapter:
                     method,
                     f"{self._base_url}{path}",
                     timeout=self._timeout,
-                    headers=self._headers,
+                    headers=headers,
                     **kwargs,
                 )
         except httpx.TransportError as error:

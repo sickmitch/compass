@@ -32,7 +32,7 @@ class NetworkDetourRequest:
 
 @dataclass(frozen=True, slots=True)
 class NetworkDetourPolicy:
-    matrix_batch_size: int = 40
+    matrix_batch_size: int = 20
 
     def __post_init__(self) -> None:
         if self.matrix_batch_size <= 0:

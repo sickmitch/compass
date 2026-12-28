@@ -55,12 +55,13 @@ def test_resource_profile_uses_the_host_without_overcommitting_memory():
     services = Path("compose.services.yaml").read_text() + "".join(
         path.read_text() for path in Path("config/env").iterdir()
     )
-    for cpus, memory in ((28, 32), (64, 256)):
+    # On the first host the memory of the routing workers is the limit, on the second the CPUs.
+    for cpus, memory, routing in ((28, 32, 19), (64, 256, 48)):
         values = module["profile"](cpus, memory, 14)
         assert all("${" + name + ":-" in services for name in values)
         used = sum(int(value[:-1]) for name, value in values.items() if name.endswith("_MEMORY"))
         assert used <= (memory - 14 - 3) * 1024
-        assert int(values["VALHALLA_RUNTIME_CPUS"]) == cpus * 3 // 4
+        assert int(values["VALHALLA_RUNTIME_CPUS"]) == routing
     halved = module["profile"](64, 256, 14, 2)
     assert int(halved["VALHALLA_RUNTIME_CPUS"]) == 24
     with pytest.raises(ValueError, match="2 API and routing"):

@@ -362,7 +362,7 @@ def test_predictive_planner_builds_complete_multi_refuel_chain(
     assert result.itinerary.destination_leg.destination_eta.isoformat() == (
         "2026-08-30T13:05:00+02:00"
     )
-    assert result.reachability.pairwise_matrix_calls == 1
+    assert result.reachability.pairwise_matrix_calls == 3
     assert result.reachability.itinerary_search_labels >= 3
     assert network_calls == 1
     assert base_route_calls == 1
@@ -384,7 +384,7 @@ def test_each_plan_logs_its_phases_without_positions(
     numbers = r"[\d.]+"
     assert re.fullmatch(
         rf"plan computed: cng suggested in {numbers} s, route {numbers} s, detours of \d+ stations "
-        rf"{numbers} s with \d+ matrices, stops among 3 stations {numbers} s with 1 matrices",
+        rf"{numbers} s with \d+ matrices, stops among 3 stations {numbers} s with 3 matrices",
         line,
     )
 
@@ -439,7 +439,7 @@ def test_reachable_first_station_without_complete_chain_is_not_suggested(
     assert result.reachability.reachable_before_reserve_count == 1
     assert result.candidates == ()
     assert result.itinerary is None
-    assert result.reachability.pairwise_matrix_calls == 1
+    assert result.reachability.pairwise_matrix_calls == 2
 
 
 def test_gasoline_fallback_is_explicit_when_no_complete_cng_chain_exists(

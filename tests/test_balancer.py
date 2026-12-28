@@ -28,7 +28,7 @@ class Node:
 
     def __init__(self, name, port=0):
         self.name, self.requests, self.drop, self.healthy = name, [], False, True
-        self.busy = False
+        self.busy, self.delay = False, 0.05
         node = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -47,7 +47,7 @@ class Node:
                     self.connection.shutdown(socket.SHUT_RDWR)
                     self.close_connection = True
                     return
-                time.sleep(0.05)
+                time.sleep(node.delay)
                 self.answer(200)
 
             def answer(self, status):
@@ -87,7 +87,8 @@ def balanced(request):
     process = subprocess.Popen(
         [*shlex.split(command), request.param],
         env={**os.environ, "BALANCER_PORT": str(port), "API_NODES": f"{names} absent.invalid:8000",
-             "API_PACKAGE_NODES": names.split()[0], "VALHALLA_NODES": names},
+             "API_PACKAGE_NODES": names.split()[0], "VALHALLA_NODES": names,
+             "VALHALLA_NODE_CALLS": "0.5"},
     )
     try:
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=10) as client:
@@ -151,6 +152,25 @@ def test_busy_nodes_keep_receiving_requests(balanced):
     while time.monotonic() < deadline:
         assert post(client).status_code == 200
         time.sleep(0.2)
+
+
+def test_short_calls_and_old_plans_go_first(balanced):
+    role, client, nodes = balanced
+    if role == "api":
+        pytest.skip("only routing calls have an order")
+    nodes[1].healthy = False
+    wait_for(lambda: {post(client).json()["node"] for _ in range(6)} == {"one"})
+    nodes[0].requests.clear()
+    nodes[0].delay = 1
+    calls = [("running", "0"), ("young", "10"), ("old", "60000"), ("route", None)]
+    with ThreadPoolExecutor(len(calls)) as executor:
+        for name, age in calls:
+            executor.submit(post, client, **{"X-Name": name}, **(
+                {"X-Compass-Plan-Age": age} if age else {}
+            ))
+            time.sleep(0.2)
+    served = [{k.lower(): v for k, v in seen.items()}["x-name"] for seen in nodes[0].requests]
+    assert served == ["running", "route", "old", "young"]
 
 
 def test_api_gets_one_forwarding_header_and_packages_stay_on_their_host(balanced):

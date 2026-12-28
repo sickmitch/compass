@@ -48,7 +48,7 @@ class MixedFuelPolicy:
     corridor: CorridorPolicy
     ranking: RankingPolicy
     label_limit: int = 20_000
-    matrix_call_limit: int = 60
+    matrix_call_limit: int = 240
 
 
 @dataclass(frozen=True, slots=True)

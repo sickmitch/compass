@@ -754,3 +754,35 @@ def test_matrix_rejects_non_finite_costs(value: float) -> None:
             source_count=1,
             target_count=1,
         )
+
+
+def test_matrices_of_one_plan_are_limited_and_tell_its_age() -> None:
+    running = most = 0
+    ages: list[str | None] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        ages.append(request.headers.get("X-Compass-Plan-Age"))
+        await asyncio.sleep(0.01)
+        running -= 1
+        return httpx.Response(200, json={
+            "algorithm": "costmatrix", "units": "kilometers",
+            "sources_to_targets": {"durations": [[60]], "distances": [[1.0]]},
+        })
+
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            adapter = ValhallaRoutingAdapter(
+                base_url="http://valhalla.test", connect_timeout_seconds=1, read_timeout_seconds=2,
+                user_agent="compass-test", client=client, matrix_concurrency=2,
+            )
+            point = (Coordinate(45, 9),)
+            await asyncio.gather(*(adapter.matrix(MatrixRequest(point, point)) for _ in range(5)))
+            await adapter.matrix(MatrixRequest(point, point, urgent=True))
+
+    asyncio.run(run())
+    assert most == 2
+    assert all(age is not None and 0 <= int(age) < 2_000 for age in ages[:5])
+    assert ages[5] is None

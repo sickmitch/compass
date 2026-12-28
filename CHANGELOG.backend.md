@@ -17,6 +17,19 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 - Valhalla no longer rebuilds the path of every matrix cell, whose details the API ignored. The costs are
   the same.
+- Plans are computed faster: the API requests independent route costs together and skips those that a plan
+  does not need. On a test computer one plan went from 11 to 5 seconds
+  ([ADR 0043](docs/adr/0043-parallel-route-costs.md)).
+- Valhalla's balancer sends each router only as many calls as it has workers. Short calls, such as a new
+  route while driving, pass before the matrices of plans, and the oldest plan goes first. Recreate
+  `valhalla-balancer` with the matching Compose files.
+- Valhalla workers return the memory of finished matrices. `scripts/resource-profile.py` gives more memory
+  to routing and suggests only as many workers as fit.
+- New defaults: `VALHALLA_MATRIX_BATCH_SIZE` 20 (was 40), `LIQUID_ITINERARY_MATRIX_CALL_LIMIT` 160 (was 40),
+  `MIXED_ITINERARY_MATRIX_CALL_LIMIT` 240 (was 60) and `VALHALLA_READ_TIMEOUT_SECONDS` 90 (was 60).
+  Remove older values of these from the private `.env`.
+
+The API contract and the database schema are unchanged. The matrix counters in the answers are higher.
 
 ## [0.14.1] - 2026-12-27
 

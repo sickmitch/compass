@@ -104,7 +104,7 @@ opening hours; the others stay unknown.
   and a closed station may be the reason. When reserve-fuel stops are needed, a plan with a better
   order that depends on a later arrival can therefore be missed.
 - The label limit is shared with the other searches. `MIXED_ITINERARY_MATRIX_CALL_LIMIT`, 60 by
-  default, bounds the road costs of the mixed search.
+  default (240 since [ADR 0043](0043-parallel-route-costs.md)), bounds the road costs of the mixed search.
 
 On the Milan to Naples route with real stations and simulated road costs, starting without usable
 gas took 0.5 to 1.1 s and 15 matrix calls between stations. A deliberately hard case, with 70 km of

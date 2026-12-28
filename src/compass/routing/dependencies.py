@@ -14,4 +14,5 @@ async def get_routing_provider(request: Request) -> RoutingProvider:
         user_agent=settings.http_user_agent,
         speed_limits_enabled=settings.valhalla_speed_limits_enabled,
         client=getattr(request.app.state, "routing_http_client", None),
+        matrix_concurrency=settings.valhalla_matrix_concurrency,
     )

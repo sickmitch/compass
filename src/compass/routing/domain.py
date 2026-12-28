@@ -164,6 +164,8 @@ class MatrixRequest:
     costing: RouteCosting = "auto"
     departure_at: datetime | None = None
     allow_highways: bool = True
+    # A short question that must not wait behind the matrices of the plans.
+    urgent: bool = False
 
     def __post_init__(self) -> None:
         if self.costing not in {"auto", "pedestrian", "bicycle"}:

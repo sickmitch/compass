@@ -438,6 +438,10 @@ def serve(generation: str | None = None) -> None:
         runtime["mjolnir"].update(
             concurrency=threads, global_synchronized_cache=False, max_cache_size=cache_bytes,
         )
+        # Matrices leave large buffers behind. Returning them nearly halves the memory of a worker.
+        runtime.setdefault("thor", {})["clear_reserved_memory"] = True
+        os.environ.setdefault("MALLOC_MMAP_THRESHOLD_", str(4 * 1024**2))
+        os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", str(16 * 1024**2))
         # Generations prepared before the limit existed keep Valhalla's 400 km default.
         runtime_policy().raise_auto_matrix_limit(runtime)
         # Keep the generation immutable and configuration out of the service command line.

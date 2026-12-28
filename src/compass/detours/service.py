@@ -1,4 +1,3 @@
-import asyncio
 from bisect import bisect_right
 from collections.abc import Iterator
 from datetime import datetime
@@ -28,6 +27,7 @@ from compass.routing.domain import (
     RoutingProviderError,
     WaypointRoute,
 )
+from compass.routing.parallel import together
 
 
 async def evaluate_cng_detours(
@@ -67,11 +67,10 @@ async def evaluate_cng_detours(
         leg_indexes = {candidate.station_id: 0 for candidate in spatial.candidates}
     evaluated: list[EligibleDetourCandidate] = []
     unreachable = 0
-    matrix_calls = 0
     fallback_splits = 0
     location_failures = 0
 
-    batches = (
+    batches = tuple(
         batch
         for leg_index in range(len(waypoint_route.legs) if waypoint_route else 1)
         for batch in _batches(
@@ -84,21 +83,50 @@ async def evaluate_cng_detours(
         )
     )
     fixed_points = (route_request.origin, *mandatory_waypoints, route_request.destination)
-    for batch in batches:
+
+    def leg_ends(leg_index: int) -> tuple[Coordinate, Coordinate]:
+        if waypoint_route is None:
+            return route_request.origin, route_request.destination
+        return fixed_points[leg_index], fixed_points[leg_index + 1]
+
+    async def leg_cost(origin: Coordinate, destination: Coordinate) -> MatrixCost | None:
+        """Cost of a leg without stops, from the same matrices as the costs of its stations."""
+        try:
+            result = await provider.matrix(MatrixRequest(
+                sources=(origin,),
+                targets=(destination,),
+                costing=route_request.costing,
+                departure_at=request.departure_at,
+                allow_highways=route_request.allow_highways,
+            ))
+        except MatrixLocationError:
+            return None
+        _require_matrix_shape(result, source_count=1, target_count=1)
+        if result.costs[0][0] is None:
+            raise RoutingProviderError("Routing matrix returned no direct comparison cost")
+        return result.costs[0][0]
+
+    # Legs and batches do not depend on each other, so the router can use all its threads.
+    used_legs = sorted({leg_indexes[batch[0].station_id] for batch in batches})
+    direct_costs, batch_costs = await together([
+        together(leg_cost(*leg_ends(leg_index)) for leg_index in used_legs),
+        together(
+            _matrix_cost_pairs(
+                provider,
+                batch,
+                *leg_ends(leg_indexes[batch[0].station_id]),
+                costing=route_request.costing,
+                departure_at=request.departure_at,
+                allow_highways=route_request.allow_highways,
+            )
+            for batch in batches
+        ),
+    ])
+    direct_leg_costs = dict(zip(used_legs, direct_costs, strict=True))
+    matrix_calls = len(used_legs)
+    for batch, (pairs, calls, splits, failures) in zip(batches, batch_costs, strict=True):
         leg_index = leg_indexes[batch[0].station_id]
-        leg_origin = fixed_points[leg_index] if waypoint_route else route_request.origin
-        leg_destination = (
-            fixed_points[leg_index + 1] if waypoint_route else route_request.destination
-        )
-        pairs, calls, splits, failures = await _matrix_cost_pairs(
-            provider,
-            batch,
-            origin=leg_origin,
-            destination=leg_destination,
-            costing=route_request.costing,
-            departure_at=request.departure_at,
-            allow_highways=route_request.allow_highways,
-        )
+        direct_leg_cost = direct_leg_costs[leg_index]
         matrix_calls += calls
         fallback_splits += splits
         location_failures += failures
@@ -121,11 +149,7 @@ async def evaluate_cng_detours(
                 leg.duration_seconds for leg in waypoint_route.legs[leg_index + 1 :]
             )
 
-        for station, (
-            previous_to_station,
-            station_to_destination,
-            direct_leg_cost,
-        ) in zip(
+        for station, (previous_to_station, station_to_destination) in zip(
             batch, pairs, strict=True
         ):
             if (
@@ -243,14 +267,14 @@ def _require_matrix_shape(
 async def _matrix_cost_pairs(
     provider: RoutingProvider,
     candidates: tuple[SpatialCandidate, ...],
-    *,
     origin: Coordinate,
     destination: Coordinate,
+    *,
     costing: str,
     departure_at: datetime | None,
     allow_highways: bool,
 ) -> tuple[
-    tuple[tuple[MatrixCost | None, MatrixCost | None, MatrixCost | None], ...],
+    tuple[tuple[MatrixCost | None, MatrixCost | None], ...],
     int,
     int,
     int,
@@ -258,53 +282,41 @@ async def _matrix_cost_pairs(
     station_coordinates = tuple(
         Coordinate(candidate.latitude, candidate.longitude) for candidate in candidates
     )
-    requests = (
-        MatrixRequest(
-            sources=(origin,),
-            targets=station_coordinates + (destination,),
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
-        ),
-        MatrixRequest(
-            sources=station_coordinates,
-            targets=(destination,),
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
-        ),
-    )
-    results = await asyncio.gather(
-        *(provider.matrix(request) for request in requests),
-        return_exceptions=True,
-    )
-    for result in results:
-        if isinstance(result, BaseException) and not isinstance(
-            result, MatrixLocationError
-        ):
-            raise result
 
-    if any(isinstance(result, MatrixLocationError) for result in results):
+    async def costs(
+        sources: tuple[Coordinate, ...], targets: tuple[Coordinate, ...]
+    ) -> MatrixResult | None:
+        """None when a station of the batch is too far from any road."""
+        try:
+            return await provider.matrix(MatrixRequest(
+                sources=sources,
+                targets=targets,
+                costing=costing,
+                departure_at=departure_at,
+                allow_highways=allow_highways,
+            ))
+        except MatrixLocationError:
+            return None
+
+    outward, onward = await together((
+        costs((origin,), station_coordinates),
+        costs(station_coordinates, (destination,)),
+    ))
+    if outward is None or onward is None:
         if len(candidates) == 1:
-            return (((None, None, None),), 2, 0, 1)
+            return (((None, None),), 2, 0, 1)
         split_at = len(candidates) // 2
-        left = await _matrix_cost_pairs(
-            provider,
-            candidates[:split_at],
-            origin=origin,
-            destination=destination,
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
-        )
-        right = await _matrix_cost_pairs(
-            provider,
-            candidates[split_at:],
-            origin=origin,
-            destination=destination,
-            costing=costing,
-            departure_at=departure_at,
-            allow_highways=allow_highways,
+        left, right = await together(
+            _matrix_cost_pairs(
+                provider,
+                half,
+                origin,
+                destination,
+                costing=costing,
+                departure_at=departure_at,
+                allow_highways=allow_highways,
+            )
+            for half in (candidates[:split_at], candidates[split_at:])
         )
         return (
             left[0] + right[0],
@@ -313,18 +325,13 @@ async def _matrix_cost_pairs(
             left[3] + right[3],
         )
 
-    outward, onward = results
     if not isinstance(outward, MatrixResult) or not isinstance(onward, MatrixResult):
         raise RoutingProviderError("Routing provider returned an invalid matrix result")
-    _require_matrix_shape(outward, source_count=1, target_count=len(candidates) + 1)
+    _require_matrix_shape(outward, source_count=1, target_count=len(candidates))
     _require_matrix_shape(onward, source_count=len(candidates), target_count=1)
-    direct_leg_cost = outward.costs[0][-1]
-    if direct_leg_cost is None:
-        raise RoutingProviderError("Routing matrix returned no direct comparison cost")
     return (
         tuple(
-            (outward.costs[0][index], onward.costs[index][0], direct_leg_cost)
-            for index in range(len(candidates))
+            (outward.costs[0][index], onward.costs[index][0]) for index in range(len(candidates))
         ),
         2,
         0,

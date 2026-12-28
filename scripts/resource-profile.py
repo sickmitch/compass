@@ -13,7 +13,10 @@ GIB = 1024**3
 # Memory of the operating system and of the small services: ETL, scheduler, watchdog, Valkey.
 RESERVED_GIB = 3
 MINIMUM_GIB = {"api": 1.5, "routing": 4, "database": 4}
-SHARE = {"api": 0.2, "routing": 0.4, "database": 0.4}
+SHARE = {"api": 0.2, "routing": 0.6, "database": 0.2}
+# Memory of one routing worker after many plans, and of the map pages that all workers share.
+ROUTING_WORKER_GIB = 0.3
+ROUTING_MAP_GIB = 1.5
 
 
 def profile(cpus: int, memory_gib: float, build_gib: float, replicas: int = 1) -> dict[str, str]:
@@ -33,7 +36,10 @@ def profile(cpus: int, memory_gib: float, build_gib: float, replicas: int = 1) -
     if routing < MINIMUM_GIB["routing"] * 1024 or api < 512:
         raise ValueError(f"{memory_gib:.0f} GiB cannot hold {replicas} API and routing containers")
     api_cpus = max(1, round(cpus * 0.4 / replicas))
-    routing_cpus = max(1, round(cpus * 0.75 / replicas))
+    routing_cpus = max(1, min(
+        round(cpus * 0.75 / replicas),
+        math.floor((routing / 1024 - ROUTING_MAP_GIB) / ROUTING_WORKER_GIB),
+    ))
     return {
         "API_CPUS": str(api_cpus),
         "API_MEMORY": f"{api}m",

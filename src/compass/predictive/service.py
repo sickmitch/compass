@@ -177,6 +177,7 @@ async def evaluate_predictive_cng_candidates(
             range_meters=1_000 * (full_usable_range_km + max(
                 reserve_fuel.usable_range_km, reserve_fuel.full_usable_range_km or 0.0
             )),
+            closing_meters=1_000 * full_usable_range_km,
             costing=network_request.corridor_request.route.costing,
             batch_size=detour_policy.matrix_batch_size,
             departure_at=network_request.departure_at,
