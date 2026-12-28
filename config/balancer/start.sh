@@ -4,22 +4,66 @@ set -eu
 # Usage: start.sh api|valhalla|gateway
 # Node lists are host:port entries separated by spaces or commas.
 # VALHALLA_NODE_CALLS: calls that each router runs at once; auto or nothing sets no limit.
+# VALHALLA_WORKERS: routers of other hosts, each with its own limit, as host:port*calls.
 role=${1:?}
 port=${BALANCER_PORT:-}
 config=$(mktemp /tmp/balancer.XXXXXX)
 
+check_node() {
+    case $1 in
+        *[!A-Za-z0-9._:-]* | :* | *: | *:*:*) echo "Invalid node: $1" >&2; exit 1 ;;
+        *:*) ;;
+        *) echo "Missing port in node: $1" >&2; exit 1 ;;
+    esac
+}
+
 servers() { # nodes, calls at once for each node
     number=0
     for node in $(printf '%s' "$1" | tr ',' ' '); do
-        case $node in
-            *[!A-Za-z0-9._:-]* | :* | *: | *:*:*) echo "Invalid node: $node" >&2; exit 1 ;;
-            *:*) ;;
-            *) echo "Missing port in node: $node" >&2; exit 1 ;;
-        esac
+        check_node "$node"
         number=$((number + 1))
         echo "    server node$number $node${2:+ maxconn $2}"
     done
     [ "$number" -gt 0 ] || { echo "No nodes configured for $role" >&2; exit 1; }
+}
+
+workers() { # routers of other hosts
+    number=0
+    set -f
+    for worker in $(printf '%s' "$1" | tr ',' ' '); do
+        node=${worker%\**}
+        check_node "$node"
+        case $worker in *\**) limit=${worker##*\*} ;; *) limit= ;; esac
+        case $limit in
+            '' | *[!0-9]* | 0*) echo "Write the worker as host:port*calls: $worker" >&2; exit 1 ;;
+        esac
+        number=$((number + 1))
+        # A stopped node fails so fast that it would attract every waiting call: drop it at once. Its
+        # gateway may still accept the connection, so look at the answers too.
+        echo "    server worker$number $node maxconn $limit observe layer7 error-limit 1 on-error mark-down"
+    done
+}
+
+routers() { # backend name
+    cat <<EOF
+backend $1
+    # With limits, leastconn sometimes queues a call although a node is free. Taking turns does not.
+    balance $([ -n "$calls" ] && echo roundrobin || echo leastconn)
+    # Routing calls only read, so another node can answer one that a stopping node dropped.
+    retry-on conn-failure empty-response
+    # A plan asks for many matrices at once and tells how long ago it began. They wait here, not in the
+    # router, so that short calls pass first and the oldest plan ends as early as possible.
+    http-request set-priority-class int(1) if { req.hdr(x-compass-plan-age) -m found }
+    http-request set-priority-offset req.hdr(x-compass-plan-age),neg if { req.hdr(x-compass-plan-age) -m found }
+    # As long as the API waits for a whole plan.
+    timeout queue 90s
+    # The check waits behind the running calculations.
+    timeout check 60s
+    option httpchk
+    http-check send meth GET uri /status ver HTTP/1.1 hdr Host 127.0.0.1
+    http-check expect status 200
+EOF
+    servers "${VALHALLA_NODES:?}" "$calls"
 }
 
 api_nodes() { # backend name, nodes
@@ -92,23 +136,22 @@ frontend valhalla
     bind :${port:-8002}
     option http-buffer-request
     default_backend valhalla-nodes
-backend valhalla-nodes
-    balance leastconn
-    # Routing calls only read, so another node can answer one that a stopping node dropped.
-    retry-on conn-failure empty-response
-    # A plan asks for many matrices at once and tells how long ago it began. They wait here, not in the
-    # router, so that short calls pass first and the oldest plan ends as early as possible.
-    http-request set-priority-class int(1) if { req.hdr(x-compass-plan-age) -m found }
-    http-request set-priority-offset req.hdr(x-compass-plan-age),neg if { req.hdr(x-compass-plan-age) -m found }
-    # As long as the API waits for a whole plan.
-    timeout queue 90s
-    # The check waits behind the running calculations.
-    timeout check 60s
-    option httpchk
-    http-check send meth GET uri /status ver HTTP/1.1 hdr Host 127.0.0.1
-    http-check expect status 200
 EOF
-            servers "${VALHALLA_NODES:?}" "$calls"
+            if [ -n "${VALHALLA_WORKERS:-}" ]; then
+                # Two maps must not answer the same plan. graph-share compares them.
+                cat <<EOF
+    use_backend valhalla-local if { nbsrv(same-graph) eq 0 }
+backend same-graph
+    timeout check 30s
+    option httpchk
+    http-check send meth GET uri /workers ver HTTP/1.1 hdr Host graph-share
+    http-check expect status 200
+    server graph ${GRAPH_SHARE:-graph-share:8003} inter 1s fall 1
+EOF
+                routers valhalla-local
+            fi
+            routers valhalla-nodes
+            workers "${VALHALLA_WORKERS:-}"
             ;;
         gateway)
             forward valkey 6379 valkey:6379

@@ -7,6 +7,7 @@ replicas, then add hosts. The app and its address do not change.
 | --- | --- |
 | More plans per second on one host | [Raise the container limits](#use-the-whole-host) |
 | No interruption when a container stops or a map changes | [Start the replicas](#start-the-replicas) |
+| More plans, using a small second computer | [Add only a router](#add-only-a-router) |
 | More than one host can give | [Add a host](#add-a-host) |
 | Less load on the database | [Add a read replica](#read-replicas-of-the-database) |
 
@@ -68,6 +69,81 @@ name `compass-api-3`. Then list every node in `API_NODES`. For Valhalla, use `VA
 The watchdog does not monitor replicas. Docker restarts one that crashes, and the balancers skip one
 that does not answer.
 
+## Add only a router
+
+Plans are limited by the processors of Valhalla. A second computer can run just a router: no API, no
+database and no secret of the server. It needs about 3 GB of memory for the map and 300 MB for each
+core, and the same processor type (x86-64). If it stops, the first host continues alone.
+
+The examples give 4 cores to the router and use the [private link](#private-link): `10.80.0.1` is the
+first host, `10.80.0.2` the router. The link is required on a home network too.
+
+**1. On the first host**, add `PRIVATE_LINK_ADDRESS=10.80.0.1` to the private `.env`. Only a graph that
+the `map` job built can be copied: if `map-status` reports `legacy` as active, wait for the next nightly
+update.
+
+```bash
+docker compose exec -T scheduled-updates python3 /opt/compass/scheduled-update.py map-status
+docker compose --profile routing --profile hosts up -d --no-deps --no-build --wait gateway graph-share
+```
+
+In its firewall, allow only port 8003 from the router.
+
+**2. On the second computer**, check out the same release and write this `.env`. The services that need
+the `unused` values do not run here; never copy the real ones.
+
+```dotenv
+COMPASS_SCHEDULER_IMAGE_REPOSITORY=ghcr.io/sickmitch/compass-scheduler
+PRIVATE_LINK_ADDRESS=10.80.0.2
+GRAPH_SOURCE_URL=http://10.80.0.1:8003
+VALHALLA_RUNTIME_CPUS=4
+VALHALLA_RUNTIME_MEMORY=6g
+
+RUNTIME_DATABASE_URL=unused
+MIGRATION_DATABASE_URL=unused
+ETL_DATABASE_URL=unused
+POSTGRES_OWNER=unused
+POSTGRES_OWNER_PASSWORD=unused
+VALKEY_PASSWORD=unused
+SECURITY_IDENTITY_KEY=unused
+SECURITY_ALLOWED_HOSTS=unused
+OIDC_ISSUER=unused
+OIDC_JWKS_URL=unused
+```
+
+Set `COMPASS_DOCKER_SOCKET` too if Docker is not rootless with user ID 1000. Then prepare the images,
+copy the map and start:
+
+```bash
+docker network create compass-backend
+docker compose --profile routing pull scheduled-updates
+docker compose --profile routing --profile hosts build valhalla gateway
+docker compose --profile routing run --rm --no-deps scheduled-updates map-sync
+docker compose --profile routing --profile hosts up -d --no-deps --no-build --wait \
+  valhalla gateway scheduled-updates
+```
+
+In its firewall, allow only port 8002 from the first host.
+
+**3. On the first host**, add the router with the calls it runs at once, as many as its cores:
+
+```dotenv
+VALHALLA_WORKERS=10.80.0.2:8002*4
+```
+
+```bash
+docker compose --profile routing --profile hosts up -d --no-deps --no-build --wait \
+  graph-share valhalla-balancer
+docker compose logs --since 2m valhalla-balancer
+```
+
+Expect no lasting `DOWN` line for `worker1` or `same-graph`. Then measure with the [load test](load-testing.md).
+
+The balancer uses the router only while its map is the one confirmed on the first host. After a nightly
+update it therefore rests until its next hourly copy, instead of mixing two maps in one plan. It also
+rests if `graph-share` stops. To remove it, delete `VALHALLA_WORKERS` and recreate `valhalla-balancer`.
+Update both computers to the same release together.
+
 ## Add a host
 
 The first host keeps the database, Valkey, the scheduled jobs and the public address. Each added host
@@ -85,7 +161,7 @@ Only `compass-gateway` accepts connections from other hosts, on `PRIVATE_LINK_AD
 | 6379 | Valkey | API of the added hosts |
 | 6432 | PgBouncer | API of the added hosts |
 | 8001 | API | Balancer of the first host |
-| 8002 | Valhalla | Optional sharing of routers |
+| 8002 | Valhalla | Balancer of the first host, for [a router](#add-only-a-router) |
 | 8003 | Graph copy, read-only | Scheduler of the added hosts |
 
 **Never set `PRIVATE_LINK_ADDRESS` to a public address.** Valhalla and the graph copy have no login,

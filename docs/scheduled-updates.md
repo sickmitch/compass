@@ -271,7 +271,8 @@ it only when rollback is intended. It fails clearly when no previous generation 
 
 On a host with `GRAPH_SOURCE_URL`, the scheduler builds nothing. Its only job is `map-sync`, every hour:
 it copies the graph confirmed on the first host, verifies it and activates it like a new build
-([add a host](scaling.md#add-a-host)). With replicas, every activation recreates one router at a time.
+([add a host](scaling.md#add-a-host)). The copy keeps
+the time of the original file, by which Compass recognizes a graph. With replicas, every activation recreates one router at a time.
 
 ## Compose integration and privileges
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import hashlib
+import http.client
 import importlib.util
 import json
 import math
@@ -16,7 +17,7 @@ import subprocess
 import tarfile
 import threading
 import urllib.request
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -238,6 +239,22 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def worker_graph(node: str) -> int | None:
+    """The time of the graph that a router serves, 0 if unknown, None if it is not running."""
+    with closing(http.client.HTTPConnection(node, timeout=3)) as connection:
+        try:
+            connection.connect()  # Notice soon a computer that is switched off.
+            connection.sock.settimeout(20)  # The answer waits behind running calculations.
+            connection.request("GET", "/status")
+            return int(json.loads(connection.getresponse().read(65536))["tileset_last_modified"])
+        except TimeoutError:
+            return 0 if connection.sock else None
+        except (OSError, http.client.HTTPException):
+            return None
+        except (ValueError, KeyError, TypeError):
+            return 0
+
+
 class GraphShare(BaseHTTPRequestHandler):
     """Read-only access to the confirmed graph, for the private link between hosts."""
 
@@ -258,6 +275,7 @@ class GraphShare(BaseHTTPRequestHandler):
             if generation not in self.manifests:
                 folder = generation_path(generation)
                 files = {name: {"bytes": (folder / name).stat().st_size,
+                                "mtime_ns": (folder / name).stat().st_mtime_ns,
                                 "sha256": digest(folder / name)} for name in SHARED_FILES}
                 self.manifests.clear()
                 self.manifests[generation] = {"generation": generation, "files": files}
@@ -269,6 +287,8 @@ class GraphShare(BaseHTTPRequestHandler):
                 self.answer(b"ok")
             elif self.path == "/active":
                 self.answer(json.dumps(self.manifest()).encode())
+            elif self.path == "/workers":
+                self.check_workers()
             else:
                 generation, _, name = self.path.removeprefix("/").partition("/")
                 if name not in SHARED_FILES or generation != self.confirmed():
@@ -283,8 +303,19 @@ class GraphShare(BaseHTTPRequestHandler):
             with suppress(OSError):
                 self.send_error(404)
 
-    def answer(self, body: bytes) -> None:
-        self.send_response(200)
+    def check_workers(self) -> None:
+        """Answer 200 unless a listed router serves a graph other than the confirmed one."""
+        listed = os.environ.get("VALHALLA_WORKERS", "").replace(",", " ").split()
+        found = {worker_graph(worker.partition("*")[0]) for worker in listed}
+        # Read the state after the wait, during which the map may have changed. Until a new graph is
+        # confirmed, workers with the current one cover the restart of the routers of this host.
+        archive = generation_path(self.confirmed()) / "valhalla_tiles.tar"
+        same = found <= {None, int(archive.stat().st_mtime)}
+        with suppress(OSError):  # The balancer may have stopped waiting.
+            self.answer(b"same" if same else b"different", 200 if same else 503)
+
+    def answer(self, body: bytes, status: int = 200) -> None:
+        self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -336,6 +367,9 @@ def fetch(generation: str) -> None:
                 if ((folder / name).stat().st_size != expected["bytes"]
                         or digest(folder / name) != expected["sha256"]):
                     raise ValueError(f"Checksum mismatch: {name}")
+                if modified := expected.get("mtime_ns"):
+                    # Valhalla reports this time, by which Compass recognizes a graph.
+                    os.utime(folder / name, ns=(modified, modified))
             mark_ready(generation)
         except BaseException:
             shutil.rmtree(folder)

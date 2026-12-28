@@ -178,6 +178,8 @@ services:
       VALHALLA_NODES: ${VALHALLA_NODES:-valhalla:8002 valhalla-2:8002}
       # The workers of each router, which follow the same settings.
       VALHALLA_NODE_CALLS: ${VALHALLA_NODE_CALLS:-${VALHALLA_RUNTIME_THREADS:-${VALHALLA_THREADS:-${VALHALLA_RUNTIME_CPUS:-6.0}}}}
+      # Routers of other hosts, as host:port*calls. They need graph-share on this host.
+      VALHALLA_WORKERS: ${VALHALLA_WORKERS:-}
       BALANCER_CONNECTIONS: ${BALANCER_CONNECTIONS:-10000}
     networks:
       - compass-backend
@@ -333,13 +335,16 @@ services:
     container_name: compass-valhalla-2
     profiles: ["replicas"]
 
-  # Offers the confirmed graph to the other hosts, through the gateway.
+  # Offers the confirmed graph to the other hosts, through the gateway, and tells the balancer which
+  # workers use the same one.
   graph-share:
     <<: [*valhalla-runtime, *restricted-service]
     container_name: compass-graph-share
     profiles: ["hosts"]
     entrypoint: ["python3", "/usr/local/bin/valhalla-datasets.py"]
     command: ["share"]
+    environment:
+      VALHALLA_WORKERS: ${VALHALLA_WORKERS:-}
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8003/health"]
       interval: 15s

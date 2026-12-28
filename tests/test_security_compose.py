@@ -73,6 +73,8 @@ def test_production_service_boundaries(bind_address):
     assert float(services["valhalla-balancer"]["environment"]["VALHALLA_NODE_CALLS"]) == float(
         services["valhalla"]["cpus"]
     )
+    for name in ("valhalla-balancer", "graph-share"):
+        assert services[name]["environment"]["VALHALLA_WORKERS"] == ""
     assert services["etl"]["environment"]["VALHALLA_URL"] == "http://valhalla:8002"
     assert "DATABASE_POOLER" not in services["etl"]["environment"]
     valkey = services["valkey"]

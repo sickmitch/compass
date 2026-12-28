@@ -269,7 +269,8 @@ jobs:
           export TEST_DATABASE_POOLER=127.0.0.1:6432
           export TEST_BALANCER_COMMAND="docker run --rm --init --network host --read-only \
             --tmpfs /tmp:mode=1777 --env BALANCER_PORT --env API_NODES --env API_PACKAGE_NODES \
-            --env VALHALLA_NODES --env VALHALLA_NODE_CALLS --volume $PWD/config/balancer:/etc/compass/balancer:ro \
+            --env VALHALLA_NODES --env VALHALLA_NODE_CALLS \
+            --env VALHALLA_WORKERS --env GRAPH_SHARE --volume $PWD/config/balancer:/etc/compass/balancer:ro \
             $(image balancer)"
           pytest -q -m integration
           DATABASE_URL="$TEST_DATABASE_URL" alembic upgrade head

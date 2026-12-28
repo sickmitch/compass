@@ -1,7 +1,8 @@
 # ADR 0043: Parallel route costs
 
 Status: Accepted. Extends [ADR 0040](0040-gasoline-and-diesel.md) and
-[ADR 0042](0042-replicas-and-load-distribution.md).
+[ADR 0042](0042-replicas-and-load-distribution.md). Extended by
+[ADR 0044](0044-routing-workers.md).
 
 ## Context
 
