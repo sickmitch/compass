@@ -232,6 +232,7 @@ recreate the API:
 | `VALHALLA_MAX_CONNECTIONS` | 100 | Simultaneous routing calls of each process; more wait |
 | `VALHALLA_MATRIX_CONCURRENCY` | 24 | Matrices that one plan asks for at once; 1 asks for them in turn |
 | `VALHALLA_NODE_CALLS` | routing CPUs | Calls that each router runs at once; more wait in the balancer, short ones first |
+| `VALHALLA_WORKERS` | none | Routers of other hosts, as `host:port*calls` ([add a router](scaling.md#add-only-a-router)) |
 | `API_LIMIT_CONCURRENCY` | 1000 | Open client connections of each process, idle ones included, before a 503 |
 | `SECURITY_CONCURRENCY` | 0 | Requests running at once on the whole server; 0 follows the live processes |
 | `SECURITY_CONCURRENCY_PER_PROCESS` | 8 | Requests that each live process adds |

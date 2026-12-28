@@ -2,10 +2,12 @@ import fcntl
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tarfile
 import threading
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
@@ -324,6 +326,7 @@ def test_lease_survives_native_exec(datasets):
     datasets.finish("map-one")
     script = """
 import importlib.util, os, sys
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('datasets', sys.argv[1])
 m = importlib.util.module_from_spec(spec)
@@ -436,7 +439,55 @@ def test_graph_is_copied_from_another_host_and_verified(datasets, share):
     datasets.fetch("map-one")
     assert (interrupted / "valhalla_tiles.tar").read_bytes() == (
         source / "valhalla_tiles.tar").read_bytes()
+    # Valhalla reports this time, by which Compass recognizes a graph.
+    assert (interrupted / "valhalla_tiles.tar").stat().st_mtime_ns == (
+        source / "valhalla_tiles.tar").stat().st_mtime_ns
     assert datasets.read_state()["active"] is None  # Activation is a separate, probed step.
+
+
+def test_workers_serve_only_with_the_confirmed_graph(datasets, share, monkeypatch):
+    status = {}
+
+    class Router(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(status).encode())
+
+        def log_message(self, *_args):
+            pass
+
+    router = share.ThreadingHTTPServer(("127.0.0.1", 0), Router)
+    threading.Thread(target=router.serve_forever, daemon=True).start()
+    node = f"127.0.0.1:{router.server_port}"
+    monkeypatch.setenv("VALHALLA_WORKERS", f"127.0.0.1:1*2, {node}*4")
+
+    def serves():
+        try:
+            with datasets.open_source("workers") as response:
+                return response.status == 200
+        except OSError as error:
+            return error.code
+
+    for number, name in enumerate(("map-one", "map-two"), 1):
+        archive = make_graph(share, name) / "valhalla_tiles.tar"
+        os.utime(archive, (number * 1000, number * 1000))
+        share.mark_ready(name)
+    share.activate("map-one")
+    share.finish("map-one")
+    assert serves() == 503  # No usable answer.
+    status["tileset_last_modified"] = 1000
+    assert serves() is True
+    share.activate("map-two")
+    assert serves() is True  # Covers the restart of the routers of the first host.
+    share.finish("map-two")
+    assert serves() == 503
+    status["tileset_last_modified"] = 2000
+    assert serves() is True
+    status["tileset_last_modified"] = 1000
+    router.shutdown()
+    router.server_close()
+    assert serves() is True  # Like the first one, a stopped worker cannot answer with another map.
 
 
 def test_damaged_copy_is_removed(datasets, share, monkeypatch):

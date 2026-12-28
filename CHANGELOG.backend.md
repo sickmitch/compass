@@ -7,6 +7,20 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- A second computer can add only its processors to Valhalla. `VALHALLA_WORKERS` lists such routers, each
+  with its own number of simultaneous calls. The balancer uses one only while its map is the confirmed one
+  ([guide](docs/scaling.md#add-only-a-router), [ADR 0044](docs/adr/0044-routing-workers.md)).
+
+### Fixed
+
+- With more than one router, the balancer sometimes kept a call waiting although a router was free. With a
+  limit of calls the routers now take turns.
+- A graph copied to another host keeps its file time. Compass identifies graphs by that time, so the copy
+  looked like a different map and speed-camera road matches were discarded there. Copies made earlier are
+  corrected by the next map update.
+
 ## [0.14.2] - 2026-12-28
 
 ### Added

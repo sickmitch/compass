@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -21,6 +22,10 @@ from sqlalchemy import create_engine, text
 from compass.db import pooled_url
 
 pytestmark = pytest.mark.integration
+
+
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # The default of 5 delays simultaneous connections by a second.
 
 
 class Node:
@@ -62,7 +67,7 @@ class Node:
             def log_message(self, *_args):
                 pass
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.server = Server(("127.0.0.1", port), Handler)
         self.port = self.server.server_port
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
@@ -100,6 +105,31 @@ def balanced(request):
         process.terminate()
         process.wait(timeout=20)
         for node in nodes:
+            node.stop()
+
+
+@pytest.fixture
+def with_worker():
+    command = os.environ.get("TEST_BALANCER_COMMAND")
+    if not command:
+        pytest.skip("set TEST_BALANCER_COMMAND to test the balancer")
+    # "graph" stands for graph-share, which answers whether every worker has the same map.
+    nodes = {name: Node(name) for name in ("local", "worker", "graph")}
+    port, address = free_port(), {name: f"127.0.0.1:{node.port}" for name, node in nodes.items()}
+    process = subprocess.Popen(
+        [*shlex.split(command), "valhalla"],
+        env={**os.environ, "BALANCER_PORT": str(port), "VALHALLA_NODES": address["local"],
+             "VALHALLA_NODE_CALLS": "3", "VALHALLA_WORKERS": address["worker"] + "*1",
+             "GRAPH_SHARE": address["graph"]},
+    )
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=10) as client:
+            wait_for(lambda: post(client).status_code == 200)
+            yield client, nodes
+    finally:
+        process.terminate()
+        process.wait(timeout=20)
+        for node in nodes.values():
             node.stop()
 
 
@@ -171,6 +201,49 @@ def test_short_calls_and_old_plans_go_first(balanced):
             time.sleep(0.2)
     served = [{k.lower(): v for k, v in seen.items()}["x-name"] for seen in nodes[0].requests]
     assert served == ["running", "route", "old", "young"]
+
+
+def test_worker_has_its_own_limit_and_serves_only_the_same_map(with_worker):
+    client, nodes = with_worker
+
+    def used(calls=6):
+        with ThreadPoolExecutor(calls) as executor:
+            answers = list(executor.map(lambda _: post(client), range(calls)))
+        assert {answer.status_code for answer in answers} == {200}
+        return [answer.json()["node"] for answer in answers]
+
+    wait_for(lambda: set(used()) == {"local", "worker"})
+    for node in nodes.values():
+        node.delay = 1
+    for _ in range(3):
+        assert sorted(used(4)) == ["local", "local", "local", "worker"]
+    for node in nodes.values():
+        node.delay = 0.05
+
+    nodes["graph"].healthy = False  # The map differs, although the worker still answers.
+    wait_for(lambda: set(used()) == {"local"})
+    nodes["graph"].healthy = True
+    wait_for(lambda: set(used()) == {"local", "worker"})
+
+    # A worker that stops loses no call, even while the other node is full.
+    for node in nodes.values():
+        node.delay = 0.3
+    nodes["worker"].stop()
+    assert set(used(30)) == {"local"}
+
+    # The same when only the router stops: the gateway of its host still accepts connections.
+    nodes["worker"] = Node("worker", nodes["worker"].port)
+    wait_for(lambda: set(used()) == {"local", "worker"})
+    nodes["worker"].stop()
+    with socket.create_server(("127.0.0.1", nodes["worker"].port), backlog=128) as gateway:
+        def refuse():
+            with suppress(OSError):
+                while True:
+                    gateway.accept()[0].close()
+
+        threading.Thread(target=refuse, daemon=True).start()
+        assert set(used(30)) == {"local"}
+        gateway.shutdown(socket.SHUT_RDWR)
 
 
 def test_api_gets_one_forwarding_header_and_packages_stay_on_their_host(balanced):
