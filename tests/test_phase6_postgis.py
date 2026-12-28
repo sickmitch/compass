@@ -72,10 +72,11 @@ class _RoutingProvider:
     async def matrix(self, request: MatrixRequest) -> MatrixResult:
         self.matrix_requests.append(request)
         if request.sources == (self.route_request.origin,):
+            # The trip without stops is the detour baseline.
+            direct = request.targets == (self.route_request.destination,)
+            cost = MatrixCost(210_000, 7_200) if direct else MatrixCost(100_000, 3_600)
             return MatrixResult(
-                # The last outward target is the direct route used as the detour baseline.
-                costs=(tuple(MatrixCost(100_000, 3_600) for _ in request.targets[:-1])
-                       + (MatrixCost(210_000, 7_200),),),
+                costs=(tuple(cost for _ in request.targets),),
                 provider="valhalla",
                 algorithm="fixture",
             )
@@ -158,7 +159,7 @@ def test_phase6_ranks_postgis_candidates_by_eta_availability_and_price(
             )
 
             assert provider.route_calls == 1
-            assert len(provider.matrix_requests) == 2
+            assert len(provider.matrix_requests) == 3
             assert result.metrics.detour_eligible_candidate_count == 2
             assert result.metrics.opening_open_count == 1
             assert result.metrics.opening_closed_count == 1
