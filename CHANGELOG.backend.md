@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-28
+
 ### Added
 
 - One log line for each CNG, LPG or mixed plan with the time and the number of matrices of each phase,
