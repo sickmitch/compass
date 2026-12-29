@@ -35,7 +35,10 @@ import org.compass.cng.offline.OfflineRoutingSettings
 import androidx.compose.ui.res.stringResource
 import org.compass.cng.R
 import org.compass.cng.domain.fuel.FuelPair
+import org.compass.cng.domain.model.RouteObjective
+import org.compass.cng.ui.route.RouteObjectiveSelector
 import org.compass.cng.ui.route.RoutePlannerUiState
+import org.compass.cng.ui.route.label
 import org.compass.cng.ui.theme.CompassOutlinedButton
 import org.compass.cng.ui.theme.CompassSection
 import org.compass.cng.update.ClientUpdateViewModel
@@ -73,6 +76,7 @@ internal fun GeneralSettings(
     onTheme: (AppThemePreference) -> Unit,
     onVoice: (Boolean) -> Unit,
     onHighways: (Boolean) -> Unit,
+    onObjective: (RouteObjective) -> Unit,
     onFuels: (FuelPair) -> Unit,
     vehicles: @Composable () -> Unit,
     favorites: @Composable () -> Unit,
@@ -106,6 +110,9 @@ internal fun GeneralSettings(
             state.message?.let { SettingsNote(it) }
         }
         SettingsPage.ROUTE -> SettingsList {
+            CompassSection("Criterio del percorso", "Vale per i nuovi percorsi in auto.") {
+                RouteObjectiveSelector(selected = state.routeObjective, onSelect = onObjective)
+            }
             CompassSection("Nuovi percorsi") {
                 SettingsGroup {
                     SettingsRow("Autostrade",
@@ -171,7 +178,8 @@ private fun SettingsHome(state: RoutePlannerUiState, onOpenPage: (SettingsPage) 
                 SettingsPageRow(
                     SettingsPage.ROUTE,
                     listOf(
-                        if (state.highwaysEnabled) "Autostrade con conferma" else "Senza autostrade",
+                        state.routeObjective.label,
+                        if (state.highwaysEnabled) "autostrade con conferma" else "senza autostrade",
                         if (state.voiceGuidanceDefault) "voce attiva" else "voce disattivata",
                     ).joinToString(" · "),
                     Icons.Rounded.Route,

@@ -16,7 +16,9 @@ import org.compass.cng.domain.model.PredictiveCngSuggestion
 import org.compass.cng.domain.model.PredictiveRangeBasis
 import org.compass.cng.domain.model.PredictiveSuggestionState
 import org.compass.cng.domain.model.RankedCngStations
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.domain.model.RoutePreview
+import org.compass.cng.domain.model.routingObjective
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.RouteWithCngItinerary
 import org.compass.cng.domain.model.RouteWithCngStop
@@ -56,7 +58,7 @@ class NavigationRouteRecalculatorTest {
         val recalculator = CompassNavigationRouteRecalculator(repository)
         val origin = Coordinate(45.0, 9.0)
         val route = repository.route(origin, Coordinate(44.0, 11.0))
-            .copy(allowsHighways = false)
+            .copy(allowsHighways = false, objective = RouteObjective.DISTANCE)
             .toNavigationRoute()
         val state = NavigationState(
             phase = NavigationPhase.NAVIGATING,
@@ -69,6 +71,7 @@ class NavigationRouteRecalculatorTest {
 
         assertFalse(requireNotNull(repository.lastAllowHighways))
         assertFalse(recalculated.allowsHighways)
+        assertEquals(RouteObjective.DISTANCE, recalculated.objective)
     }
 
     @Test
@@ -573,6 +576,7 @@ class NavigationRouteRecalculatorTest {
             lastAllowHighways = allowHighways
             return previewRoute(origin, destination, originDirection).copy(
                 allowsHighways = allowHighways,
+                objective = routingObjective(),
             )
         }
 

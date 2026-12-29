@@ -352,12 +352,13 @@ adb shell dumpsys meminfo org.compass.cng
 Local unit/build tests do not establish FP4 latency, map rendering or multi-stop JNI behavior.
 Those require the phone checks above before further expansion.
 
-Offline rerouting retains remaining ordinary and CNG stops, highway exclusion, departure
-heading, voice maneuvers and dwell. Completed stops are omitted; a route crossing an existing
-CNG plan's reserve is rejected. Prices/opening snapshots remain cached. Recovery uses the
-existing navigation connectivity flow. Runtime initialization regressions are covered by
-`tests/test_offline_routing_config.py` (optional native Linux check with `pyvalhalla==3.9.0`)
-and `OfflineNativeInitializationTest` (Android instrumentation, device required).
+Offline rerouting retains remaining ordinary and CNG stops, highway exclusion, the route objective
+(time, distance or consumption, as on the server), departure heading, voice maneuvers and dwell.
+Completed stops are omitted; a route crossing an existing CNG plan's reserve is rejected.
+Prices/opening snapshots remain cached. Recovery uses the existing navigation connectivity flow.
+Runtime initialization regressions are covered by `tests/test_offline_routing_config.py` (optional
+native Linux check with `pyvalhalla==3.9.0`) and `OfflineNativeInitializationTest` (Android
+instrumentation, device required).
 
 ## Architecture and compatibility
 

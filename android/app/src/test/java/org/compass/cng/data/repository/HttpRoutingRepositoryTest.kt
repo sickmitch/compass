@@ -2,6 +2,7 @@ package org.compass.cng.data.repository
 
 import java.time.OffsetDateTime
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -19,6 +20,8 @@ import org.compass.cng.domain.model.PlaceSearchResult
 import org.compass.cng.domain.model.PlaceSearchResults
 import org.compass.cng.domain.model.PlaceSearchSource
 import org.compass.cng.domain.model.PredictiveSuggestionState
+import org.compass.cng.domain.model.RouteObjective
+import org.compass.cng.domain.model.RoutingObjective
 import org.compass.cng.testing.predictiveResponseFixture
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -321,6 +324,23 @@ class HttpRoutingRepositoryTest {
 
         assertTrue(error is RoutePreviewException)
         assertEquals(RoutePreviewFailure.INVALID_RESPONSE, (error as RoutePreviewException).failure)
+    }
+
+    @Test
+    fun olderBackendsRouteByTimeInsteadOfFailingOnTheObjective() = runTest {
+        server.enqueue(
+            MockResponse().setResponseCode(422)
+                .setBody("""{"code":"invalid_request","message":"The request payload is invalid."}"""),
+        )
+        enqueue("route-with-cng-stop-response.json")
+
+        val result = withContext(RoutingObjective(RouteObjective.CONSUMPTION)) {
+            repository.routeWithCngStop(MILAN, BOLOGNA, "43690")
+        }
+
+        assertEquals(RouteObjective.TIME, result.asRoutePreview().objective)
+        assertTrue(server.takeRequest().body.readUtf8().contains("\"optimize_for\":\"consumption\""))
+        assertTrue(!server.takeRequest().body.readUtf8().contains("optimize_for"))
     }
 
     private fun enqueue(resourceName: String) {

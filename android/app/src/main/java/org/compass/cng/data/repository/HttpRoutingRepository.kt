@@ -3,6 +3,7 @@ package org.compass.cng.data.repository
 import java.time.DateTimeException
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import org.compass.cng.data.api.ApiClientException
 import org.compass.cng.data.api.ApiManeuver
 import org.compass.cng.data.api.ApiMixedFuelLeg
@@ -78,6 +79,9 @@ import org.compass.cng.domain.model.RouteWithCngStop
 import org.compass.cng.domain.model.RouteWithCngItinerary
 import org.compass.cng.domain.model.withoutRepeatedPoints
 import org.compass.cng.domain.model.SelectedCngStop
+import org.compass.cng.domain.model.RouteObjective
+import org.compass.cng.domain.model.RoutingObjective
+import org.compass.cng.domain.model.routingObjective
 
 class HttpRoutingRepository(
     private val apiClient: CompassApiClient,
@@ -307,7 +311,7 @@ class HttpRoutingRepository(
         allowHighways: Boolean,
     ): RoutePreview = mapFailures {
         apiClient.getRoute(origin, destination, originDirection, allowHighways)
-            .toRoutePreview(origin, destination, allowHighways)
+            .toRoutePreview(origin, destination, allowHighways, objective = routingObjective())
     }
 
     override suspend fun previewRoute(
@@ -318,7 +322,7 @@ class HttpRoutingRepository(
         travelMode: RouteTravelMode,
     ): RoutePreview = mapFailures {
         apiClient.getRoute(origin, destination, originDirection, allowHighways, travelMode)
-            .toRoutePreview(origin, destination, allowHighways, travelMode)
+            .toRoutePreview(origin, destination, allowHighways, travelMode, routingObjective(travelMode))
     }
 
     override suspend fun routeWithIntermediateStop(
@@ -352,6 +356,7 @@ class HttpRoutingRepository(
                 leg.toRoutePreview(
                     provider = response.provider,
                     allowHighways = allowHighways,
+                    objective = routingObjective(),
                     navigation = response.navigation.toLegNavigationTiming(
                         sequence = index + 1,
                         durationSeconds = leg.durationSeconds,
@@ -383,6 +388,7 @@ class HttpRoutingRepository(
                     provider = response.provider,
                     allowHighways = allowHighways,
                     travelMode = travelMode,
+                    objective = routingObjective(travelMode),
                     navigation = response.navigation.toLegNavigationTiming(
                         sequence = index + 1,
                         durationSeconds = leg.durationSeconds,
@@ -425,6 +431,7 @@ class HttpRoutingRepository(
                 leg.toRoutePreview(
                     provider = response.provider,
                     allowHighways = allowHighways,
+                    objective = routingObjective(),
                     navigation = response.navigation.toLegNavigationTiming(
                         sequence = index + 1,
                         durationSeconds = leg.durationSeconds,
@@ -456,6 +463,7 @@ class HttpRoutingRepository(
                     provider = response.provider,
                     allowHighways = allowHighways,
                     travelMode = travelMode,
+                    objective = routingObjective(travelMode),
                     navigation = response.navigation.toLegNavigationTiming(
                         sequence = index + 1,
                         durationSeconds = leg.durationSeconds,
@@ -503,7 +511,9 @@ class HttpRoutingRepository(
         RankedCngStations(
             departureAt = OffsetDateTime.parse(response.departureAt),
             maximumDetourMinutes = response.maximumDetourMinutes,
-            baseRoute = response.baseRoute.toRoutePreview(origin, destination, allowHighways),
+            baseRoute = response.baseRoute.toRoutePreview(
+                origin, destination, allowHighways, objective = routingObjective(),
+            ),
             candidates = candidates,
             effectiveCngRangeKm = effectiveCngRangeKm,
         )
@@ -554,7 +564,9 @@ class HttpRoutingRepository(
         RankedCngStations(
             departureAt = OffsetDateTime.parse(response.departureAt),
             maximumDetourMinutes = response.maximumDetourMinutes,
-            baseRoute = response.baseRoute.toRoutePreview(origin, destination, allowHighways),
+            baseRoute = response.baseRoute.toRoutePreview(
+                origin, destination, allowHighways, objective = routingObjective(),
+            ),
             candidates = candidates,
             effectiveCngRangeKm = effectiveCngRangeKm,
         )
@@ -739,7 +751,9 @@ class HttpRoutingRepository(
             state = response.suggestionState.toPredictiveSuggestionState(),
             departureAt = OffsetDateTime.parse(response.departureAt),
             maximumDetourMinutes = response.maximumDetourMinutes,
-            baseRoute = response.baseRoute.toRoutePreview(origin, destination, allowHighways),
+            baseRoute = response.baseRoute.toRoutePreview(
+                origin, destination, allowHighways, objective = routingObjective(),
+            ),
             rangeBasis = PredictiveRangeBasis(
                 effectiveCngRangeKm = response.rangeBasis.effectiveCngRangeKm,
                 estimatedRemainingCngRangeKm = (
@@ -995,6 +1009,7 @@ class HttpRoutingRepository(
                         speedLimitSource = leg.speedLimitSource,
                         usesHighways = leg.usesHighways,
                         allowsHighways = allowHighways,
+                        objective = routingObjective(),
                     ),
                     availableRangeAtDepartureKm = leg.availableRangeAtDepartureKm,
                     estimatedRemainingRangeAtArrivalKm = (
@@ -1056,6 +1071,7 @@ class HttpRoutingRepository(
                     speedLimitSource = leg.speedLimitSource,
                     usesHighways = leg.usesHighways,
                     allowsHighways = allowHighways,
+                    objective = routingObjective(),
                 ),
             )
         }
@@ -1088,6 +1104,10 @@ class HttpRoutingRepository(
         } catch (error: CancellationException) {
             throw error
         } catch (error: ApiClientException.Http) {
+            // Backends before 0.16.0 refuse an objective. The returned route states that it uses time.
+            if (error.code == "invalid_request" && routingObjective() != RouteObjective.TIME) {
+                return withContext(RoutingObjective(RouteObjective.TIME)) { mapFailures(block) }
+            }
             val failure = when (error.code) {
                 "invalid_credentials" -> RoutePreviewFailure.AUTHENTICATION
                 "route_not_found" -> RoutePreviewFailure.NO_ROUTE
@@ -1179,6 +1199,7 @@ private fun ApiRoute.toRoutePreview(
     destination: Coordinate,
     allowHighways: Boolean = true,
     travelMode: RouteTravelMode = RouteTravelMode.DRIVING,
+    objective: RouteObjective = RouteObjective.TIME,
 ): RoutePreview = RoutePreview(
     origin = origin,
     destination = destination,
@@ -1193,6 +1214,7 @@ private fun ApiRoute.toRoutePreview(
     usesHighways = usesHighways,
     allowsHighways = allowHighways,
     travelMode = travelMode,
+    objective = objective,
 )
 
 private fun ApiRouteLeg.toRoutePreview(
@@ -1200,6 +1222,7 @@ private fun ApiRouteLeg.toRoutePreview(
     navigation: NavigationTiming,
     allowHighways: Boolean = true,
     travelMode: RouteTravelMode = RouteTravelMode.DRIVING,
+    objective: RouteObjective = RouteObjective.TIME,
 ): RoutePreview = RoutePreview(
     origin = Coordinate(originLatitude, originLongitude),
     destination = Coordinate(destinationLatitude, destinationLongitude),
@@ -1214,6 +1237,7 @@ private fun ApiRouteLeg.toRoutePreview(
     usesHighways = usesHighways,
     allowsHighways = allowHighways,
     travelMode = travelMode,
+    objective = objective,
 )
 
 private fun ApiRouteSpeedLimit.toRouteSpeedLimit(): RouteSpeedLimit = RouteSpeedLimit(

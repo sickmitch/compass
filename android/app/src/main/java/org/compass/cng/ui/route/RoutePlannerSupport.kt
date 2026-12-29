@@ -198,6 +198,7 @@ internal fun RoutePlannerUiState.alongRouteContext(): AlongRouteContext? {
         legs = encodedLegs,
         allowHighways = activeLegs.all { it.allowsHighways },
         travelMode = direct.travelMode,
+        objective = activeLegs.first().objective,
         baselineDurationSeconds = direct.durationSeconds,
         currentDurationSeconds = multiLeg?.durationSeconds ?: direct.durationSeconds,
         maximumTotalAddedDurationSeconds = maximumAddedMinutes * 60.0,

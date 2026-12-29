@@ -20,6 +20,7 @@ import org.compass.cng.domain.model.OpeningValidation
 import org.compass.cng.domain.model.PriceFreshness
 import org.compass.cng.domain.model.RouteSpeedLimit
 import org.compass.cng.domain.model.RouteTravelMode
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.navigation.CachedNavigationRoute
 import org.compass.cng.navigation.NavigationFuelPlan
 import org.compass.cng.navigation.NavigationFuelStop
@@ -655,6 +656,7 @@ private data class StoredNavigationRoute(
     val allowsHighways: Boolean = true,
     val travelMode: String = RouteTravelMode.DRIVING.name,
     val fuel: FuelType = FuelType.CNG,
+    val objective: String = RouteObjective.TIME.name,
 ) {
     fun toDomain() = NavigationRoute(
         routeId = routeId,
@@ -678,6 +680,7 @@ private data class StoredNavigationRoute(
         fuelType = fuel,
         travelMode = RouteTravelMode.entries.firstOrNull { it.name == travelMode }
             ?: RouteTravelMode.DRIVING,
+        objective = RouteObjective.entries.firstOrNull { it.name == objective } ?: RouteObjective.TIME,
     )
 
     companion object {
@@ -697,6 +700,7 @@ private data class StoredNavigationRoute(
             value.allowsHighways,
             value.travelMode.name,
             value.fuelType,
+            value.objective.name,
         )
     }
 }

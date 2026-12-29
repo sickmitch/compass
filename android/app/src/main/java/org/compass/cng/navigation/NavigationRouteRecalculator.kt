@@ -21,6 +21,7 @@ import org.compass.cng.domain.model.SelectedCngStop
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.routeWithRepeatedPoints
 import org.compass.cng.domain.model.withNavigationDetailsFrom
+import org.compass.cng.domain.model.RoutingObjective
 
 sealed interface FuelStopReplacementResult {
     data class Replaced(
@@ -67,7 +68,7 @@ class CompassNavigationRouteRecalculator(
         reason: RouteUpdateReason,
     ): NavigationRoute {
         val route = requireNotNull(state.route)
-        return withContext(RoutingFuel(route.fuelType)) {
+        return withContext(RoutingFuel(route.fuelType) + RoutingObjective(route.objective)) {
             recalculateForFuel(state, reason).withPrimaryFuel(route.fuelType)
         }
     }
@@ -176,7 +177,7 @@ class CompassNavigationRouteRecalculator(
 
     override suspend fun removeNextStop(state: NavigationState): NavigationRoute {
         val route = requireNotNull(state.route)
-        return withContext(RoutingFuel(route.fuelType)) {
+        return withContext(RoutingFuel(route.fuelType) + RoutingObjective(route.objective)) {
             removeNextStopForFuel(state).withPrimaryFuel(route.fuelType)
         }
     }
@@ -504,7 +505,7 @@ class CompassNavigationRouteRecalculator(
         state: NavigationState,
     ): FuelStopReplacementResult {
         val route = requireNotNull(state.route)
-        return withContext(RoutingFuel(route.fuelType)) {
+        return withContext(RoutingFuel(route.fuelType) + RoutingObjective(route.objective)) {
             replaceUnavailableForFuel(state)
         }
     }

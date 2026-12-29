@@ -474,6 +474,7 @@ data class RouteWithCngStop(
         usesHighways = legs.any { it.route.usesHighways },
         allowsHighways = legs.all { it.route.allowsHighways },
         travelMode = RouteTravelMode.DRIVING,
+        objective = legs.first().route.objective,
     )
 
     private companion object {
@@ -572,5 +573,6 @@ data class RouteWithCngItinerary(
         usesHighways = legs.any { it.route.usesHighways },
         allowsHighways = legs.all { it.route.allowsHighways },
         travelMode = RouteTravelMode.DRIVING,
+        objective = legs.first().route.objective,
     )
 }

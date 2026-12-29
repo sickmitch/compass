@@ -119,6 +119,7 @@ data class AlongRouteContext(
     val legs: List<AlongRouteLeg>,
     val allowHighways: Boolean = true,
     val travelMode: RouteTravelMode = RouteTravelMode.DRIVING,
+    val objective: RouteObjective = RouteObjective.TIME,
     val progressShapeIndex: Int? = null,
     val insertionLegIndex: Int? = null,
     val baselineDurationSeconds: Double? = null,

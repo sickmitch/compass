@@ -237,11 +237,12 @@ class OfflineRoutingController(
         }
         config.writeText(JsonObject(template.toMutableMap().apply { put("mjolnir", JsonObject(mjolnir)) }).toString())
         log("offline_graph_ready duration_ms=${elapsed(start)}")
-        val response = native.route(config, OfflineRouteCodec.request(points, allowHighways, direction)) {
+        val objective = routingObjective()
+        val response = native.route(config, OfflineRouteCodec.request(points, allowHighways, direction, objective)) {
             log("offline_native_loaded duration_ms=${elapsed(start)}")
         }
         log("offline_native_completed duration_ms=${elapsed(start)}")
-        return OfflineRouteCodec.decode(response, points, allowHighways)
+        return OfflineRouteCodec.decode(response, points, allowHighways, objective)
     }
 
     private fun elapsed(start: Long) = (System.nanoTime() - start) / 1_000_000
