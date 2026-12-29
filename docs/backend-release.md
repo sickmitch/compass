@@ -12,7 +12,7 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.15.0 |
+| Component | Compatibility for backend 0.15.1 |
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
@@ -95,8 +95,8 @@ currently running image IDs before replacing the containers:
 cd ~/docker/compass
 git rev-parse HEAD
 docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' compass-api compass-scheduled-updates
-git fetch origin tag backend/v0.15.0
-git switch --detach backend/v0.15.0
+git fetch origin tag backend/v0.15.1
+git switch --detach backend/v0.15.1
 ```
 
 In the existing `.env`, remove any `COMPASS_IMAGE`, `COMPASS_BACKEND_VERSION` or
@@ -115,13 +115,13 @@ docker compose --profile routing config --quiet
 docker compose --profile routing pull --policy always api scheduled-updates valkey
 docker compose build pgbouncer balancer
 docker image inspect --format '{{json .RepoDigests}}' \
-  ghcr.io/sickmitch/compass-api:0.15.0 ghcr.io/sickmitch/compass-scheduler:0.15.0
+  ghcr.io/sickmitch/compass-api:0.15.1 ghcr.io/sickmitch/compass-scheduler:0.15.1
 docker compose exec -T db sh -ec \
   'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
 ```
 
 Before the `0008` migration expect `0007`, the revision of backend 0.4.0 through 0.7.1; after it
-expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.15.0. If the revision differs, verify schema and migration
+expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.15.1. If the revision differs, verify schema and migration
 compatibility using the [database procedure](../SECURITY_DEPLOYMENT.md#compose-and-ingress)
 before proceeding. Run any required migrations with the existing migration role and
 database backup. After operator approval recreate only application services:
@@ -136,7 +136,7 @@ docker compose logs --tail 50 balancer api scheduled-updates
 curl -fsS http://127.0.0.1:8000/health/live
 ```
 
-Since 0.14.2 Valhalla starts with other memory settings, read from a mounted file. When updating from an
+Since 0.15.1 Valhalla starts with other settings, read from a mounted file. When updating from an
 older version, recreate it once. New routes fail for the short time it needs to start:
 
 ```bash
@@ -146,8 +146,8 @@ docker compose --profile routing up -d --no-deps --no-build --pull never --wait 
 
 `VALKEY_PASSWORD` must already be in the private `.env` ([shared state](deployment.md#shared-state)).
 Adjust the loopback URL if the host uses a different private bind. Expect version
-`0.15.0` and healthy services. Use an existing authenticated client to verify the API
-version endpoint reports `{"backend_version":"0.15.0","api_version":"v1"}`.
+`0.15.1` and healthy services. Use an existing authenticated client to verify the API
+version endpoint reports `{"backend_version":"0.15.1","api_version":"v1"}`.
 
 ## Rollback
 
