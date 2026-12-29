@@ -13,6 +13,7 @@ import kotlinx.serialization.json.*
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.RoutePreview
+import org.compass.cng.domain.model.routingObjective
 
 /** Serialize access to installed packages and the disposable native worker. */
 class OfflineRoutingController(
