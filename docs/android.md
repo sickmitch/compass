@@ -55,7 +55,7 @@ connessione** and **Sistema**. Each row shows its current value and opens a dedi
 returns to the home, then to the screen that opened the settings.
 
 - **Tema** selects Sistema, Chiaro, Scuro or Automatico.
-- **Percorso** controls highways and spoken guidance. With highways enabled, Compass asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice.
+- **Percorso** selects what new car routes minimize (Durata, Distanza or Consumi), highways and spoken guidance. The preview of a direct trip has the same selector and recalculates at once. A route keeps its objective during recalculations. A backend before 0.16.0 supports only Durata: the app then says so. With highways enabled, Compass asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice.
 - **Ricerca vocale** manages the offline model, microphone permission and complete licenses.
 - **Carburante**, **I miei veicoli** and **Luoghi preferiti** manage the fuel pair (gasoline or diesel, LPG or CNG), vehicle profiles and saved places.
 - **Routing offline** manages area subscriptions, updates, ZIP import and removal.

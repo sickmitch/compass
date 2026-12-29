@@ -17,7 +17,9 @@ import okhttp3.mockwebserver.MockWebServer
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.testing.predictiveResponseFixture
 import org.compass.cng.domain.model.Coordinate
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.domain.model.RouteTravelMode
+import org.compass.cng.domain.model.RoutingObjective
 import org.compass.cng.domain.model.DestinationSearchContext
 import org.compass.cng.domain.model.DestinationSearchBounds
 import org.compass.cng.domain.model.AlongRouteContext
@@ -163,6 +165,25 @@ class CompassApiClientTest {
         server.enqueue(MockResponse().setChunkedBody("x".repeat(4097), 1024))
         val failure = runCatching { api.isBackendReady() }.exceptionOrNull()
         assertTrue(failure is ApiClientException.InvalidResponse)
+    }
+
+    @Test
+    fun sendsTheObjectiveOnlyWhenACarRouteDoesNotMinimizeTime() = runTest {
+        suspend fun sent(objective: RouteObjective, mode: RouteTravelMode): JsonObject {
+            server.enqueue(successResponse(SUCCESS_RESPONSE))
+            withContext(RoutingObjective(objective)) {
+                client().getRoute(
+                    Coordinate(45.4642, 9.19), Coordinate(44.4949, 11.3426), travelMode = mode,
+                )
+            }
+            return json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        }
+
+        assertEquals("consumption", sent(RouteObjective.CONSUMPTION, RouteTravelMode.DRIVING)
+            .getValue("optimize_for").jsonPrimitive.content)
+        // Backends before 0.16.0 reject the field.
+        assertFalse(sent(RouteObjective.TIME, RouteTravelMode.DRIVING).containsKey("optimize_for"))
+        assertFalse(sent(RouteObjective.DISTANCE, RouteTravelMode.WALKING).containsKey("optimize_for"))
     }
 
     @Test

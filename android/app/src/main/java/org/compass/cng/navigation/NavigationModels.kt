@@ -15,6 +15,7 @@ import org.compass.cng.domain.model.RouteWithCngStop
 import org.compass.cng.domain.model.RouteWithIntermediateStop
 import org.compass.cng.domain.model.RouteWithIntermediateStops
 import org.compass.cng.domain.model.SelectedCngStop
+import org.compass.cng.domain.model.RouteObjective
 import java.time.Instant
 
 enum class NavigationPhase {
@@ -137,6 +138,7 @@ data class NavigationRoute(
     val allowsHighways: Boolean = true,
     val travelMode: RouteTravelMode = RouteTravelMode.DRIVING,
     val fuelType: FuelType = FuelType.CNG,
+    val objective: RouteObjective = RouteObjective.TIME,
 ) {
     init {
         require(speedLimitSource == null || speedLimitSource == "valhalla_graph")
@@ -173,6 +175,7 @@ data class NavigationRoute(
         speedLimitSource = speedLimitSource,
         allowsHighways = allowsHighways,
         travelMode = travelMode,
+        objective = objective,
     )
 }
 
@@ -561,6 +564,7 @@ private fun buildNavigationRoute(
             .firstOrNull(),
         allowsHighways = route.allowsHighways,
         travelMode = route.travelMode,
+        objective = route.objective,
     )
 }
 

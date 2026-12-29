@@ -9,6 +9,10 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ### Added
 
+- Car routes can minimize time, distance or estimated consumption with the optional `optimize_for` field
+  ([ADR 0045](docs/adr/0045-route-objectives.md)). Station detours and refuelling plans use the same choice.
+  The default, `time`, does not change any route, and requests without the field work as before. No
+  migration or map rebuild is needed.
 - The API logs why a request ended with `502 routing_provider_error` or `503 routing_unavailable`.
 
 ### Fixed

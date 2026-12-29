@@ -4,6 +4,7 @@ import kotlinx.serialization.json.*
 import org.compass.cng.domain.RouteOriginDirection
 import org.compass.cng.domain.geometry.Polyline6Encoder
 import org.compass.cng.domain.model.Coordinate
+import org.compass.cng.domain.model.RouteObjective
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -31,6 +32,18 @@ class OfflineRouteCodecTest {
         assertEquals("it-IT", request.getValue("language").jsonPrimitive.content)
         assertFalse(request.containsKey("date_time"))
         assertEquals(90.0, request.getValue("locations").jsonArray[0].jsonObject.getValue("heading").jsonPrimitive.double, 0.0)
+    }
+    @Test fun objectivesUseTheWeightsOfTheServerAndNeverOverrideAHighwayExclusion() {
+        fun auto(objective: RouteObjective, highways: Boolean = true) = Json.parseToJsonElement(
+            OfflineRouteCodec.request(points, highways, null, objective),
+        ).jsonObject.getValue("costing_options").jsonObject.getValue("auto").jsonObject
+        fun JsonObject.weights() = filterKeys { it.startsWith("use_") }.mapValues { it.value.jsonPrimitive.double }
+        assertEquals(emptyMap<String, Double>(), auto(RouteObjective.TIME).weights())
+        assertEquals(mapOf("use_distance" to 0.95), auto(RouteObjective.DISTANCE).weights())
+        assertEquals(mapOf("use_distance" to 0.8, "use_highways" to 0.45), auto(RouteObjective.CONSUMPTION).weights())
+        assertEquals(mapOf("use_distance" to 0.8, "use_highways" to 0.0), auto(RouteObjective.CONSUMPTION, false).weights())
+        assertEquals(RouteObjective.CONSUMPTION,
+            OfflineRouteCodec.decode(response(), points, false, RouteObjective.CONSUMPTION).single().objective)
     }
     @Test fun decoderConvertsUnitsAndKeepsItalianVoiceInstructions() {
         val route = OfflineRouteCodec.decode(response(), points, false).single()

@@ -23,6 +23,7 @@ from compass.routing.domain import (
     MatrixLocationError,
     MatrixRequest,
     MatrixResult,
+    RouteObjective,
     RoutingProvider,
     RoutingProviderError,
     WaypointRoute,
@@ -98,6 +99,7 @@ async def evaluate_cng_detours(
                 costing=route_request.costing,
                 departure_at=request.departure_at,
                 allow_highways=route_request.allow_highways,
+                optimize_for=route_request.optimize_for,
             ))
         except MatrixLocationError:
             return None
@@ -118,6 +120,7 @@ async def evaluate_cng_detours(
                 costing=route_request.costing,
                 departure_at=request.departure_at,
                 allow_highways=route_request.allow_highways,
+                optimize_for=route_request.optimize_for,
             )
             for batch in batches
         ),
@@ -273,6 +276,7 @@ async def _matrix_cost_pairs(
     costing: str,
     departure_at: datetime | None,
     allow_highways: bool,
+    optimize_for: RouteObjective = "time",
 ) -> tuple[
     tuple[tuple[MatrixCost | None, MatrixCost | None], ...],
     int,
@@ -294,6 +298,7 @@ async def _matrix_cost_pairs(
                 costing=costing,
                 departure_at=departure_at,
                 allow_highways=allow_highways,
+                optimize_for=optimize_for,
             ))
         except MatrixLocationError:
             return None
@@ -315,6 +320,7 @@ async def _matrix_cost_pairs(
                 costing=costing,
                 departure_at=departure_at,
                 allow_highways=allow_highways,
+                optimize_for=optimize_for,
             )
             for half in (candidates[:split_at], candidates[split_at:])
         )

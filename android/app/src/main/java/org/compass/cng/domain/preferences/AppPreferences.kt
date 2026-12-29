@@ -1,6 +1,7 @@
 package org.compass.cng.domain.preferences
 
 import org.compass.cng.domain.fuel.FuelType
+import org.compass.cng.domain.model.RouteObjective
 
 enum class AppThemePreference {
     SYSTEM,
@@ -16,6 +17,7 @@ data class AppPreferences(
     val manualFuelPreference: FuelType? = FuelType.CNG,
     /** Gasoline or diesel beside a manual CNG or LPG preference. */
     val manualReserveFuelPreference: FuelType = FuelType.GASOLINE,
+    val routeObjective: RouteObjective = RouteObjective.TIME,
 )
 
 interface AppPreferencesRepository {

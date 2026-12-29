@@ -3,6 +3,7 @@ package org.compass.cng.data.preferences
 import org.compass.cng.domain.fuel.FuelType
 
 import android.content.Context
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.domain.preferences.AppPreferences
 import org.compass.cng.domain.preferences.AppPreferencesRepository
 import org.compass.cng.domain.preferences.AppThemePreference
@@ -34,6 +35,9 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
         highwaysEnabled = preferences.getBoolean(HIGHWAYS_ENABLED_KEY, true),
         manualFuelPreference = loadManualFuel(),
         manualReserveFuelPreference = manualReserveFuel(preferences.getString(RESERVE_FUEL_KEY, null)),
+        routeObjective = preferences.getString(ROUTE_OBJECTIVE_KEY, null)
+            ?.let { stored -> RouteObjective.entries.firstOrNull { it.name == stored } }
+            ?: RouteObjective.TIME,
     )
 
     override fun save(value: AppPreferences): AppPreferences {
@@ -44,6 +48,7 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
                 .putBoolean(HIGHWAYS_ENABLED_KEY, value.highwaysEnabled)
                 .putString(FUEL_KEY, value.manualFuelPreference?.apiValue.orEmpty())
                 .putString(RESERVE_FUEL_KEY, value.manualReserveFuelPreference.apiValue)
+                .putString(ROUTE_OBJECTIVE_KEY, value.routeObjective.name)
                 .commit(),
         ) { "app preferences could not be persisted" }
         return value
@@ -53,6 +58,7 @@ class SharedPreferencesAppPreferencesRepository(context: Context) : AppPreferenc
         const val PREFERENCES_NAME = "compass_app_preferences"
         const val FUEL_KEY = "manual_fuel_v1"
         const val RESERVE_FUEL_KEY = "manual_reserve_fuel_v1"
+        const val ROUTE_OBJECTIVE_KEY = "route_objective_v1"
         const val THEME_KEY = "theme_v1"
         const val VOICE_DEFAULT_KEY = "voice_guidance_default_v1"
         const val HIGHWAYS_ENABLED_KEY = "highways_enabled_v1"

@@ -4,6 +4,9 @@ from datetime import datetime
 from typing import Literal, Protocol
 
 RouteCosting = Literal["auto", "pedestrian", "bicycle"]
+# What a car route minimizes. Pedestrian and bicycle routes ignore it.
+RouteObjective = Literal["time", "distance", "consumption"]
+ROUTE_OBJECTIVES: tuple[RouteObjective, ...] = ("time", "distance", "consumption")
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,10 +36,13 @@ class RouteRequest:
     departure_at: datetime | None = None
     origin_direction: RouteOriginDirection | None = None
     allow_highways: bool = True
+    optimize_for: RouteObjective = "time"
 
     def __post_init__(self) -> None:
         if self.costing not in {"auto", "pedestrian", "bicycle"}:
             raise ValueError("unsupported route costing")
+        if self.optimize_for not in ROUTE_OBJECTIVES:
+            raise ValueError("unsupported route objective")
         if self.departure_at is not None and (
             self.departure_at.tzinfo is None or self.departure_at.utcoffset() is None
         ):
@@ -53,10 +59,13 @@ class WaypointRouteRequest:
     departure_at: datetime | None = None
     origin_direction: RouteOriginDirection | None = None
     allow_highways: bool = True
+    optimize_for: RouteObjective = "time"
 
     def __post_init__(self) -> None:
         if self.costing not in {"auto", "pedestrian", "bicycle"}:
             raise ValueError("unsupported route costing")
+        if self.optimize_for not in ROUTE_OBJECTIVES:
+            raise ValueError("unsupported route objective")
         if not self.waypoints:
             raise ValueError("waypoint route must contain at least one waypoint")
         if self.departure_at is not None and (
@@ -78,6 +87,7 @@ def with_waypoints(
         departure_at=route_request.departure_at,
         origin_direction=route_request.origin_direction,
         allow_highways=route_request.allow_highways,
+        optimize_for=route_request.optimize_for,
     )
 
 
@@ -164,12 +174,15 @@ class MatrixRequest:
     costing: RouteCosting = "auto"
     departure_at: datetime | None = None
     allow_highways: bool = True
+    optimize_for: RouteObjective = "time"
     # A short question that must not wait behind the matrices of the plans.
     urgent: bool = False
 
     def __post_init__(self) -> None:
         if self.costing not in {"auto", "pedestrian", "bicycle"}:
             raise ValueError("unsupported route costing")
+        if self.optimize_for not in ROUTE_OBJECTIVES:
+            raise ValueError("unsupported route objective")
         if not self.sources:
             raise ValueError("matrix sources must not be empty")
         if not self.targets:

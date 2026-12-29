@@ -54,6 +54,7 @@ import java.util.Locale
 import org.compass.cng.BuildConfig
 import org.compass.cng.R
 import org.compass.cng.domain.model.Coordinate
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.RouteWithIntermediateStops
@@ -94,7 +95,9 @@ import org.compass.cng.ui.theme.CompassTitleBlock
 internal fun PreviewContent(
     cngAvailable: Boolean,
     planNotice: String? = null,
+    message: String? = null,
     route: RoutePreview,
+    onObjectiveChanged: ((RouteObjective) -> Unit)? = null,
     onStartNavigation: () -> Unit,
     onEditRoute: () -> Unit,
     onExtendedPlanning: () -> Unit,
@@ -114,6 +117,11 @@ internal fun PreviewContent(
                 },
             )
             RouteSummary(route = route)
+            if (onObjectiveChanged != null && route.travelMode == RouteTravelMode.DRIVING) {
+                // The computed route is the truth: an older server may not honour the choice.
+                RouteObjectiveSelector(selected = route.objective, onSelect = onObjectiveChanged)
+            }
+            message?.let { CompassNotice(it, tone = CompassNoticeTone.WARNING) }
         }
         val actions = buildList {
             add(PreviewAction("Cambia percorso", Icons.AutoMirrored.Rounded.AltRoute, true, onEditRoute))

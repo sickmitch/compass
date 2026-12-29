@@ -13,6 +13,7 @@ from compass.routing.domain import (
     MatrixLocationError,
     MatrixRequest,
     MatrixResult,
+    RouteObjective,
     RoutingProvider,
     RoutingProviderError,
     WaypointRoute,
@@ -110,6 +111,7 @@ async def matrix_block(
     costing: str,
     departure_at: datetime,
     allow_highways: bool,
+    optimize_for: RouteObjective = "time",
 ) -> tuple[tuple[tuple[MatrixCost | None, ...], ...], MatrixStats]:
     try:
         result = await provider.matrix(
@@ -119,6 +121,7 @@ async def matrix_block(
                 costing=costing,
                 departure_at=departure_at,
                 allow_highways=allow_highways,
+                optimize_for=optimize_for,
             )
         )
     except MatrixLocationError:
@@ -137,6 +140,7 @@ async def matrix_block(
                 costing=costing,
                 departure_at=departure_at,
                 allow_highways=allow_highways,
+                optimize_for=optimize_for,
             )
             for half in halves
         )

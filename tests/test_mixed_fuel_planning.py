@@ -114,7 +114,7 @@ class Trip:
         )
 
     def plan(self, *, gas=(150, 30, 230), residual=0, reserve=0, full=None, fuel=FuelType.GASOLINE,
-             refuel_at=(), policy=None, include_closed=False):
+             refuel_at=(), policy=None, include_closed=False, optimize_for="time"):
         """``gas`` is remaining, reserve and full range; the others describe the second tank."""
         remaining, gas_reserve, gas_full = gas
         points = tuple(_at(km) for km in self.waypoints)
@@ -126,7 +126,9 @@ class Trip:
                 ranked_request=RankedCandidatesRequest(
                     network_request=NetworkDetourRequest(
                         corridor_request=CorridorCandidateRequest(
-                            route=RouteRequest(ORIGIN, destination),
+                            route=RouteRequest(
+                                ORIGIN, destination, optimize_for=optimize_for,
+                            ),
                             effective_cng_range_km=gas_full, fuel_type=FuelType.CNG,
                         ),
                         maximum_detour_seconds=600, departure_at=DEPARTURE,
@@ -163,6 +165,14 @@ def test_residual_reserve_alone_completes_the_trip(monkeypatch):
     # Both tanks end exactly on their reserve, gas first.
     assert (leg.primary_range_at_arrival_km, leg.reserve_fuel_range_at_arrival_km) == (30, 40)
     assert [str(item.fuel_type) for item in trip.requested] == ["cng"]
+
+
+def test_every_cost_of_a_mixed_plan_follows_the_objective_of_the_route(monkeypatch):
+    trip = Trip(monkeypatch, gas=((1, 100), (2, 250)), liquid=((11, 400),))
+    result = trip.plan(residual=60, full=200, optimize_for="consumption")
+    assert result.mixed_fuel_plan is not None and trip.provider.calls and trip.routes
+    requests = [*trip.provider.calls, *trip.routes, *(item.route for item in trip.requested)]
+    assert {request.optimize_for for request in requests} == {"consumption"}
 
 
 def test_one_kilometre_less_is_not_enough(monkeypatch):

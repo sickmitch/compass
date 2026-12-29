@@ -31,6 +31,7 @@ from compass.routing.dependencies import get_routing_provider
 from compass.routing.domain import (
     BaseRoute,
     Coordinate,
+    RouteObjective,
     RouteOriginDirection,
     RouteRequest,
     RoutingError,
@@ -55,6 +56,14 @@ class BaseRouteRequest(StrictModel):
         description=(
             "Whether motorway-class roads may be used. False applies Valhalla's hard "
             "highway exclusion and verifies the returned route."
+        ),
+    )
+    optimize_for: RouteObjective = Field(
+        default="time",
+        description=(
+            "What a car route minimizes. Consumption is an estimate for a typical car from "
+            "road distances and speeds, without gradients. Pedestrian and bicycle routes "
+            "ignore this field."
         ),
     )
     departure_at: datetime | None = Field(
@@ -142,6 +151,7 @@ def to_route_request(request: BaseRouteRequest, settings: Settings) -> RouteRequ
         departure_at=request.departure_at,
         origin_direction=route_origin_direction(request),
         allow_highways=request.allow_highways,
+        optimize_for=request.optimize_for,
     )
 
 

@@ -68,6 +68,7 @@ class NavigationRouteDocumentCodecTest {
         val route = routeWithStop().toNavigationRoute().copy(
             allowsHighways = false,
             travelMode = RouteTravelMode.WALKING,
+            objective = org.compass.cng.domain.model.RouteObjective.CONSUMPTION,
         )
         val cached = CachedNavigationRoute(route, 1_725_000_000_000, navigationWasActive = true)
 

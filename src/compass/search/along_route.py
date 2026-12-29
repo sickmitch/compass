@@ -18,6 +18,7 @@ from compass.candidates.geometry import decode_polyline6, encode_polyline5
 from compass.routing.domain import (
     Coordinate,
     NoRouteError,
+    RouteObjective,
     RoutingProvider,
     RoutingProviderError,
     RoutingUnavailableError,
@@ -80,6 +81,7 @@ class AlongRouteContext:
     remaining_waypoints: tuple[Coordinate, ...]
     legs: tuple[AlongRouteLeg, ...]
     allow_highways: bool = True
+    optimize_for: RouteObjective = "time"
     costing: Literal["auto", "pedestrian", "bicycle"] = "auto"
     progress_shape_index: int | None = None
     insertion_leg_index: int | None = None
@@ -680,6 +682,7 @@ class AlongRouteSearchService:
                             waypoints=tuple(waypoints),
                             language="it-IT",
                             allow_highways=route.allow_highways,
+                            optimize_for=route.optimize_for,
                             costing=route.costing,
                         )
                     )
@@ -819,6 +822,7 @@ def build_google_route_polyline(
                 ),
                 "allow_highways": context.allow_highways,
                 "costing": context.costing,
+                "optimize_for": context.optimize_for,
                 "polyline": encoded,
             },
             separators=(",", ":"),

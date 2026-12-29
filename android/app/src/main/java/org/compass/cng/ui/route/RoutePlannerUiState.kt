@@ -16,6 +16,7 @@ import org.compass.cng.domain.model.PlaceSearchSource
 import org.compass.cng.domain.model.PredictiveCngSuggestion
 import org.compass.cng.domain.model.RankedCngStation
 import org.compass.cng.domain.model.RankedCngStations
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.RouteWithCngStop
@@ -246,6 +247,8 @@ data class RoutePlannerUiState(
     val appTheme: AppThemePreference = AppThemePreference.SYSTEM,
     val voiceGuidanceDefault: Boolean = true,
     val highwaysEnabled: Boolean = true,
+    /** The chosen objective of new car routes. A computed route states the one it really uses. */
+    val routeObjective: RouteObjective = RouteObjective.TIME,
     val highwayConfirmationPromptVisible: Boolean = false,
     val highwayUseConfirmed: Boolean = false,
     val backendSystemInfo: BackendSystemInfo? = null,

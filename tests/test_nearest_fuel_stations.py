@@ -99,6 +99,7 @@ def test_orders_by_driving_distance_with_one_batched_matrix(api) -> None:
 
     response = _get("/api/v1/fuel/stations/nearest", {
         "latitude": 45.4, "longitude": 11.0, "limit": 2, "allow_highways": "false",
+        "optimize_for": "consumption",
     })
 
     assert response.status_code == 200
@@ -113,6 +114,7 @@ def test_orders_by_driving_distance_with_one_batched_matrix(api) -> None:
     assert captured["radius_meters"] == 50_000
     assert len(provider.requests) == 1
     assert provider.requests[0].allow_highways is False
+    assert provider.requests[0].optimize_for == "consumption"
     assert len(provider.requests[0].targets) == 3
 
 

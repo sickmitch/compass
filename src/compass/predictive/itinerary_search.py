@@ -18,7 +18,13 @@ from compass.predictive.legs import (
 )
 from compass.predictive.limits import MAX_CNG_ITINERARY_STOPS
 from compass.ranking.domain import CandidateEnrichment, RankingPolicy
-from compass.routing.domain import Coordinate, MatrixCost, RoutingProvider, WaypointRoute
+from compass.routing.domain import (
+    Coordinate,
+    MatrixCost,
+    RouteObjective,
+    RoutingProvider,
+    WaypointRoute,
+)
 from compass.routing.parallel import together
 
 ARRIVAL_BUCKET_SECONDS = 15 * 60
@@ -98,6 +104,7 @@ class LegCosts:
         batch_size: int,
         departure_at: datetime,
         allow_highways: bool,
+        optimize_for: RouteObjective = "time",
         waypoint_route: WaypointRoute | None,
         closing_meters: float | None = None,
         call_limit: int | None = None,
@@ -110,6 +117,7 @@ class LegCosts:
         self._costing = costing
         self._departure_at = departure_at
         self._allow_highways = allow_highways
+        self._optimize_for = optimize_for
         self._waypoint_route = waypoint_route
         # A leg through one of these waypoints refuels on the way and may exceed the range.
         self._refuelling_waypoints = refuelling_waypoints
@@ -222,6 +230,7 @@ class LegCosts:
                 costing=self._costing,
                 departure_at=self._departure_at,
                 allow_highways=self._allow_highways,
+                optimize_for=self._optimize_for,
             )
             for request in requests
         )
@@ -316,6 +325,7 @@ async def search_itinerary(
     costing: str,
     batch_size: int,
     allow_highways: bool,
+    optimize_for: RouteObjective = "time",
     waypoint_route: WaypointRoute | None,
     limits: ItinerarySearchLimits,
     earliest_last_stop: bool = False,
@@ -346,6 +356,7 @@ async def search_itinerary(
         batch_size=batch_size,
         departure_at=departure_at,
         allow_highways=allow_highways,
+        optimize_for=optimize_for,
         waypoint_route=waypoint_route,
         call_limit=limits.matrix_calls,
     )

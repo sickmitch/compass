@@ -70,6 +70,7 @@ data class RoutePreview(
     val usesHighways: Boolean = false,
     val allowsHighways: Boolean = true,
     val travelMode: RouteTravelMode = RouteTravelMode.DRIVING,
+    val objective: RouteObjective = RouteObjective.TIME,
 ) {
     init {
         require(speedLimitSource == null || speedLimitSource == "valhalla_graph") {

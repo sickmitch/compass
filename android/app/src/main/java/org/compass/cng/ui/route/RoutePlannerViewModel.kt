@@ -49,6 +49,9 @@ import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.mergePlannedFuelStops
 import org.compass.cng.domain.model.plannedFuelStops
 import org.compass.cng.domain.model.withNavigationDetailsFrom
+import org.compass.cng.domain.model.RouteObjective
+import org.compass.cng.domain.model.RoutingObjective
+import org.compass.cng.domain.model.routingObjective
 import org.compass.cng.domain.preferences.AppPreferencesRepository
 import org.compass.cng.domain.preferences.AppThemePreference
 import org.compass.cng.domain.preferences.InMemoryAppPreferencesRepository
@@ -189,6 +192,7 @@ class RoutePlannerViewModel(
                 appTheme = initialAppPreferences.theme,
                 voiceGuidanceDefault = initialAppPreferences.voiceGuidanceDefault,
                 highwaysEnabled = initialAppPreferences.highwaysEnabled,
+                routeObjective = initialAppPreferences.routeObjective,
                 manualFuelPreference = initialAppPreferences.manualFuelPreference,
                 manualReserveFuelPreference = initialAppPreferences.manualReserveFuelPreference,
             )
@@ -342,7 +346,7 @@ class RoutePlannerViewModel(
             }
         }
         mutableUiState.value = state.copy(nearbyFuelSearch = NearbyFuelSearch())
-        requestJob = viewModelScope.launch(RoutingFuel(state.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(state.effectiveFuelType)) {
             val stations = try {
                 routingRepository.nearestFuelStations(origin, state.highwaysEnabled)
             } catch (error: CancellationException) {
@@ -570,6 +574,32 @@ class RoutePlannerViewModel(
         )
     }
 
+    /** Saves the objective of new routes. The trip preview recalculates its route with it. */
+    fun updateRouteObjective(objective: RouteObjective) {
+        val state = mutableUiState.value
+        if (state.isBusy) return
+        val saved = runCatching {
+            appPreferencesRepository.save(
+                appPreferencesRepository.load().copy(routeObjective = objective),
+            )
+        }.getOrElse {
+            mutableUiState.value = state.copy(
+                message = "Impossibile salvare il criterio del percorso.",
+            )
+            return
+        }
+        mutableUiState.value = state.copy(routeObjective = saved.routeObjective, message = null)
+        if (
+            state.stage == PlannerStage.PREVIEW && state.baseRoute != null &&
+            state.baseRoute.travelMode == RouteTravelMode.DRIVING &&
+            state.plannedIntermediateStops.isEmpty() &&
+            state.baseRoute.objective != saved.routeObjective
+        ) loadBaseRoute()
+    }
+
+    private fun routingContext(fuel: FuelType) =
+        RoutingFuel(fuel) + RoutingObjective(mutableUiState.value.routeObjective)
+
     fun confirmHighwayRoute() {
         val state = mutableUiState.value
         if (!state.highwayConfirmationPromptVisible) return
@@ -587,7 +617,10 @@ class RoutePlannerViewModel(
         val recalculatedFuel = state.selectedRoute?.selectedStop?.fuelType ?: state.effectiveFuelType
         if (state.selectedRoute != null && !requireFuelServer(recalculatedFuel, allowOffline = true)) return
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(recalculatedFuel)) {
+        requestJob = viewModelScope.launch(
+            RoutingFuel(recalculatedFuel) +
+                RoutingObjective(currentCalculatedRoutePreview()?.objective ?: state.routeObjective),
+        ) {
             mutableUiState.value = state.copy(
                 highwayConfirmationPromptVisible = false,
                 operation = PlannerOperation.HIGHWAY_RECALCULATION,
@@ -2065,7 +2098,7 @@ class RoutePlannerViewModel(
             summaryEditing = false,
             message = null,
         )
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             try {
                 val directRoute = routingRepository.previewRoute(
                     origin = currentOrigin,
@@ -2203,7 +2236,7 @@ class RoutePlannerViewModel(
     private fun recalculateReorderedStops(stops: List<PlannedIntermediateStop>) {
         val directRoute = mutableUiState.value.baseRoute ?: return
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             mutableUiState.value = mutableUiState.value.copy(
                 operation = PlannerOperation.INTERMEDIATE_STOP_ROUTE,
                 message = null,
@@ -2264,7 +2297,7 @@ class RoutePlannerViewModel(
         val state = mutableUiState.value
         val directRoute = state.baseRoute ?: return
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.INTERMEDIATE_STOP_ROUTE,
                 message = null,
@@ -2356,7 +2389,7 @@ class RoutePlannerViewModel(
             return
         }
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.INTERMEDIATE_STOP_ROUTE,
                 message = null,
@@ -2676,7 +2709,9 @@ class RoutePlannerViewModel(
         }
         requestJob?.cancel()
         mutableUiState.value = state.copy(operation = PlannerOperation.CNG_CANDIDATES, message = null)
-        requestJob = viewModelScope.launch(RoutingFuel(change.fuelType)) {
+        requestJob = viewModelScope.launch(
+            RoutingFuel(change.fuelType) + RoutingObjective(previous.objective),
+        ) {
             try {
                 val origin = nav.rawLocation?.coordinate ?: nav.snappedLocation ?: previous.origin
                 val personal = nav.futurePlannerStops().filter { it.survivesFuelChange(previous.fuelType, change.fuels) }
@@ -3018,7 +3053,7 @@ class RoutePlannerViewModel(
         }
 
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(stopFuel)) {
+        requestJob = viewModelScope.launch(routingContext(stopFuel)) {
             val route = requireNotNull(state.baseRoute)
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.CNG_CANDIDATES,
@@ -3151,7 +3186,7 @@ class RoutePlannerViewModel(
         }
 
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             val route = requireNotNull(state.baseRoute)
             // Stops for another fuel are the user's own waypoints: the plan must keep them.
             val planningStops = state.plannedIntermediateStops.filter {
@@ -3264,7 +3299,7 @@ class RoutePlannerViewModel(
             return
         }
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(fuel)) {
+        requestJob = viewModelScope.launch(routingContext(fuel)) {
             val route = requireNotNull(state.baseRoute)
             val planningStops = state.plannedIntermediateStops.filter { it.staysWhenPlanning(fuel) }
             mutableUiState.value = state.copy(
@@ -3360,7 +3395,7 @@ class RoutePlannerViewModel(
         if (!requireFuelServer(state.effectiveFuelType)) return
         val fuel = state.effectiveFuelType
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(fuel)) {
+        requestJob = viewModelScope.launch(routingContext(fuel)) {
             mutableUiState.value = state.copy(operation = PlannerOperation.SELECTED_ROUTE, message = null)
             try {
                 val base = requireNotNull(state.baseRoute)
@@ -3463,7 +3498,7 @@ class RoutePlannerViewModel(
         if (state.rankedStations?.candidates?.contains(station) != true) return
 
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(stopFuel)) {
+        requestJob = viewModelScope.launch(routingContext(stopFuel)) {
             val routeBase = requireNotNull(state.baseRoute)
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.SELECTED_ROUTE,
@@ -3571,7 +3606,7 @@ class RoutePlannerViewModel(
         }
 
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             val routeBase = requireNotNull(state.baseRoute)
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.SELECTED_ROUTE,
@@ -4250,7 +4285,7 @@ class RoutePlannerViewModel(
             return
         }
         requestJob?.cancel()
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             mutableUiState.value = state.copy(
                 operation = PlannerOperation.SELECTED_ROUTE,
                 message = null,
@@ -4312,7 +4347,7 @@ class RoutePlannerViewModel(
                 "${mutableUiState.value.plannedIntermediateStops.size} " +
                 "legacy_stop_requested=${intermediateStop != null}",
         )
-        requestJob = viewModelScope.launch(RoutingFuel(mutableUiState.value.effectiveFuelType)) {
+        requestJob = viewModelScope.launch(routingContext(mutableUiState.value.effectiveFuelType)) {
             mutableUiState.value = mutableUiState.value.copy(
                 stage = successStage,
                 operation = PlannerOperation.BASE_ROUTE,
@@ -4398,6 +4433,9 @@ class RoutePlannerViewModel(
                     baseRoute = viaRoute?.asRoutePreview() ?: directRoute,
                     intermediateStopRoute = viaRoute,
                     routeInputsDirty = false,
+                    message = ROUTE_OBJECTIVE_UNSUPPORTED_MESSAGE.takeIf {
+                        directRoute.objective != routingObjective(travelMode)
+                    },
                 )
                 showHighwayConfirmationIfNeeded(viaRoute?.asRoutePreview() ?: directRoute)
             } catch (error: CancellationException) {

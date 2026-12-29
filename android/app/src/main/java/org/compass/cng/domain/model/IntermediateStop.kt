@@ -28,6 +28,7 @@ data class RouteWithIntermediateStop(
         usesHighways = legs.any(RoutePreview::usesHighways),
         allowsHighways = legs.all(RoutePreview::allowsHighways),
         travelMode = legs.first().travelMode,
+        objective = legs.first().objective,
     )
 }
 
@@ -69,6 +70,7 @@ data class RouteWithIntermediateStops(
         usesHighways = legs.any(RoutePreview::usesHighways),
         allowsHighways = legs.all(RoutePreview::allowsHighways),
         travelMode = legs.first().travelMode,
+        objective = legs.first().objective,
     )
 }
 
@@ -123,6 +125,7 @@ internal fun restoreRepeatedPoints(
                 navigation = NavigationTiming.legacy(0.0).copy(routeId = previous.navigation.routeId),
                 allowsHighways = previous.allowsHighways,
                 travelMode = previous.travelMode,
+                objective = previous.objective,
             )
         }
     }

@@ -266,7 +266,8 @@ def test_search_passes_mandatory_waypoints_in_order():
 
 
 def _evaluate(monkeypatch, kms, *, remaining_km, full_km=130, reserve_km=30, truncated=False,
-              first_leg_complete=False, hours=None, limits=None, fuel_type=FuelType.GASOLINE):
+              first_leg_complete=False, hours=None, limits=None, fuel_type=FuelType.GASOLINE,
+              optimize_for="time", calls=None):
     candidates = tuple(_candidate(i, km) for i, km in enumerate(kms, start=1))
     base = BaseRoute(500_000, 20_000, "encoded", (), "valhalla")
     spatial = CorridorCandidateResult(
@@ -293,6 +294,8 @@ def _evaluate(monkeypatch, kms, *, remaining_km, full_km=130, reserve_km=30, tru
         },
     )
     provider = LineProvider()
+    if calls is not None:
+        provider.calls = calls
 
     async def route(request):
         return base
@@ -303,7 +306,9 @@ def _evaluate(monkeypatch, kms, *, remaining_km, full_km=130, reserve_km=30, tru
         PredictiveCandidatesRequest(
             ranked_request=RankedCandidatesRequest(network_request=NetworkDetourRequest(
                 corridor_request=CorridorCandidateRequest(
-                    route=RouteRequest(ORIGIN, Coordinate(40.5, 9.0)),
+                    route=RouteRequest(
+                        ORIGIN, Coordinate(40.5, 9.0), optimize_for=optimize_for,
+                    ),
                     effective_cng_range_km=full_km, fuel_type=fuel_type,
                 ),
                 maximum_detour_seconds=600, departure_at=DEPARTURE,
@@ -314,6 +319,13 @@ def _evaluate(monkeypatch, kms, *, remaining_km, full_km=130, reserve_km=30, tru
         ranking_policy=RankingPolicy(), max_route_geometry_points=100,
         search_limits=limits,
     ))
+
+
+def test_stop_costs_follow_the_objective_of_the_route(monkeypatch):
+    calls = []
+    _evaluate(monkeypatch, [80, 170, 260, 350, 440], remaining_km=130, optimize_for="distance",
+              calls=calls)
+    assert calls and {request.optimize_for for request in calls} == {"distance"}
 
 
 def test_single_fuel_plan_preserves_reserve_on_every_leg(monkeypatch):

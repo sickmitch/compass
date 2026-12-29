@@ -56,12 +56,14 @@ import org.compass.cng.domain.model.PredictiveSuggestionState
 import org.compass.cng.domain.model.RankedCngStation
 import org.compass.cng.domain.model.RankedCngStations
 import org.compass.cng.domain.model.RankingBreakdown
+import org.compass.cng.domain.model.RouteObjective
 import org.compass.cng.domain.model.RoutePreview
 import org.compass.cng.domain.model.RouteTravelMode
 import org.compass.cng.domain.model.RouteWithCngStop
 import org.compass.cng.domain.model.RouteWithCngItinerary
 import org.compass.cng.domain.model.RouteWithIntermediateStop
 import org.compass.cng.domain.model.RouteWithIntermediateStops
+import org.compass.cng.domain.model.routingObjective
 import org.compass.cng.domain.model.asMultiple
 import org.compass.cng.domain.model.SelectedCngStop
 import org.compass.cng.domain.server.InMemoryServerConnectionRepository
@@ -1123,6 +1125,40 @@ class RoutePlannerViewModelTest {
         assertEquals(false, repository.lastAllowHighways)
         assertFalse(viewModel.uiState.value.highwayConfirmationPromptVisible)
         assertFalse(viewModel.uiState.value.baseRoute?.allowsHighways ?: true)
+    }
+
+    @Test
+    fun choosingAnObjectiveSavesItAndRecalculatesTheDirectRoute() = runTest {
+        val preferences = InMemoryAppPreferencesRepository()
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val viewModel = RoutePlannerViewModel(
+            routingRepository = repository, appPreferencesRepository = preferences,
+        )
+        runCurrent()
+        val calls = repository.previewCalls
+        assertEquals(RouteObjective.TIME, viewModel.uiState.value.baseRoute?.objective)
+
+        viewModel.updateRouteObjective(RouteObjective.CONSUMPTION)
+        runCurrent()
+
+        assertEquals(RouteObjective.CONSUMPTION, preferences.load().routeObjective)
+        assertEquals(RouteObjective.CONSUMPTION, viewModel.uiState.value.baseRoute?.objective)
+        assertEquals(calls + 1, repository.previewCalls)
+        assertNull(viewModel.uiState.value.message)
+    }
+
+    @Test
+    fun anOlderServerKeepsTimeAndSaysSo() = runTest {
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        repository.supportsObjectives = false
+        val viewModel = RoutePlannerViewModel(repository)
+        runCurrent()
+
+        viewModel.updateRouteObjective(RouteObjective.DISTANCE)
+        runCurrent()
+
+        assertEquals(RouteObjective.TIME, viewModel.uiState.value.baseRoute?.objective)
+        assertEquals(ROUTE_OBJECTIVE_UNSUPPORTED_MESSAGE, viewModel.uiState.value.message)
     }
 
     @Test
@@ -3710,6 +3746,7 @@ class RoutePlannerViewModelTest {
             AssertionError("resolveAlongRoute was not expected"),
         ),
     ) : RoutingRepository {
+        var supportsObjectives = true
         var previewCalls = 0
         var destinationSuggestCalls = 0
         var alongRouteSearchCalls = 0
@@ -3814,6 +3851,7 @@ class RoutePlannerViewModelTest {
             return route.copy(
                 allowsHighways = allowHighways,
                 usesHighways = route.usesHighways && allowHighways,
+                objective = if (supportsObjectives) routingObjective() else RouteObjective.TIME,
             )
         }
 

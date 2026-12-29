@@ -91,6 +91,23 @@ valutati all'arrivo. Il piano automatico con riserve, gli orari valutati e la
 ricerca di POI e numeri civici richiedono il backend per tutti i carburanti. Vie e
 località si cercano anche offline nelle aree con l'indice delle vie.
 
+## Percorsi con consumi stimati più bassi
+
+Il criterio **Consumi** sceglie percorsi più corti e con meno autostrada, senza allungare
+troppo la durata. Usa due pesi fissi di Valhalla (`use_distance` 0.8 e `use_highways` 0.45),
+uguali sul server e sul telefono e validi per tutte le auto e tutti i carburanti.
+
+- Non usa i consumi, l'autonomia o il carburante del veicolo impostato e non li modifica.
+- Non confronta più percorsi e non considera salite o traffico in tempo reale.
+- Vale anche per la ricerca dei distributori e per i piani di rifornimento, che continuano
+  a limitare le deviazioni e a ordinare le stazioni in base al tempo.
+- Non ha effetto a piedi e in bicicletta.
+
+Su 233 percorsi di prova la stima dà in media il 12% di carburante in meno e il 16% di tempo
+in più rispetto a **Durata**; un percorso su dieci dura almeno il 40% in più. È il risultato di
+un modello, non una misura su strada, e l'app non mostra un risparmio in litri. Modello, misure
+e motivi della scelta sono nell'[ADR 0045](adr/0045-route-objectives.md).
+
 ## Pubblicazione backend
 
 Dopo aver integrato la feature in `main`, usa il workflow

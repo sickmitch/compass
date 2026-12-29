@@ -22,7 +22,10 @@ interface OfflineRouter {
 
 /** Valhalla JSON is adapted to the same domain models used by the HTTP repository. */
 object OfflineRouteCodec {
-    fun request(points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?): String {
+    fun request(
+        points: List<Coordinate>, allowHighways: Boolean, direction: RouteOriginDirection?,
+        objective: RouteObjective = RouteObjective.TIME,
+    ): String {
         require(points.size in 2..10)
         return buildJsonObject {
             put("locations", buildJsonArray {
@@ -38,12 +41,24 @@ object OfflineRouteCodec {
             put("shape_format", "polyline6")
             put("costing_options", buildJsonObject { put("auto", buildJsonObject {
                 put("speed_types", buildJsonArray { add("constrained"); add("freeflow") })
+                objective.weights().forEach { (name, value) -> put(name, value) }
+                // Last: an exclusion wins over the preference of an objective.
                 if (!allowHighways) { put("exclude_highways", true); put("use_highways", 0.0) }
             }) })
         }.toString()
     }
 
-    fun decode(response: String, points: List<Coordinate>, allowHighways: Boolean): List<RoutePreview> {
+    /** The same weights as `OBJECTIVE_OPTIONS` in the backend adapter (ADR 0045). */
+    private fun RouteObjective.weights(): Map<String, Double> = when (this) {
+        RouteObjective.TIME -> emptyMap()
+        RouteObjective.DISTANCE -> mapOf("use_distance" to 0.95)
+        RouteObjective.CONSUMPTION -> mapOf("use_distance" to 0.8, "use_highways" to 0.45)
+    }
+
+    fun decode(
+        response: String, points: List<Coordinate>, allowHighways: Boolean,
+        objective: RouteObjective = RouteObjective.TIME,
+    ): List<RoutePreview> {
         val trip = Json.parseToJsonElement(response).jsonObject.getValue("trip").jsonObject
         require(trip.getValue("status").jsonPrimitive.int == 0) { "Percorso offline non disponibile" }
         require(trip.getValue("units").jsonPrimitive.content == "kilometers")
@@ -89,7 +104,7 @@ object OfflineRouteCodec {
             RoutePreview(points[index], points[index + 1], summary.number("length") * 1000,
                 duration, geometry, maneuvers, OFFLINE_PROVIDER,
                 navigation = NavigationTiming.legacy(duration).copy(routeId = "offline_${UUID.randomUUID()}"),
-                usesHighways = usesHighways, allowsHighways = allowHighways)
+                usesHighways = usesHighways, allowsHighways = allowHighways, objective = objective)
         }
     }
 

@@ -182,6 +182,7 @@ async def evaluate_predictive_cng_candidates(
             batch_size=detour_policy.matrix_batch_size,
             departure_at=network_request.departure_at,
             allow_highways=network_request.corridor_request.route.allow_highways,
+            optimize_for=network_request.corridor_request.route.optimize_for,
             waypoint_route=waypoint_route,
             refuelling_waypoints=frozenset(reserve_fuel.refuel_waypoint_indexes),
         )
@@ -203,6 +204,7 @@ async def evaluate_predictive_cng_candidates(
                 costing=network_request.corridor_request.route.costing,
                 batch_size=detour_policy.matrix_batch_size,
                 allow_highways=network_request.corridor_request.route.allow_highways,
+                optimize_for=network_request.corridor_request.route.optimize_for,
                 waypoint_route=waypoint_route,
                 limits=limits if liquid_fuel else replace(limits, matrix_calls=None),
                 earliest_last_stop=not liquid_fuel,

@@ -30,6 +30,8 @@ import org.compass.cng.domain.model.Coordinate
 import org.compass.cng.domain.model.ReserveFuelRequest
 import org.compass.cng.domain.model.DEFAULT_CNG_REFUEL_DWELL_SECONDS
 import org.compass.cng.domain.model.RouteTravelMode
+import org.compass.cng.domain.model.RouteObjective
+import org.compass.cng.domain.model.routingObjective
 import org.compass.cng.domain.server.ServerConnection
 
 /** Cancellation closes the socket even while waiting for headers or reading a response body. */
@@ -192,6 +194,10 @@ class CompassApiClient(
             .addQueryParameter("limit", limit.toString())
             .addQueryParameter("radius_meters", radiusMeters.toString())
             .addQueryParameter("allow_highways", allowHighways.toString())
+            .apply {
+                routingObjective().takeIf { it != RouteObjective.TIME }
+                    ?.let { addQueryParameter("optimize_for", it.apiValue) }
+            }
             .build()
         return get<NearestFuelStationsDto>(url).also { response ->
             val invalid = response.roadCosts !in setOf("available", "unavailable") ||
@@ -322,6 +328,7 @@ class CompassApiClient(
             originHeadingDegrees = originDirection?.headingDegrees,
             originHeadingToleranceDegrees = originDirection?.headingToleranceDegrees,
             allowHighways = allowHighways,
+            optimizeFor = routingObjective(travelMode).apiValue,
         )
         val response = post<RouteResponseDto>(routeUrl, json.encodeToString(payload))
         return try {
@@ -356,6 +363,7 @@ class CompassApiClient(
             originHeadingDegrees = originDirection?.headingDegrees,
             originHeadingToleranceDegrees = originDirection?.headingToleranceDegrees,
             allowHighways = allowHighways,
+            optimizeFor = routingObjective(travelMode).apiValue,
         )
         val response = post<RouteWithIntermediateStopResponseDto>(
             routeWithIntermediateStopUrl,
@@ -387,6 +395,7 @@ class CompassApiClient(
             originHeadingDegrees = originDirection?.headingDegrees,
             originHeadingToleranceDegrees = originDirection?.headingToleranceDegrees,
             allowHighways = allowHighways,
+            optimizeFor = routingObjective(travelMode).apiValue,
         )
         val response = post<RouteWithIntermediateStopsResponseDto>(
             routeWithIntermediateStopsUrl,
@@ -421,6 +430,7 @@ class CompassApiClient(
             includeClosed = false,
             intermediateStops = intermediateStops.map(Coordinate::toDto),
             allowHighways = allowHighways,
+            optimizeFor = routingObjective().apiValue,
         )
         return post<RankedCandidatesResponseDto>(
             rankedCandidatesUrl,
@@ -446,6 +456,7 @@ class CompassApiClient(
             originHeadingDegrees = originDirection?.headingDegrees,
             originHeadingToleranceDegrees = originDirection?.headingToleranceDegrees,
             allowHighways = allowHighways,
+            optimizeFor = routingObjective().apiValue,
         )
         return post<RouteWithCngStopResponseDto>(
             routeWithCngStopUrl,
@@ -497,6 +508,7 @@ class CompassApiClient(
             originHeadingToleranceDegrees = originDirection?.headingToleranceDegrees,
             intermediateStops = intermediateStops.map(Coordinate::toDto),
             allowHighways = allowHighways,
+            optimizeFor = routingObjective().apiValue,
         )
         return post<PredictiveCandidatesResponseDto>(
             predictiveCandidatesUrl,
@@ -529,6 +541,7 @@ class CompassApiClient(
             originHeadingDegrees = originDirection?.headingDegrees,
             originHeadingToleranceDegrees = originDirection?.headingToleranceDegrees,
             allowHighways = allowHighways,
+            optimizeFor = routingObjective().apiValue,
         )
         return post<RouteWithCngItineraryResponseDto>(
             routeWithCngItineraryUrl,
@@ -842,6 +855,9 @@ private data class AlongRouteContextDto(
     @SerialName("remaining_waypoints") val remainingWaypoints: List<CoordinateDto>,
     val legs: List<AlongRouteLegDto>,
     @SerialName("allow_highways") val allowHighways: Boolean,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
     val costing: String,
     @SerialName("progress_shape_index") val progressShapeIndex: Int?,
     @SerialName("insertion_leg_index") val insertionLegIndex: Int?,
@@ -865,6 +881,7 @@ private fun org.compass.cng.domain.model.AlongRouteContext.toDto() = AlongRouteC
     remainingWaypoints = remainingWaypoints.map(Coordinate::toDto),
     legs = legs.map { AlongRouteLegDto(it.encodedPolyline6, precision = 6) },
     allowHighways = allowHighways,
+    optimizeFor = objective.apiValue,
     costing = travelMode.costing,
     progressShapeIndex = progressShapeIndex,
     insertionLegIndex = insertionLegIndex,
@@ -1012,6 +1029,9 @@ private data class RouteRequestDto(
     @SerialName("origin_heading_tolerance_degrees")
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable
@@ -1026,6 +1046,9 @@ private data class RouteWithIntermediateStopRequestDto(
     @SerialName("origin_heading_tolerance_degrees")
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable
@@ -1040,6 +1063,9 @@ private data class RouteWithIntermediateStopsRequestDto(
     @SerialName("origin_heading_tolerance_degrees")
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable
@@ -1058,6 +1084,9 @@ private data class RankedCandidatesRequestDto(
     @SerialName("include_closed") val includeClosed: Boolean,
     @SerialName("intermediate_stops") val intermediateStops: List<CoordinateDto> = emptyList(),
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable
@@ -1087,6 +1116,9 @@ private data class PredictiveCandidatesRequestDto(
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("intermediate_stops") val intermediateStops: List<CoordinateDto> = emptyList(),
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable
@@ -1112,6 +1144,9 @@ private data class RouteWithCngStopRequestDto(
     @SerialName("origin_heading_tolerance_degrees")
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable
@@ -1132,6 +1167,9 @@ private data class RouteWithCngItineraryRequestDto(
     @SerialName("origin_heading_tolerance_degrees")
     val originHeadingToleranceDegrees: Int? = null,
     @SerialName("allow_highways") val allowHighways: Boolean = true,
+    // Backends before 0.16.0 reject the field: never send the default.
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    @SerialName("optimize_for") val optimizeFor: String = "time",
 )
 
 @Serializable

@@ -404,6 +404,7 @@ fun RoutePlannerScreen(
                     onTheme = viewModel::updateAppTheme,
                     onVoice = viewModel::updateVoiceGuidanceDefault,
                     onHighways = viewModel::updateHighwaysEnabled,
+                    onObjective = viewModel::updateRouteObjective,
                     onFuels = viewModel::updateManualFuels,
                     vehicles = { VehicleProfilesContent(state, viewModel) },
                     favorites = { PlannerFavorites(state, viewModel, selectionEnabled = false) },
@@ -540,7 +541,10 @@ fun RoutePlannerScreen(
                     PlannerStage.PREVIEW -> PreviewContent(
                         cngAvailable = cngAvailable,
                         planNotice = liquidNotice.takeUnless { currentFuel.isGas },
+                        message = state.message,
                         route = baseRoute,
+                        onObjectiveChanged = (viewModel::updateRouteObjective)
+                            .takeIf { state.plannedIntermediateStops.isEmpty() },
                         onStartNavigation = viewModel::requestDirectNavigation,
                         onEditRoute = viewModel::openRouteConfiguration,
                         onExtendedPlanning = viewModel::openPredictiveRange,

@@ -42,6 +42,7 @@ from compass.routing.domain import (
     Coordinate,
     MatrixCost,
     MatrixRequest,
+    RouteObjective,
     RoutingError,
     RoutingProvider,
     with_waypoints,
@@ -351,6 +352,7 @@ async def nearest_fuel_stations(
     limit: Annotated[int, Query(ge=1, le=10)] = 5,
     radius_meters: Annotated[int, Query(ge=100, le=100_000)] = 50_000,
     allow_highways: bool = True,
+    optimize_for: RouteObjective = "time",
 ) -> NearestFuelStationsResponse | JSONResponse:
     """Nearest stations by driving distance, with nominal driving time.
 
@@ -378,7 +380,8 @@ async def nearest_fuel_stations(
             )
             result = await provider.matrix(MatrixRequest(
                 sources=(origin,), targets=targets, departure_at=now,
-                allow_highways=allow_highways, urgent=True,
+                allow_highways=allow_highways, optimize_for=optimize_for,
+                urgent=True,
             ))
             costs[offset:offset + len(targets)] = result.costs[0]
     except RoutingError:
