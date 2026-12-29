@@ -7,6 +7,12 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Fixed
+
+- Plans from places reached only by destination-only roads, such as some city centres, no longer fail with
+  `502 routing_provider_error`. Matrices now retry through these roads, as routes already did. Recreate
+  `valhalla` on every host.
+
 ## [0.15.0] - 2026-12-28
 
 ### Added

@@ -474,6 +474,9 @@ def serve(generation: str | None = None) -> None:
         )
         # Matrices leave large buffers behind. Returning them nearly halves the memory of a worker.
         runtime.setdefault("thor", {})["clear_reserved_memory"] = True
+        # Routes retry through destination-only roads. Without the same retry, a matrix finds no way
+        # from places that have a route, such as some city centres.
+        runtime["thor"].setdefault("costmatrix", {})["allow_second_pass"] = True
         os.environ.setdefault("MALLOC_MMAP_THRESHOLD_", str(4 * 1024**2))
         os.environ.setdefault("MALLOC_TRIM_THRESHOLD_", str(16 * 1024**2))
         # Generations prepared before the limit existed keep Valhalla's 400 km default.

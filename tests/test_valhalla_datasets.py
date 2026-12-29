@@ -267,6 +267,7 @@ def test_serve_execs_native_service_with_resolved_immutable_config(datasets, mon
     datasets.serve()
     assert len(calls) == 1
     assert calls[0]["thor"]["clear_reserved_memory"] is True
+    assert calls[0]["thor"]["costmatrix"]["allow_second_pass"] is True
     assert datasets.os.environ["MALLOC_MMAP_THRESHOLD_"] == "4194304"
     runtime = calls[0]["mjolnir"]
     assert runtime["concurrency"] == 3
