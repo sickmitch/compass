@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-29
+
 ### Added
 
 - The API logs why a request ended with `502 routing_provider_error` or `503 routing_unavailable`.
