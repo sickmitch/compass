@@ -20,6 +20,7 @@ from compass.routing.domain import (
     MatrixResult,
     NoRouteError,
     RouteLeg,
+    RouteObjective,
     RouteOriginDirection,
     RouteRequest,
     RouteSpeedLimit,
@@ -37,10 +38,27 @@ PLAN_AGE_HEADER = "X-Compass-Plan-Age"
 MAX_PLAN_AGE_MS = 300_000
 
 
+# How each objective weighs distance against time (ADR 0045). Durations stay those of the graph.
+# `shortest` is not used: it drops every penalty and costs much more time to save about 1% more.
+OBJECTIVE_OPTIONS: Mapping[RouteObjective, Mapping[str, float]] = {
+    "time": {},
+    "distance": {"use_distance": 0.95},
+    "consumption": {"use_distance": 0.8, "use_highways": 0.45},
+}
+
+
 def _use_graph_speeds(payload: dict[str, Any]) -> None:
     payload.setdefault("costing_options", {}).setdefault("auto", {})["speed_types"] = [
         "constrained", "freeflow",
     ]
+
+
+def _apply_objective(
+    payload: dict[str, Any], *, costing: str, optimize_for: RouteObjective
+) -> None:
+    options = OBJECTIVE_OPTIONS[optimize_for]
+    if costing == "auto" and options:
+        payload.setdefault("costing_options", {}).setdefault("auto", {}).update(options)
 
 
 class ValhallaRoutingAdapter:
@@ -77,6 +95,7 @@ class ValhallaRoutingAdapter:
         payload = _route_payload(
             locations, costing=request.costing, language=request.language,
             origin_direction=request.origin_direction, allow_highways=request.allow_highways,
+            optimize_for=request.optimize_for,
         )
         response = await self._request("POST", "/route", json=payload)
         _raise_route_http_error(response)
@@ -91,6 +110,7 @@ class ValhallaRoutingAdapter:
         payload = _route_payload(
             locations, costing=request.costing, language=request.language,
             origin_direction=request.origin_direction, allow_highways=request.allow_highways,
+            optimize_for=request.optimize_for,
         )
         response = await self._request("POST", "/route", json=payload)
         _raise_route_http_error(response)
@@ -118,6 +138,10 @@ class ValhallaRoutingAdapter:
             "shape_format": "no_shape",
         }
 
+        # The highway policy comes last: an exclusion wins over the preference of an objective.
+        _apply_objective(
+            payload, costing=request.costing, optimize_for=request.optimize_for
+        )
         _apply_highway_policy(
             payload,
             costing=request.costing,
@@ -370,6 +394,7 @@ def _route_payload(
     language: str,
     origin_direction: RouteOriginDirection | None = None,
     allow_highways: bool = True,
+    optimize_for: RouteObjective = "time",
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "locations": [
@@ -395,6 +420,7 @@ def _route_payload(
         )
     if costing == "auto":
         _use_graph_speeds(payload)
+    _apply_objective(payload, costing=costing, optimize_for=optimize_for)
     _apply_highway_policy(
         payload,
         costing=costing,

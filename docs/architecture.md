@@ -55,7 +55,8 @@ validates remaining fuel/reserve and the complete refuelling chain. A full-refil
 assumption and any gasoline fallback remain explicit domain policy.
 
 Valhalla supplies nominal automotive durations using constrained/freeflow graph speeds;
-pedestrian and bicycle requests use dedicated costing. Highway exclusions are enforced
+pedestrian and bicycle requests use dedicated costing. Car routes minimize time, distance or
+estimated consumption ([ADR 0045](adr/0045-route-objectives.md)). Highway exclusions are enforced
 by the routing adapter/runtime configuration. Departure timestamps anchor arrival and
 opening-hours calculations. Planned dwell is separate from driving duration and advances
 subsequent arrivals. Unknown opening hours are never treated as known open.

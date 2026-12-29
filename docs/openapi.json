@@ -561,6 +561,17 @@
             "description": "BCP 47 language tag used for maneuver instructions.",
             "title": "Language"
           },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -1083,6 +1094,17 @@
             ],
             "description": "BCP 47 language tag used for maneuver instructions.",
             "title": "Language"
+          },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
           },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
@@ -1860,6 +1882,17 @@
             "title": "Maximum Detour Minutes",
             "type": "number"
           },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -2443,6 +2476,17 @@
             "description": "BCP 47 language tag used for maneuver instructions.",
             "title": "Language"
           },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -2622,6 +2666,17 @@
             ],
             "description": "BCP 47 language tag used for maneuver instructions.",
             "title": "Language"
+          },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
           },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
@@ -4412,6 +4467,17 @@
             ],
             "description": "Reserve fuel of a CNG or LPG vehicle. If gas alone cannot complete the trip, the response may propose a trip that uses gas first and then this fuel. It replaces the gasoline fallback fields."
           },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -5348,6 +5414,17 @@
             "title": "Maximum Detour Minutes",
             "type": "number"
           },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -5944,6 +6021,16 @@
             ],
             "title": "Maximum Total Added Duration Seconds"
           },
+          "optimize_for": {
+            "default": "time",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -6205,6 +6292,17 @@
             "title": "Mimit Station Ids",
             "type": "array"
           },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
+            "type": "string"
+          },
           "origin": {
             "$ref": "#/components/schemas/CoordinateRequest"
           },
@@ -6367,6 +6465,17 @@
           "mimit_station_id": {
             "pattern": "^[0-9]{1,32}$",
             "title": "Mimit Station Id",
+            "type": "string"
+          },
+          "optimize_for": {
+            "default": "time",
+            "description": "What a car route minimizes. Consumption is an estimate for a typical car from road distances and speeds, without gradients. Pedestrian and bicycle routes ignore this field.",
+            "enum": [
+              "time",
+              "distance",
+              "consumption"
+            ],
+            "title": "Optimize For",
             "type": "string"
           },
           "origin": {
@@ -9026,6 +9135,21 @@
               "default": true,
               "title": "Allow Highways",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "optimize_for",
+            "required": false,
+            "schema": {
+              "default": "time",
+              "enum": [
+                "time",
+                "distance",
+                "consumption"
+              ],
+              "title": "Optimize For",
+              "type": "string"
             }
           }
         ],

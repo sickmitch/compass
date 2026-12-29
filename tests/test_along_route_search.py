@@ -291,6 +291,7 @@ def test_generic_candidates_are_filtered_by_total_budget_and_sorted_by_marginal_
     route = replace(
         _route(),
         allow_highways=False,
+        optimize_for="distance",
         costing=costing,
         baseline_duration_seconds=100.0,
         current_duration_seconds=130.0,
@@ -366,6 +367,7 @@ def test_generic_candidates_are_filtered_by_total_budget_and_sorted_by_marginal_
     assert all(item.within_time_budget for item in response.results)
     assert all(request.waypoints[0] == route.remaining_waypoints[0] for request in routing.requests)
     assert all(request.allow_highways is False for request in routing.requests)
+    assert all(request.optimize_for == "distance" for request in routing.requests)
     assert all(request.costing == costing for request in routing.requests)
 
 

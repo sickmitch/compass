@@ -203,6 +203,12 @@ off-route recalculation; the Valhalla adapter adds `heading` and `heading_tolera
 location and never to the destination or intermediate stops. Supplying a tolerance without a
 heading is rejected. Ordinary route creation omits both fields.
 
+Every route-producing request, `/fuel/stations/nearest` and the along-route search context also accept
+`optimize_for`: `time` (default), `distance` or `consumption`. It applies to cars only; pedestrian and
+bicycle requests ignore it. Station matrices and refuelling plans use the same objective, but still limit
+detours and rank stations by time. `consumption` is an estimate that ignores gradients
+([ADR 0045](adr/0045-route-objectives.md)). Durations always describe the returned route.
+
 Every route-producing request also accepts `allow_highways` (default `true`). When it is `false`,
 Compass sends Valhalla both the hard motorway exclusion and a zero highway preference, then rejects
 any provider response whose leg summary still reports motorway use. The same policy is propagated
