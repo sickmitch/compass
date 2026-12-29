@@ -34,9 +34,10 @@ fuel. Results are counted separately:
 | `503 routing_unavailable`, other `503` | Valhalla, the database or Uvicorn had no free capacity |
 | `504 request_timeout`, `client_timeout` | The plan did not finish in time |
 
-The test pauses 60 seconds between steps to renew the budgets of each minute, and 150 seconds after
-a timeout, because the server keeps that slot until its lease expires. It stops when most
-requests of a step fail, unless `--keep-going` is given.
+The test pauses 10 seconds between steps, and 30 after a timeout. This suits a server with raised limits.
+With the default limits use `--pause 70`: budgets renew each minute, and a request that timed out keeps
+its slot for another 60 seconds. The test stops when most requests of a step fail, unless
+`--keep-going` is given.
 
 ## Limits that shape the result
 
