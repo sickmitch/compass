@@ -33,11 +33,26 @@ matrices return only the best path for one set of weights.
 - The app omits the field for `time`. If an older backend refuses it, the app repeats the request without
   it, and the route states that it uses time.
 
+## Fuel model
+
+The model was used only to choose the weights. It does not run on the server or on the device. For each road
+segment of a route it adds the energy of the fuel for:
+
+- **Idling and accessories**: 7.1 kW for the time spent on the segment.
+- **Rolling resistance and air drag**: `(0.010 m g + 0.6 CdA v²) / 0.36` per metre, with `m` = 1400 kg,
+  `CdA` = 0.65 m² and `v` the speed in the graph, at least 5 km/h. 0.36 is the engine efficiency.
+- **Speed changes**: the added kinetic energy, divided by 0.36, when a segment is faster than the previous one.
+- **Stops**: 0.5 for each traffic signal and, at up to 70 km/h, `0.25 (density - 6) / 3` for each km where the
+  Valhalla road density is over 6. A stop costs the kinetic energy at `v`, divided by 0.36, and 15 s of idling.
+
+The total divided by 32.2 MJ/l gives litres of petrol. The check with climbs adds `m g` times the gradient,
+limited to ±12% and sampled every 200 m; a descent can cancel the rolling and drag energy but not recover more.
+These are typical values, not those of the user's vehicle, and real traffic is not included.
+
 ## Measurements
 
 Random trips of 3 to 350 km between places of the north-west and centre packages of 27 December 2026. Fuel
-was estimated along each route from rolling resistance, air drag, idling, speed changes and urban stops of a
-typical petrol car. Averages compared with `time`, over 233 trips with Valhalla 3.8.3:
+was estimated along each route with the model above. Averages compared with `time`, over 233 trips with Valhalla 3.8.3:
 
 | Weights | Distance | Duration | Estimated fuel | Trips with over 1% more fuel |
 | --- | ---: | ---: | ---: | ---: |
