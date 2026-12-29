@@ -34,8 +34,8 @@ DEFAULT_LEVELS = (5, 15, 30, 60, 120)
 PLAN_STATES = {"not_needed", "suggested", "gasoline_fallback", "mixed_fuel"}
 # Longer than the server's own 90 s limit, so that its answer is the one recorded.
 CLIENT_TIMEOUT_SECONDS = 120
-# A request that timed out keeps its server slot until the lease expires.
-LEASE_SECONDS = 150
+# Let the server finish the work that a step with timeouts left behind.
+TIMEOUT_PAUSE_SECONDS = 30
 # Long mainland trips, which need at least one stop.
 TRIPS = (
     ((45.4642, 9.1900), (41.9028, 12.4964)),  # Milano - Roma
@@ -385,7 +385,7 @@ async def run(target: Target, args: argparse.Namespace) -> list[dict]:
                 if overloaded(outcomes) and not args.keep_going:
                     print("\nStopped: most requests failed. Use --keep-going to continue.")
                     break
-                pause = max(args.pause, LEASE_SECONDS if left_slots_behind(outcomes) else 0)
+                pause = max(args.pause, TIMEOUT_PAUSE_SECONDS if left_slots_behind(outcomes) else 0)
                 print(f"  waiting {pause:g}s", flush=True)
                 await asyncio.sleep(pause)
     finally:
@@ -403,8 +403,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--levels", type=level, nargs="+", default=list(DEFAULT_LEVELS),
                         help="simultaneous users of each step")
-    parser.add_argument("--pause", type=float, default=60,
-                        help="seconds between steps; 60 renews the per-minute budgets")
+    parser.add_argument("--pause", type=float, default=10,
+                        help="seconds between steps, at least 30 after a timeout; "
+                             "use 70 with the default server limits")
     parser.add_argument("--keep-going", action="store_true",
                         help="continue after a step where most requests failed")
     parser.add_argument("--output", type=Path, help="also write the report as JSON")

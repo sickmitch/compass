@@ -60,7 +60,7 @@ On one host, a replica adds continuity rather than speed: both share the same CP
 them, remove the containers:
 
 ```bash
-docker compose --profile replicas rm --stop --force api-2 valhalla-2
+docker compose --profile routing --profile replicas rm --stop --force api-2 valhalla-2
 ```
 
 For a third replica, copy the four lines of `api-2` in `compose.services.yaml` as `api-3`, with the
