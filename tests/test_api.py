@@ -639,7 +639,7 @@ def test_detour_candidates_requires_timezone_offset() -> None:
     }
 
 
-def test_routing_error_mapping_is_stable_and_waypoints_keep_route_options() -> None:
+def test_routing_error_mapping_is_stable_and_waypoints_keep_route_options(caplog) -> None:
     from datetime import UTC, datetime
 
     from compass.api.contracts import routing_error_response
@@ -657,7 +657,8 @@ def test_routing_error_mapping_is_stable_and_waypoints_keep_route_options() -> N
     assert routing_error_response(NoRouteError(), "custom").status_code == 422
     assert b"custom" in routing_error_response(NoRouteError(), "custom").body
     assert routing_error_response(RoutingUnavailableError()).status_code == 503
-    assert routing_error_response(MatrixLocationError()).status_code == 502
+    assert routing_error_response(MatrixLocationError("no road nearby")).status_code == 502
+    assert "MatrixLocationError: no road nearby" in caplog.text
     with pytest.raises(RoutingError):
         routing_error_response(RoutingError())
 

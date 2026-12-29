@@ -7,6 +7,10 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- The API logs why a request ended with `502 routing_provider_error` or `503 routing_unavailable`.
+
 ### Fixed
 
 - Plans from places reached only by destination-only roads, such as some city centres, no longer fail with

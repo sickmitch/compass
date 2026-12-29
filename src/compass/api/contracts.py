@@ -1,3 +1,5 @@
+import logging
+
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -7,6 +9,8 @@ from compass.routing.domain import (
     RoutingProviderError,
     RoutingUnavailableError,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class StrictModel(BaseModel):
@@ -34,6 +38,9 @@ def routing_error_response(
     """Map a routing provider failure to its stable machine-readable API error."""
     if isinstance(error, NoRouteError):
         return error_response(422, "route_not_found", no_route_message)
+    # The answer hides the reason. These messages name it and hold no position.
+    if isinstance(error, RoutingUnavailableError | RoutingProviderError):
+        logger.warning("routing failed: %s: %s", type(error).__name__, error)
     if isinstance(error, RoutingUnavailableError):
         return error_response(503, "routing_unavailable", "The routing service is unavailable.")
     if isinstance(error, RoutingProviderError):
