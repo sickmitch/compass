@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-29
+
 ### Added
 
 - Car routes can minimize time, distance or estimated consumption with the optional `optimize_for` field
