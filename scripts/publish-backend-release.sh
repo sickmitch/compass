@@ -22,7 +22,7 @@ fi
 trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
 printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
-compose=(docker compose --env-file .env.example --profile routing)
+compose=(docker compose --env-file docker_host/.env.example --profile routing)
 config=$("${compose[@]}" config --format json)
 owner_api=$(gh api "repos/$GITHUB_REPOSITORY" --jq '
     (.owner.type | if . == "Organization" then "orgs" else "users" end) + "/" + .owner.login')

@@ -1,0 +1,16 @@
+# Builds of the images that servers pull. Paths start from docker_host, the project directory.
+x-backend-build-args: &backend-build-args
+  COMPASS_BACKEND_VERSION: ${COMPASS_BACKEND_VERSION:?Missing backend version}
+  COMPASS_BUILD_REVISION: ${COMPASS_BUILD_REVISION:-}
+
+services:
+  api:
+    build:
+      context: ..
+      args: *backend-build-args
+
+  scheduled-updates:
+    build:
+      context: ..
+      dockerfile: deploy/scheduler/Dockerfile
+      args: *backend-build-args

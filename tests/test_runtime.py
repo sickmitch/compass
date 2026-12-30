@@ -51,9 +51,9 @@ def test_container_limits_are_read_and_may_be_absent(tmp_path):
 
 
 def test_resource_profile_uses_the_host_without_overcommitting_memory():
-    module = runpy.run_path("scripts/resource-profile.py")
-    services = Path("compose.services.yaml").read_text() + "".join(
-        path.read_text() for path in Path("config/env").iterdir()
+    module = runpy.run_path("docker_host/scripts/resource-profile.py")
+    services = Path("docker_host/compose.services.yaml").read_text() + "".join(
+        path.read_text() for path in Path("docker_host/config/env").iterdir()
     )
     # On the first host the memory of the routing workers is the limit, on the second the CPUs.
     for cpus, memory, routing in ((28, 32, 19), (64, 256, 48)):

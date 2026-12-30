@@ -68,7 +68,7 @@ docker compose logs --since 10m --no-log-prefix api | grep 'plan computed'
 
 `scripts/bench-routing.py` measures Valhalla alone. It asks for the matrices of one long plan, first
 one at a time and then several together, and takes about a minute. Run it while nobody else plans a
-trip:
+trip, from the [host folder](../docker_host/README.md):
 
 ```bash
 docker compose exec -T api python - < scripts/bench-routing.py

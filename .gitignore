@@ -60,7 +60,9 @@ android/**/build/
 offline-routing-build/
 # Output is ignored on main. The publisher uploads the verified set as release assets.
 /offline_assets/*
+/docker_host/offline_assets/
 /compass-offline-publish-token
+/docker_host/compass-offline-publish-token
 # Former token file name, possibly still present in deployment checkouts.
 /compass-lfs-token
 
@@ -90,4 +92,6 @@ offline-routing-build/
 # Private local Compose overrides. Public defaults under config/ stay tracked.
 /compose.override.yaml
 /compose.override.yml
+/docker_host/compose.override.yaml
+/docker_host/compose.override.yml
 /config/local/

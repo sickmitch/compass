@@ -19,6 +19,7 @@ tests
 docs
 *.pyc
 offline_assets/
+docker_host/
 
 config/local/
 compose.override.yaml

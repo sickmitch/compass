@@ -16,7 +16,7 @@ CGROUP = Path("/sys/fs/cgroup")
 # Measured on long plans with room for growth. Fewer processes start when memory is short.
 WORKER_MEMORY_BYTES = 384 * 1024**2
 MAX_POOL_SIZE = 20
-# The balancer notices a node that is leaving within 3 seconds: see config/balancer.
+# The balancer notices a node that is leaving within 3 seconds: see docker_host/config/balancer.
 DRAIN_SECONDS = 4
 DRAIN_VARIABLE = "COMPASS_DRAIN_FILE"
 

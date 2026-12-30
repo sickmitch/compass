@@ -3,7 +3,8 @@
 The backend uses SemVer and annotated tags `backend/vMAJOR.MINOR.PATCH`. The retired
 transition release `backend/v0.4.0.1` ([ADR 0035](adr/0035-transition-release-index.md))
 remains a valid tag, and the next increment drops its fourth index. The source of
-truth is `src/compass/backend-version.env`. Compose interpolates it, both image builds
+truth is `src/compass/backend-version.env`. Release preparation copies it to
+`docker_host/backend-version.env` for the servers. Compose interpolates it, both image builds
 verify it, and Python package metadata, FastAPI and the scheduler image use it. Keep
 user-facing changes in [the backend changelog](../CHANGELOG.backend.md) under Unreleased.
 Use Conventional Commits. The release tooling selects the highest applicable increment
@@ -12,13 +13,14 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.16.0 |
+| Component | Compatibility for backend 0.17.0 |
 | --- | --- |
 | Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
 | Images | Use API and scheduler from the same backend release. The watchdog uses the scheduler image. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
 | Database | Revision `0008` is the Alembic head for this release ([gasoline and diesel](fuels-and-vehicles.md#migrazione-0008-benzina-e-gasolio)). An installation at `0007` must run it before the new ETL image starts; one at `0006` must follow the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione), which reaches the same head. Future releases must record the migration and rollback constraints. |
 | Shared state | 0.11.0 adds the `valkey` service. Set `VALKEY_PASSWORD` in the private `.env` first ([shared state](deployment.md#shared-state)). A rollback to 0.10.x leaves it unused. |
+| Host folder | Since 0.17.0 servers use only [`docker_host`](../docker_host/README.md), with `.env` and `offline_assets` inside it. Containers and volumes keep their names. A rollback to an older release uses the old full checkout. |
 | Balancer | 0.12.0 adds `balancer`, `valhalla-balancer` and `pgbouncer`. The ingress address does not change. Before a rollback, remove `balancer`: the older API publishes port 8000 itself. |
 | Offline navigation | The weekly graphs retain their own artifact dates, schema and graph-family identity. The ZIPs are assets of the `offline-packages` prerelease and the catalog is on the `offline-assets` branch. Backend releases never publish offline assets. Since 0.13.0 each publication keeps only the last set ([retention](scheduled-updates.md#offline-package-retention)); a rollback does not restore deleted sets. |
 
@@ -83,8 +85,9 @@ branch before preparing again.
 
 ## Deploy an approved release
 
-For backend 0.3.0 and later, use the [watchdog-aware deployment procedure](watchdog.md#deploy-030).
-It covers maintenance, verification and the shared scheduler image.
+**A host that still uses a full checkout must first [move to the host folder](../docker_host/README.md#move-an-existing-first-host)**,
+which also installs 0.17.0. For later releases, put the [watchdog in maintenance](watchdog.md#maintenance-and-shutdown)
+and use this procedure from the host folder. Set `VERSION` to the release.
 
 Use the existing Compose project, private `.env`, network and named volumes. Compose
 2.20 or newer supports the included service model. Keep the previous Git revision,
@@ -92,20 +95,16 @@ image references and database backup together. On the first cutover, record the
 currently running image IDs before replacing the containers:
 
 ```bash
-cd ~/docker/compass
+cd ~/docker/compass-host/docker_host
+VERSION=0.17.0
 git rev-parse HEAD
 docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' compass-api compass-scheduled-updates
-git fetch origin tag backend/v0.16.0
-git switch --detach backend/v0.16.0
+git fetch origin tag "backend/v$VERSION"
+git switch --detach "backend/v$VERSION"
 ```
 
 In the existing `.env`, remove any `COMPASS_IMAGE`, `COMPASS_BACKEND_VERSION` or
-`COMPASS_VERSION_FILE` entry. For first deployment using GHCR set:
-
-```dotenv
-COMPASS_API_IMAGE_REPOSITORY=ghcr.io/sickmitch/compass-api
-COMPASS_SCHEDULER_IMAGE_REPOSITORY=ghcr.io/sickmitch/compass-scheduler
-```
+`COMPASS_VERSION_FILE` entry. Compose uses the published GHCR images by default.
 
 Authenticate Docker to GHCR on the server if the packages are private. Pull both images
 and check their digests against the release notes:
@@ -115,13 +114,13 @@ docker compose --profile routing config --quiet
 docker compose --profile routing pull --policy always api scheduled-updates valkey
 docker compose build pgbouncer balancer
 docker image inspect --format '{{json .RepoDigests}}' \
-  ghcr.io/sickmitch/compass-api:0.16.0 ghcr.io/sickmitch/compass-scheduler:0.16.0
+  "ghcr.io/sickmitch/compass-api:$VERSION" "ghcr.io/sickmitch/compass-scheduler:$VERSION"
 docker compose exec -T db sh -ec \
   'exec psql -X -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version_num FROM alembic_version"'
 ```
 
 Before the `0008` migration expect `0007`, the revision of backend 0.4.0 through 0.7.1; after it
-expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.16.0. If the revision differs, verify schema and migration
+expect `0008`. Backend 0.8.0 and newer already use `0008`, so they need no migration to reach 0.17.0. If the revision differs, verify schema and migration
 compatibility using the [database procedure](../SECURITY_DEPLOYMENT.md#compose-and-ingress)
 before proceeding. Run any required migrations with the existing migration role and
 database backup. After operator approval recreate only application services:
@@ -146,8 +145,8 @@ docker compose --profile routing up -d --no-deps --no-build --pull never --wait 
 
 `VALKEY_PASSWORD` must already be in the private `.env` ([shared state](deployment.md#shared-state)).
 Adjust the loopback URL if the host uses a different private bind. Expect version
-`0.16.0` and healthy services. Use an existing authenticated client to verify the API
-version endpoint reports `{"backend_version":"0.16.0","api_version":"v1"}`.
+`0.17.0` and healthy services. Use an existing authenticated client to verify the API
+version endpoint reports `{"backend_version":"0.17.0","api_version":"v1"}`.
 
 ## Rollback
 

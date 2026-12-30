@@ -46,6 +46,10 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     version.parent.mkdir(parents=True)
     monkeypatch.setattr(release, "VERSION_FILE", version)
     version.write_text("COMPASS_BACKEND_VERSION=0.2.0\n")
+    host_version = tmp_path / "docker_host/backend-version.env"
+    host_version.parent.mkdir()
+    monkeypatch.setattr(release, "HOST_VERSION_FILE", host_version)
+    host_version.write_text(version.read_text())
     changelog = tmp_path / "CHANGELOG.backend.md"
     monkeypatch.setattr(release, "CHANGELOG", changelog)
     changelog.write_text("# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-12-13\n\nInitial.\n")
@@ -84,11 +88,16 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     release.git("add", ".")
     release.git("commit", "-m", "fix(api): fix a bug")
     assert release.prepare() == "0.2.1"
+    assert host_version.read_text() == version.read_text()
     with pytest.raises(ValueError, match="prepared backend"):
         release.prepare()
     release.git("add", ".")
     release.git("commit", "-m", "chore(backend): release 0.2.1")
     assert "- Fix a bug." in release.verify("0.2.1")
+    host_version.write_text("COMPASS_BACKEND_VERSION=0.2.0\n")
+    with pytest.raises(ValueError, match="docker_host/backend-version.env"):
+        release.verify("0.2.1")
+    host_version.write_text(version.read_text())
     with pytest.raises(ValueError, match="checked-in backend"):
         release.verify("0.2.2")
     release.git("tag", "-am", "patch", "backend/v0.2.1")

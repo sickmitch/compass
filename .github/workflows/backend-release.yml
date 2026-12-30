@@ -69,7 +69,7 @@ jobs:
             test "$?" -eq 2
           fi
           git switch -c "$branch"
-          git add src/compass/backend-version.env CHANGELOG.backend.md docs/openapi.json
+          git add src/compass/backend-version.env docker_host/backend-version.env CHANGELOG.backend.md docs/openapi.json
           git -c user.name='Compass release automation' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
           git push origin "HEAD:refs/heads/$branch"
@@ -112,9 +112,9 @@ jobs:
             version=${REQUESTED_VERSION:?An exact release version is required}
           fi
           python scripts/backend-release.py verify --version "$version"
-          python -m ruff check src tests scripts tools
+          python -m ruff check src tests scripts tools docker_host
           python scripts/export-openapi.py --check
-          docker compose --env-file .env.example --profile '*' config --quiet
+          docker compose --env-file docker_host/.env.example --profile '*' config --quiet
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Require Security Gates on this main commit
         env:

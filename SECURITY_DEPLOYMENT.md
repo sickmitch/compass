@@ -2,9 +2,9 @@
 
 ## Release gate
 
-Run from the synchronized deployment checkout. Before cutover, preserve the current image identifiers, configuration and a verified backup in protected storage. Keep public ingress closed while replacing the previous API. The FP4 login was confirmed with the debug callback; accept the signed release separately.
+Run from the [host folder](docker_host/README.md) of the deployed release. Before cutover, preserve the current image identifiers, configuration and a verified backup in protected storage. Keep public ingress closed while replacing the previous API. The FP4 login was confirmed with the debug callback; accept the signed release separately.
 
-The API, migration and ETL services share the same image. Its Ubuntu 24.04 base is pinned by digest and receives distribution updates during the build. Python 3.12 runs the installed Compass package from a virtual environment. For a security refresh, use the [backend release workflow](docs/backend-release.md#publish), which scans both versioned images before publishing them.
+The API, migration and ETL services share the same image. Its Ubuntu 24.04 base is pinned by digest and receives distribution updates during the build. Python 3.12 runs the installed Compass package from a virtual environment. For a security refresh, use the [backend release workflow](docs/backend-release.md#prepare-and-publish), which scans both versioned images before publishing them.
 
 On 2026-12-06 the operator confirmed Alembic head `0006` and a successful API image scan at the High threshold.
 
@@ -23,7 +23,7 @@ The local linux/amd64 candidate scans used the Grype database dated 2026-12-06. 
 
 On Alpine, three High matches share a BusyBox advisory fixed in `1.37.0-r32`. The four High matches on `sqlite-libs 3.53.4-r0` have no fixed version listed. On Debian, Grype also flags the PostGIS package itself for `CVE-2026-144603` and `CVE-2026-73515`. Review the PostGIS advisories separately for source-built variants.
 
-From the deployment checkout with its private `.env`, collect the cluster inventory and list the extensions in the Compass database. These queries use the running container's configured owner and local socket.
+From the host folder with its private `.env`, collect the cluster inventory and list the extensions in the Compass database. These queries use the running container's configured owner and local socket.
 
 ```sh
 docker compose exec -T db sh -ec 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
@@ -43,16 +43,15 @@ The server rehearsal returned Alembic revision `0006`, 1,551 stations and 26,495
 
 ### PostGIS rehearsal and cutover
 
-Run in Bash from the synchronized deployment checkout with the private `.env`, the current database running, Docker Compose, Python 3 and OpenSSL. Allow space for the retained source volume, a full second cluster with indexes, a protected backup and temporary restore writes. The restore script needs the existing database owner to read cluster roles and all databases. A rehearsal streams the logical dump over local Docker pipes and keeps its result in a new private Docker volume. It can run with the old DB online. ETL updates during the rehearsal can cause the source and restored counts to differ.
+Run in Bash from the host folder with the private `.env`, the current database running, Docker Compose, Python 3 and OpenSSL. Allow space for the retained source volume, a full second cluster with indexes, a protected backup and temporary restore writes. The restore script needs the existing database owner to read cluster roles and all databases. A rehearsal streams the logical dump over local Docker pipes and keeps its result in a new private Docker volume. It can run with the old DB online. ETL updates during the rehearsal can cause the source and restored counts to differ.
 
 ```bash
 docker compose build --pull db
-python3 scripts/security-tools.py grype
-.security-tools/grype "docker:$(docker compose config --images db)" --fail-on high
+docker compose config --images db
 bash scripts/restore-postgis.sh
 ```
 
-Expect scan exit zero, PostGIS and topology 3.7.0, TIGER 2025.2, and `0006|<station count>|<price count>`. The last line names the verified volume. The script compares databases and their owners, role flags, installed extension names, station and price counts, TIGER data table counts and database collation versions. A failed run leaves the printed new volume for diagnosis. Run again to get a fresh destination. Protect retained volumes as database backups.
+To scan the printed image, run `python3 scripts/security-tools.py grype` and `.security-tools/grype docker:IMAGE --fail-on high` from a full repository checkout with access to the same Docker daemon. Expect scan exit zero, PostGIS and topology 3.7.0, TIGER 2025.2, and `0006|<station count>|<price count>`. The last line names the verified volume. The script compares databases and their owners, role flags, installed extension names, station and price counts, TIGER data table counts and database collation versions. A failed run leaves the printed new volume for diagnosis. Run again to get a fresh destination. Protect retained volumes as database backups.
 
 **Maintenance window.** Keep ingress closed, take a verified protected backup and record the original image, volume and private configuration. Stop the scheduler after its current job finishes, stop the API and pause all other writers. Check for one-shot ETL or migration jobs. Keep the source DB running. Repeat the restore under this write freeze. Use only the volume printed by the successful final run.
 
@@ -92,7 +91,7 @@ docker compose --profile routing up -d --no-deps --force-recreate --wait schedul
 
 ```bash
 : "${old_volume:?Set the recorded original volume name}"
-POSTGIS_DATA_VOLUME="$old_volume" docker compose --env-file src/compass/backend-version.env --env-file .env -f compose.services.yaml -f - up -d --no-deps --no-build --pull never --wait db <<'YAML'
+POSTGIS_DATA_VOLUME="$old_volume" docker compose --env-file backend-version.env --env-file .env -f compose.services.yaml -f - up -d --no-deps --no-build --pull never --wait db <<'YAML'
 services:
   db:
     image: compass-postgis:before-noble
@@ -103,7 +102,7 @@ Restore the previous deployment revision before subsequent routine Compose opera
 
 ## Compose and ingress
 
-Use one project with the `compose.yaml` entry point, its included `compose.services.yaml` and a private `.env` in the project root. For the existing installation back up both old private files outside the checkout, merge their values manually and set mode 0600. For a fresh install use `install -m 600 .env.example .env` only if .env does not already exist. Remove old shell aliases/functions or exported Compose options pointing to an overlay, another project name or a second env file. Run `docker compose config -q`; expanded configuration contains passwords.
+Use one project with the `compose.yaml` entry point, its included `compose.services.yaml` and a private `.env`, all in the [host folder](docker_host/README.md). For the existing installation back up both old private files outside the checkout, merge their values manually and set mode 0600. For a fresh install use `install -m 600 .env.example .env` only if .env does not already exist. Remove old shell aliases/functions or exported Compose options pointing to an overlay, another project name or a second env file. Run `docker compose config -q`; expanded configuration contains passwords.
 
 Populate the private file using the deployment secret manager. Configure distinct database DSNs with URL-encoded passwords, an independent high-entropy admission HMAC key and Valkey password shared across replicas, exact API host names (include 127.0.0.1 for the container probe), HTTPS issuer and JWKS on the same trusted origin and the provider settings needed in this deployment. Allow browser origins only if required. Set provider-side quotas and billing alerts on a production-only Google key restricted to Places API (New) and the server egress IPs. Inventory any older TomTom credentials separately.
 
@@ -127,9 +126,9 @@ The scheduler has no network and uses its Unix socket for local Compose jobs. It
 3. On the existing production DB, already reported at revision 0006, check revision against repository head. If they differ, review the migration and backup before applying it. Schedule recreation outside active ETL/build jobs. Keep DB and router running.
 
 ```sh
-cd ~/docker/compass
+cd ~/docker/compass-host/docker_host
 dc() { docker compose --env-file .env -f compose.yaml --profile routing "$@"; }
-dc config -q && dc build api scheduled-updates
+dc config -q && dc pull api scheduled-updates
 dc --profile jobs run --rm --no-deps migrate alembic heads
 dc --profile jobs run --rm --no-deps migrate alembic current
 # After confirming revisions match and ingress is closed:
@@ -151,7 +150,7 @@ Existing databases keep their accounts and ownership when Compose environment va
 With the database operator's approval, after validating a backup restore and confirming the private credentials:
 
 ```sh
-dc build api scheduled-updates
+dc pull api scheduled-updates
 dc up -d db
 dc run --rm --no-deps migrate
 dc exec -T db sh -c 'exec psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < deploy/security/database-grants.sql
@@ -254,7 +253,7 @@ For rollback, close public ingress first. Stop the affected API/scheduler, prese
 
 ## Repository-local deployment checks
 
-Validate all profiles with `docker compose --env-file .env.example --profile "*" config -q`. Run the repository Compose boundary tests to check the resolved authentication, service networks, mounts and published ports without starting services.
+From the repository root, validate all profiles with `docker compose --env-file docker_host/.env.example --profile "*" config -q`. Run the repository Compose boundary tests to check the resolved authentication, service networks, mounts and published ports without starting services.
 
 In an isolated local PostGIS database, the restricted migration login applied revisions 0001 through 0006 after a DBA installed PostGIS. The grants script completed. The four privileges listed above returned false, false, false, true. The ETL login imported MIMIT and OSM fixtures and normalized them; the runtime login read the two expected CNG corridor candidates and wrote admission metadata. This exercised newly provisioned roles. Existing operator databases can have different inherited privileges.
 
@@ -264,7 +263,7 @@ CI defines read-only secret scanning, Python SAST/dependency audits, unit tests,
 
 ### Rebuild the patched Valhalla images
 
-From the checkout root, build both images on the Docker host before enabling routing
+From the host folder, build both images on the Docker host before enabling routing
 or scheduled offline builds. The server and offline builder retain their respective
 upstream engine versions. The build applies Ubuntu package updates and checks the
 Brotli security revision. Use a fresh build to pick up later package updates.

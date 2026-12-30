@@ -7,7 +7,7 @@ import urllib.parse
 import pytest
 
 spec = importlib.util.spec_from_file_location(
-    "offline_packages", "tools/publish-offline-packages.py"
+    "offline_packages", "docker_host/tools/publish-offline-packages.py"
 )
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)

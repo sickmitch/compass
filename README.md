@@ -30,6 +30,7 @@ Install the production APK from [GitHub Releases](https://github.com/sickmitch/c
 | --- | --- |
 | [Architecture](docs/architecture.md) | Component boundaries and data flow |
 | [Public deployment](SECURITY_DEPLOYMENT.md) | Single Compose deployment, Keycloak login, restricted database roles and cutover checks |
+| [Host folder](docker_host/README.md) | The only folder a server needs: first host, router host and move from a full checkout |
 | [Deployment](docs/deployment.md) | Docker setup, data imports, graph operations and diagnostics |
 | [Scaling](docs/scaling.md) | Whole-host limits, replicas and more hosts |
 | [Load testing](docs/load-testing.md) | Simultaneous plan stress test and how to read it |
@@ -51,10 +52,10 @@ With Python 3.12+ and development dependencies installed:
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
-.venv/bin/ruff check src tests scripts tools
+.venv/bin/ruff check src tests scripts tools docker_host
 .venv/bin/pytest -q -m 'not integration'
 .venv/bin/python scripts/export-openapi.py --check
-docker compose --env-file .env.example --profile routing config --quiet
+docker compose --env-file docker_host/.env.example --profile routing config --quiet
 ```
 
 Database integration tests require an isolated PostGIS database. Android JVM tests and
@@ -65,7 +66,8 @@ deployment or physical-device navigation: the operator runs those gates separate
 
 `src/compass` contains the API/domain/ETL code; `migrations` contains database migrations;
 `android` contains the client; `tests` contains backend and repository contracts;
-`scripts` contains local tooling and optional operator diagnostics; `dist` contains
+`docker_host` contains everything a server needs;
+`scripts` contains local tooling and validation; `dist` contains
 the frozen 0.28.67 migration APK and its legacy update pointer. Docker Compose is the reference server deployment.
 
 Code is GPL-3.0-only; see [LICENSE](LICENSE). Dataset, map and external-provider terms

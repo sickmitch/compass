@@ -1,6 +1,6 @@
 """Real HAProxy and PgBouncer with the deployed configuration.
 
-TEST_BALANCER_COMMAND starts config/balancer/start.sh, on this host's network.
+TEST_BALANCER_COMMAND starts docker_host/config/balancer/start.sh, on this host's network.
 TEST_DATABASE_POOLER is the host:port of a PgBouncer in front of TEST_DATABASE_URL.
 """
 

@@ -143,7 +143,7 @@ See [ADR 0026](adr/0026-composable-offline-map-regions.md) for the format and co
 From the repository root, with Python 3.11+ (standard library only), no credentials required:
 
 ```bash
-python3 tools/split-offline-routing.py \
+python3 docker_host/tools/split-offline-routing.py \
   --package custom_files/nord-est-offline.zip \
   --engine-version 3.9.0 \
   --regions docs/examples/offline-nord-est-regions.json \

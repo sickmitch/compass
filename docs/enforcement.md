@@ -213,7 +213,7 @@ there is no fresh offline matching, full-route offline coverage or restart-persi
 
 ## Diagnostics
 
-Run in `~/docker/compass` with active DB, API, graph and current enforcement associations.
+Run in the [host folder](../docker_host/README.md) with active DB, API, graph and current enforcement associations.
 Supply a short-lived account access token via stdin from a private file (mode 600, outside Git).
 The scripts query loopback only. Never return tokens or raw traces.
 

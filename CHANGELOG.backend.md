@@ -7,6 +7,15 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- Servers need only the new `docker_host` folder: Compose files, configuration, jobs and scripts moved there.
+  The first host and a router host use it with different `.env` files. **Follow the
+  [move procedure](docker_host/README.md#move-an-existing-first-host)**: `.env` and `offline_assets` change
+  place and the containers restart once. Database, maps, container names and API do not change
+  ([ADR 0046](docs/adr/0046-host-folder.md)).
+- Compose uses the published API and scheduler images by default. The repository root still builds them.
+
 ## [0.16.0] - 2026-12-29
 
 ### Added

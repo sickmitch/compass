@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from the repository root with the candidate image already built.
 set -euo pipefail
-candidate=$(docker compose --env-file .env.example config --images db)
+candidate=$(docker compose --env-file docker_host/.env.example config --images db)
 export COMPOSE_FILE=tests/fixtures/postgis/compose.yaml
 export COMPOSE_PROJECT_NAME="compass-restore-test-$$"
 export DB_TEST_IMAGE=postgis/postgis:16-3.5@sha256:94146ac37bc61e2322f88016056c5920729cb8c64c8542ed590af8fc2abdac07
@@ -22,7 +22,7 @@ INSERT INTO tiger_data.restore_fixture VALUES (ST_SetSRID(ST_Point(9,45),4326));
 GRANT SELECT ON tiger_data.restore_fixture TO restore_reader;
 SQL
 export DB_TEST_IMAGE="$candidate"
-output=$(bash scripts/restore-postgis.sh)
+output=$(bash docker_host/scripts/restore-postgis.sh)
 echo "$output"
 volume=$(sed -n 's/^Restore verified. POSTGIS_DATA_VOLUME=//p' <<< "$output")
 [[ $volume =~ ^[0-9a-f]{64}$ ]]

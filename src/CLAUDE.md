@@ -41,7 +41,7 @@ Verify a package's role in its source before relying on this map; update the map
 ## Backend versions and releases
 
 - Use Conventional Commits for new changes. Scope backend commits when helpful and use a breaking marker only for an intentional compatibility break. Record user-visible backend changes under Unreleased in `CHANGELOG.backend.md`. Describe compatibility with distributed Android clients, the API contract, and current database revisions.
-- Backend SemVer comes from `src/compass/backend-version.env` and is shared by API, ETL, migrations and scheduled-updates images. Keep Android versions, API contract versions, Alembic revisions and offline graph identifiers independent. Do not copy the backend version into build files or bump it during ordinary feature work.
+- Backend SemVer comes from `src/compass/backend-version.env` and is shared by API, ETL, migrations and scheduled-updates images. `docker_host/backend-version.env` is its copy for servers: only release preparation writes it. Keep Android versions, API contract versions, Alembic revisions and offline graph identifiers independent. Do not copy the backend version into build files or bump it during ordinary feature work.
 - Releases use three-part versions. The four-part transition scheme ([ADR 0035](../docs/adr/0035-transition-release-index.md)) is retired. Its only release, `backend/v0.4.0.1`, stays valid, and the next backend increment drops the fourth index.
 - For release-worthy backend changes, select the appropriate SemVer bump autonomously. Prepare the version with `backend-release.yml`, review the resulting PR (including the changelog and exported OpenAPI), then enable its auto-merge (see the root `CLAUDE.md`) so it merges after all required checks. Publish the prepared version autonomously from `main` after Security Gates pass and all applicable protected `backend-release` environment requirements are satisfied. Do not bypass an outstanding independent approval. Use annotated `backend/vX.Y.Z` tags and keep backend releases out of the Android Latest channel. Verify the published version, matching images and digests. Never move a published Git tag or overwrite a versioned image.
 - Treat production deployment and database migrations as separate operator decisions. Preserve the matching API and scheduler image pair, previous release digests and rollback constraints. Follow [the backend release guide](../docs/backend-release.md).
@@ -51,10 +51,10 @@ Verify a package's role in its source before relying on this map; update the map
 From the repository root:
 
 ```sh
-python -m ruff check src tests scripts tools
+python -m ruff check src tests scripts tools docker_host
 python -m pytest -q -m 'not integration'
 python scripts/export-openapi.py --check
-docker compose --profile routing config --quiet
+docker compose --env-file docker_host/.env.example --profile routing config --quiet
 ```
 
 Run the most targeted test first (`python -m pytest -q tests/<file>.py -k <name>`), then the broader suite before delivery. Run isolated PostGIS integration and migration/grants tests when the change touches persistence. External services must be mockable; routine unit tests must not require public network access.

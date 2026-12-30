@@ -15,7 +15,9 @@ import pytest
 
 @pytest.fixture
 def datasets(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location("datasets", "tools/valhalla-datasets.py")
+    spec = importlib.util.spec_from_file_location(
+        "datasets", "docker_host/tools/valhalla-datasets.py"
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "ROOT", tmp_path)
@@ -80,7 +82,9 @@ def test_reject_symlink_generation_and_archive(datasets, tmp_path):
 
 
 def test_builder_pins_cached_input_without_copy_even_after_unlink(tmp_path, monkeypatch):
-    spec = importlib.util.spec_from_file_location("build_graph", "tools/build-valhalla-graph.py")
+    spec = importlib.util.spec_from_file_location(
+        "build_graph", "docker_host/tools/build-valhalla-graph.py"
+    )
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
     cache = tmp_path / "cache.osm.pbf"
@@ -408,7 +412,9 @@ def test_import_rejects_same_store_and_invalid_source(datasets, tmp_path):
 @pytest.fixture
 def share(datasets, tmp_path, monkeypatch):
     """Another host that shares its confirmed graph, reached over real HTTP."""
-    spec = importlib.util.spec_from_file_location("other_host", "tools/valhalla-datasets.py")
+    spec = importlib.util.spec_from_file_location(
+        "other_host", "docker_host/tools/valhalla-datasets.py"
+    )
     other = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(other)
     monkeypatch.setattr(other, "ROOT", tmp_path / "other")

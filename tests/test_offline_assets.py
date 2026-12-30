@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location("offline_assets", "tools/build-offline-assets.py")
+spec = importlib.util.spec_from_file_location(
+    "offline_assets", "docker_host/tools/build-offline-assets.py"
+)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
@@ -155,7 +157,7 @@ def test_build_uses_isolated_fresh_directory_and_checks_output(tmp_path, monkeyp
 
 
 def test_actual_region_configuration_has_four_overlapping_areas():
-    regions = json.loads(Path("tools/offline-regions.json").read_text())
+    regions = json.loads(Path("docker_host/tools/offline-regions.json").read_text())
     assert {r["id"] for r in regions} == set(module.NAMES)
     assert len(regions) == 4
     for left, right in zip(regions, regions[1:], strict=False):
@@ -184,7 +186,7 @@ def test_native_probe_checks_routes_and_always_stops_router(tmp_path, monkeypatc
         return {"trip": {"status": 0 if route_ok else 1}}
 
     monkeypatch.setattr(module, "_router_probe", probe)
-    regions = json.loads(Path("tools/offline-regions.json").read_text())
+    regions = json.loads(Path("docker_host/tools/offline-regions.json").read_text())
     if route_ok:
         module.probe_graph(tmp_path, regions)
         assert len(requests) == 7
@@ -199,7 +201,7 @@ def test_four_real_zip_exports_share_the_same_graph(tmp_path):
     import tarfile
     import zipfile
 
-    regions = json.loads(Path("tools/offline-regions.json").read_text())
+    regions = json.loads(Path("docker_host/tools/offline-regions.json").read_text())
     paths = {"0/003/017.gph"}
     for region in regions:
         lat, lon = region["probe"][0]

@@ -62,7 +62,7 @@ After deploying the matching scheduler image and Compose configuration, validate
 the stop and restart in a maintenance window:
 
 ```bash
-cd ~/docker/compass
+cd ~/docker/compass-host/docker_host
 time docker compose --profile routing stop scheduled-updates
 docker inspect --format '{{.State.ExitCode}}' compass-scheduled-updates
 docker ps --filter 'name=compass-scheduled-job-' --filter 'name=compass-map-check-'
@@ -146,10 +146,10 @@ its `latest.json` and LFS objects. The publisher never modifies it.
 
 ### Enable and validate on the server
 
-From `~/docker/compass`, synchronize the release source. Provision a fine-grained GitHub
+From the [host folder](../docker_host/README.md), switch to the release. Provision a fine-grained GitHub
 token scoped to `sickmitch/compass` with repository **Contents: Read and write** (this covers
 release assets and the catalog file). The account must be allowed to push to `offline-assets`.
-Store the token in a file outside the checkout with mode `0600` and set
+Store the token in a file outside the host folder with mode `0600` and set
 `COMPASS_OFFLINE_PUBLISH_TOKEN_FILE` in the existing `.env` to its absolute path; the former
 `COMPASS_OFFLINE_LFS_TOKEN_FILE` name is still honored. Compose mounts the file read-only.
 The publisher sends it only to `api.github.com` and `uploads.github.com`. Keep the GitHub
@@ -157,7 +157,7 @@ repository public so Android can fetch the catalog and assets anonymously.
 
 ```bash
 docker compose --profile offline-build build offline-assets
-docker compose --profile routing build scheduled-updates
+docker compose --profile routing pull scheduled-updates
 docker compose --profile routing up -d --no-deps --force-recreate --wait scheduled-updates
 docker compose logs -f scheduled-updates
 ```
@@ -277,7 +277,7 @@ the time of the original file, by which Compass recognizes a graph. With replica
 ## Compose integration and privileges
 
 The scheduler mounts the Compose file, private .env, two Valhalla scripts and `deploy/valhalla` individually and read-only under `/workspace`. It also mounts the Docker socket. It discovers
-the host repository path through its own container mounts so sibling Compose jobs resolve
+the path of the host folder through its own container mounts so sibling Compose jobs resolve
 bind mounts correctly even when the project moves to a different host directory. Keep the
 standard container hostname (Docker container ID); do not override it. The Compose file
 and `.env` must remain available in the read-only mounted deployment directory.
@@ -293,21 +293,21 @@ source must already exist: Compose must not silently create a directory in its p
 
 ## Deploy — operator only
 
-After synchronizing, from the deployment repository (for example `~/docker/compass`), with
+After switching to the release, from the [host folder](../docker_host/README.md), with
 `.env`, the database and an initial working Valhalla graph already present:
 
 ```bash
-cd ~/docker/compass
+cd ~/docker/compass-host/docker_host
 docker compose --profile routing config --quiet
-docker compose --profile routing build api scheduled-updates
+docker compose --profile routing pull api scheduled-updates
 docker compose --profile routing up -d
 docker compose --profile routing ps
 docker compose logs --tail 50 scheduled-updates
 ```
 
 When upgrading from a checkout without `config/`, synchronize its public files along with
-Compose and the tools, then rebuild the scheduler image. The scheduler resolves public
-environment files under `/workspace/config/env` and uses the host checkout path for the
+Compose and the tools, then pull the scheduler image. The scheduler resolves public
+environment files under `/workspace/config/env` and uses the path of the host folder for the
 bind mounts of the containers it starts. Wait for in-flight builds to finish before
 recreating the scheduler. For a deployment using published images, use the matching
 [backend release](backend-release.md#deploy-an-approved-release).
@@ -372,7 +372,7 @@ distinguish missing/non-socket paths, permission
 failures and connection failures. The scheduler remains unhealthy and retries every
 30 seconds without launching jobs until initialization succeeds.
 
-On the host, from the deployment repository:
+On the host, from the host folder:
 
 ```bash
 printf 'DOCKER_HOST=%s\n' "${DOCKER_HOST:-unset}"
@@ -385,11 +385,11 @@ put its path (without `unix://`) in `.env` as `COMPASS_DOCKER_SOCKET`. Do not re
 `.env` or change socket permissions globally. An SSH/TCP endpoint is not a local bind
 path; run this Compose deployment on the actual daemon host instead.
 
-After syncing the fix and setting the correct socket, rebuild and recreate only the
+After syncing the fix and setting the correct socket, pull and recreate only the
 scheduler (recreation also refreshes a stale bind after the daemon replaces its socket):
 
 ```bash
-docker compose --profile routing build scheduled-updates
+docker compose --profile routing pull scheduled-updates
 docker compose --profile routing up -d --no-deps --force-recreate scheduled-updates
 docker compose logs --tail 60 scheduled-updates
 ```
@@ -405,7 +405,7 @@ Do not enable `privileged` or `chmod 666` the socket to mask an access error. Ch
 user-namespace/rootless ownership policies if the diagnostic reports permission denied.
 
 For rootless UID 1000, set `COMPASS_DOCKER_SOCKET=/run/user/1000/docker.sock` in the existing
-`.env`, then run from `~/docker/compass` (no image rebuild is needed for this mount change):
+`.env`, then run from the host folder (no image rebuild is needed for this mount change):
 
 ```bash
 test -S /run/user/1000/docker.sock
@@ -442,7 +442,7 @@ also advances the timestamp after the map job. Local mocked tests do not certify
 
 ## Upgrade an existing graph to the stable store
 
-Run from `~/docker/compass`, with the existing `.env`, rootless Docker socket configuration
+Run from the host folder, with the existing `.env`, rootless Docker socket configuration
 and working Valhalla container still present. Wait for active map/import maintenance to
 finish before stopping the scheduler. The source volume must not be modified during copying.
 Allow enough disk space for another copy of the current graph and supporting files (the
@@ -450,10 +450,9 @@ source PBF is not copied). Subsequent builds additionally need active, previous 
 storage. No API image rebuild, DB migration or APK is required.
 
 ```bash
-git pull --ff-only
 docker compose --profile routing stop scheduled-updates
 docker compose --profile routing-build stop valhalla-tiles
-docker compose --profile routing build scheduled-updates
+docker compose --profile routing pull scheduled-updates
 docker compose --profile routing run --rm --no-deps scheduled-updates map-import
 ```
 
@@ -515,7 +514,7 @@ actual native read-only serving and build duration/disk use, are not established
 An updated scheduler with an older `compose.yaml` cannot migrate datasets. The signature is
 `configure-valhalla-runtime.py: error: unrecognized arguments: recover`, often accompanied
 by warnings still selecting a dated volume. Failure occurs before copying the source graph.
-Rebuilding the scheduler image alone does not update the Compose file mounted at `/workspace`.
+Updating the scheduler image alone does not update the Compose file mounted at `/workspace`.
 Synchronize the service entrypoints, commands, script mounts and fixed volume name together.
 Preserve deployment-specific networks: all services currently use the external
 `compass-backend` network; API additionally uses external `proxy`. These networks must already
