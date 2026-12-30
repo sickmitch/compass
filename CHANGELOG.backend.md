@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-30
+
 ### Changed
 
 - Servers need only the new `docker_host` folder: Compose files, configuration, jobs and scripts moved there.
