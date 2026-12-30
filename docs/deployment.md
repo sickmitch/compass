@@ -1,6 +1,7 @@
 # Docker deployment and operations
 
-Run deployment commands only on the operator's server, from the synchronized repository.
+Run deployment commands only on the operator's server, from the [host folder](../docker_host/README.md),
+which is the only part of the repository that a server needs. Paths in these commands start from there.
 Local fixture tests do not establish live provider or device acceptance.
 
 ## Container names
@@ -19,7 +20,7 @@ explicit temporary name. `container_name` applies to containers created with `co
 
 Use the [backend release procedure](backend-release.md#deploy-an-approved-release)
 to deploy the matching API and scheduler images and verify the database revision.
-The same Compose project and volumes are used for local builds and published images.
+Servers download both images. Only the repository root can build them, for development and CI.
 
 ## Watchdog
 
@@ -30,20 +31,20 @@ intentional stops, deployments or backup workflows that stop services.
 
 ## Configuration and cutover
 
-Use the single Compose deployment and private project-root `.env`. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API also publishes TCP 8000 on the Docker host. It binds to 127.0.0.1 by default. Set API_BIND_ADDRESS in .env to the host’s private address for a connector reaching it over the LAN. Only the ingress publishes HTTPS.
+Use the single Compose deployment and private `.env` in the host folder. Follow the [OIDC cutover and database instructions](../SECURITY_DEPLOYMENT.md) before starting the services. The API also publishes TCP 8000 on the Docker host. It binds to 127.0.0.1 by default. Set API_BIND_ADDRESS in .env to the host’s private address for a connector reaching it over the LAN. Only the ingress publishes HTTPS.
 
 ### Layout and local overrides
 
 Compose describes service topology, health timings and resource limits.
-[Public runtime defaults](../config/env/) are loaded per service through `env_file`.
+[Public runtime defaults](../docker_host/config/env/) are loaded per service through `env_file`.
 The API and ETL share the Valhalla endpoint default. The two graph builders share
 their upstream build flags and keep separate thread settings. The files accept
 the existing deployment overrides from the private `.env`. Keep credentials,
 custom endpoints, host paths and deployment-specific tuning there. Each service
 receives only its own database role or credentials. Start from
-[.env.example](../.env.example) for a new deployment.
+[.env.example](../docker_host/.env.example) for a new deployment.
 
-[PostgreSQL](../config/postgres/postgresql.conf) reads the cluster's existing
+[PostgreSQL](../docker_host/config/postgres/postgresql.conf) reads the cluster's existing
 configuration and applies the Compass profile. Explicit `POSTGRES_*` tuning
 from older `.env` files still takes priority. PostgreSQL also reads its native
 `postgresql.auto.conf`. If a value differs from the profile, check `sourcefile`
@@ -52,20 +53,20 @@ image's existing cluster validation and initialization.
 
 The scheduler mounts the public `config/env/` directory read-only to load Compose
 environment files in its own filesystem. Sibling container bind sources are still
-resolved relative to the deployment checkout on the Docker host. Keep
+resolved relative to the host folder on the Docker host. Keep
 `compose.yaml`, `compose.services.yaml`, `config/`, `tools/` and the scheduler image
 from the same revision. Host-only Compose overrides are outside the scheduler's
 explicit file list. Use `.env` for overrides that must apply to scheduler jobs.
 
 ## Automatic updates
 
-Weekly offline Android packages are generated on Sunday at 01:00 in the deployment
-project's `./offline_assets` directory and published as assets of the `offline-packages` GitHub prerelease, with the public catalog on
+Weekly offline Android packages are generated on Sunday at 01:00 in the host folder's
+`./offline_assets` directory and published as assets of the `offline-packages` GitHub prerelease, with the public catalog on
 the `offline-assets` branch.
 See [token provisioning and verification](scheduled-updates.md#enable-and-validate-on-the-server).
 
 The [container scheduler](scheduled-updates.md) runs map rebuilds at 03:00, followed by autovelox/Tutor
-import and road association, and CNG imports every hour from 07:00 through 20:00, Europe/Rome. Build `scheduled-updates`
+import and road association, and CNG imports every hour from 07:00 through 20:00, Europe/Rome. Pull `scheduled-updates`
 and start the `routing` profile with Compose; no host timers are needed.
 
 ## Database and source data
@@ -74,7 +75,8 @@ For an existing PostGIS 3.5 installation, use the [logical restore and cutover p
 
 ```bash
 docker compose config --quiet
-docker compose build db api pgbouncer balancer
+docker compose build db pgbouncer balancer
+docker compose pull api valkey
 docker compose up -d db
 docker compose --profile jobs run --rm migrate
 # Apply the documented role grants before starting a fresh API.
@@ -94,13 +96,14 @@ Source policies and reconciliation are described in [data sources](data-sources.
 
 ## Updating an existing deployment
 
-Preserve database and graph volumes, synchronize code, review `.env.example` changes,
-build the API and run migrations before recreating services:
+Preserve database and graph volumes, switch the host folder to the new release, review `.env.example` changes,
+pull the images and run migrations before recreating services:
 
 ```bash
-docker compose build api pgbouncer balancer
+docker compose --profile routing pull --policy always api scheduled-updates valkey
+docker compose --profile routing build valhalla pgbouncer balancer
 docker compose run --rm migrate
-docker compose --profile routing up -d --build
+docker compose --profile routing up -d --no-build
 docker compose --profile routing ps -a
 ```
 
@@ -186,7 +189,7 @@ maintenance window because Compose may recreate PostgreSQL, the API and Valhalla
 when their parameters change. Follow the [scheduler deployment](scheduled-updates.md#deploy--operator-only)
 and existing [backend release procedure](backend-release.md) for registry-based deployments.
 
-From the deployment checkout after applying the profile:
+From the host folder after applying the profile:
 
 ```bash
 docker compose --profile routing config --quiet
@@ -275,11 +278,12 @@ Before recreating an existing installation, follow the
 `map-import` copies and probes the old graph, preserving its source volume as a backup.
 It does not download or rebuild the map and leaves the existing router running until redeploy.
 
-For a first installation only, from the repository root with `.env` configured and the
+For a first installation only, from the host folder with `.env` configured and the
 pinned Valhalla image available:
 
 ```bash
-docker compose --profile routing build api scheduled-updates
+docker compose --profile routing pull api scheduled-updates valkey
+docker compose --profile routing build db pgbouncer balancer valhalla
 docker compose up -d db migrate
 docker compose --profile routing run --rm --no-deps scheduled-updates map
 docker compose --profile routing up -d
@@ -311,7 +315,7 @@ job starts in a fresh generation, and a builder without `--generation` refuses t
 Do not run all profiles with `up` or delete volumes to repair a graph. Pruning retains
 active/previous/in-use generations and does not remove adopted root files or old Docker volumes.
 
-After activation, expect healthy Valhalla and a successful route. From the server repository:
+After activation, expect healthy Valhalla and a successful route. From the host folder:
 
 ```bash
 docker compose --profile routing ps -a
@@ -389,11 +393,11 @@ disabled.
 `GOOGLE_PLACES_CONTRACT_REGIME=unverified` is the safe default and prevents API startup when Google
 destination search is enabled. A verified `non_eea` value is also blocked pending a separate terms
 review; do not infer the regime from device position. Enable Places API (New), billing, quota and
-server-compatible key restrictions, then rebuild/recreate only the API.
+server-compatible key restrictions, then recreate only the API.
 
 Autocomplete and Details share an ephemeral session token. The service rate limit, provider
 concurrency, timeout, query threshold and bias are controlled by the documented
-`DESTINATION_SEARCH_*` defaults in [the API configuration](../config/env/api.env). Android debounce is configured only at build time with Gradle property
+`DESTINATION_SEARCH_*` defaults in [the API configuration](../docker_host/config/env/api.env). Android debounce is configured only at build time with Gradle property
 `DESTINATION_SEARCH_DEBOUNCE_MS` (default 800). Keep `DESTINATION_SEARCH_MIN_CHARS`
 consistent in Gradle and the server environment. Request language comes from the client.
 
@@ -407,8 +411,7 @@ causes startup validation to fail. Keep the key only in the server `.env`; it is
 build setting. Recreate the API after changing the configuration:
 
 ```bash
-cd ~/docker/compass
-docker compose build api
+cd ~/docker/compass-host/docker_host
 docker compose up -d --force-recreate api
 ```
 

@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_FILE = ROOT / "src/compass/backend-version.env"
+# The copy that servers receive with docker_host. Preparation keeps both files equal.
+HOST_VERSION_FILE = ROOT / "docker_host/backend-version.env"
 CHANGELOG = ROOT / "CHANGELOG.backend.md"
 VERSION_KEY = "COMPASS_BACKEND_VERSION="
 TAG_PREFIX = "backend/v"
@@ -22,7 +24,8 @@ BREAKING = re.compile(r"^BREAKING(?: |-)CHANGE: .+", re.MULTILINE)
 UNRELEASED = "## [Unreleased]"
 BACKEND_PATHS = (
     "src", "migrations", "alembic.ini", "compose.yaml", "compose.services.yaml",
-    "Dockerfile", "config", "deploy", "pyproject.toml", "scripts", "tools",
+    "Dockerfile", "config", "deploy", "docker_host", "pyproject.toml", "scripts", "tools",
+    ":(exclude)docker_host/README.md",
     # Distribution and gate tooling does not change the running backend.
     ":(exclude)scripts/backend-release.py",
     ":(exclude)scripts/publish-backend-release.sh",
@@ -128,13 +131,16 @@ def prepare() -> str:
     date = datetime.now(UTC).date().isoformat()
     body = f"{before}{UNRELEASED}\n\n## [{updated}] - {date}\n\n{notes}\n\n{released}"
     CHANGELOG.write_text(body, encoding="utf-8")
-    VERSION_FILE.write_text(f"{VERSION_KEY}{updated}\n", encoding="utf-8")
+    for file in (VERSION_FILE, HOST_VERSION_FILE):
+        file.write_text(f"{VERSION_KEY}{updated}\n", encoding="utf-8")
     return updated
 
 
 def verify(version: str) -> str:
     if current_version() != version:
         raise ValueError("Requested version differs from the checked-in backend version")
+    if HOST_VERSION_FILE.read_bytes() != VERSION_FILE.read_bytes():
+        raise ValueError("docker_host/backend-version.env differs from the backend version")
     tag = previous_tag(publishing=version)
     if tag and expected_next(tag) != version:
         raise ValueError("Requested version does not match the computed SemVer increment")

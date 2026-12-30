@@ -11,7 +11,7 @@ import pytest
 @pytest.mark.skipif(not shutil.which("docker"), reason="requires Docker Compose CLI")
 @pytest.mark.parametrize("bind_address", [None, "192.0.2.10"])
 def test_production_service_boundaries(bind_address):
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[1] / "docker_host"
     args = [
         "docker", "compose", "--env-file", ".env.example",
         "-f", "compose.yaml", "--profile", "*",
@@ -49,7 +49,6 @@ def test_production_service_boundaries(bind_address):
     api = services["api"]
     for service in ("api", "scheduled-updates"):
         assert services[service]["image"].endswith(":" + __version__)
-        assert services[service]["build"]["args"]["COMPASS_BACKEND_VERSION"] == __version__
     assert all(services[service]["image"] == api["image"] for service in ("migrate", "etl"))
     assert api["environment"]["ENVIRONMENT"] == "production"
     assert api["environment"]["AUTH_MODE"] == "oidc"
@@ -122,7 +121,7 @@ def test_production_service_boundaries(bind_address):
 
 @pytest.mark.skipif(not shutil.which("docker"), reason="requires Docker Compose CLI")
 def test_private_deployment_overrides_resolve_inside_service_env_files(tmp_path):
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[1] / "docker_host"
     deployment = tmp_path / "operator.env"
     deployment.write_text((root / ".env.example").read_text() + """
 POSTGRES_WORK_MEM=12MB

@@ -43,13 +43,13 @@ def test_rootless_watchdog_recovers_missing_container_without_touching_siblings(
         return result.stdout.strip()
 
     assert "name=rootless" in docker("info", "--format", "{{json .SecurityOptions}}")
-    image = f"compass-scheduler:{__version__}"
+    image = f"ghcr.io/sickmitch/compass-scheduler:{__version__}"
     project = f"watchdog-test-{uuid4().hex[:12]}"
     unrelated = f"{project}-foreign"
     # Start production's watchdog definition and four small synthetic services.
     # No production paths, names, credentials, networks, or volumes are involved.
     config = json.loads(subprocess.check_output(
-        ("docker", "compose", "--env-file", ".env.example", "--profile", "routing",
+        ("docker", "compose", "--env-file", "docker_host/.env.example", "--profile", "routing",
          "config", "--format", "json"), cwd=ROOT, env=env, text=True,
     ))
     watchdog = config["services"]["watchdog"]

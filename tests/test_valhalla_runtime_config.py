@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-MODULE_PATH = Path("tools/configure-valhalla-runtime.py")
+MODULE_PATH = Path("docker_host/tools/configure-valhalla-runtime.py")
 
 
 def _module():

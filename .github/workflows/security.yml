@@ -95,9 +95,9 @@ jobs:
           full_paths=(.github/workflows/security.yml 'scripts/security-*')
           # shellcheck disable=SC2034 # read through the nameref in matches()
           python_paths=(
-            'src/*' 'tests/*' 'scripts/*' 'tools/*' 'config/*' 'deploy/*' 'migrations/*'
-            alembic.ini pyproject.toml README.md LICENSE compose.yaml compose.services.yaml
-            .env.example .dockerignore .gitignore docs/openapi.json 'dist/*'
+            'src/*' 'tests/*' 'scripts/*' 'tools/*' 'config/*' 'deploy/*' 'docker_host/*' 'migrations/*'
+            alembic.ini pyproject.toml README.md LICENSE compose.yaml
+            .dockerignore .gitignore docs/openapi.json 'dist/*'
             # Source-inspection tests read these Kotlin sources and Android assets.
             # Keep this list in step with Android paths opened under tests/.
             'android/app/src/main/assets/*'
@@ -111,21 +111,16 @@ jobs:
           # shellcheck disable=SC2034 # read through the nameref in matches()
           postgis_paths=(
             'src/*' 'tests/*' 'migrations/*' alembic.ini pyproject.toml README.md LICENSE
-            'deploy/postgis/*' deploy/security/database-grants.sql 'config/postgres/*'
-            'config/valkey/*' 'config/balancer/*' 'config/pgbouncer/*' 'deploy/pgbouncer/*'
-            'deploy/balancer/*'
-            'config/env/*' compose.yaml compose.services.yaml .env.example
-            scripts/restore-postgis.sh
+            'docker_host/*' compose.yaml deploy/compose.build.yaml
           )
           # shellcheck disable=SC2034 # read through the nameref in matches()
           android_paths=('android/*')
           # shellcheck disable=SC2034 # read through the nameref in matches()
           containers_paths=(
             Dockerfile .dockerignore pyproject.toml README.md LICENSE 'src/*' alembic.ini
-            'migrations/*' 'deploy/scheduler/*' 'deploy/valhalla/*' 'deploy/postgis/*'
-            'deploy/pgbouncer/*' 'deploy/balancer/*'
+            'migrations/*' 'deploy/*' 'docker_host/*'
             scripts/scheduled-update.py scripts/watchdog.py scripts/watchdog_docker.py
-            compose.yaml compose.services.yaml .env.example 'config/env/*'
+            compose.yaml
           )
           matches() {
             local -n patterns=$1
@@ -188,19 +183,21 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install '.[dev]' bandit==1.9.4 pip-audit==2.10.1
       - name: Static application security analysis
-        run: bandit -r src scripts tools config -ll
+        run: bandit -r src scripts tools docker_host -ll
       - name: Dependency vulnerability scan (no automatic fixes)
         run: |
           python -m pip freeze --exclude compass-cng > "$RUNNER_TEMP/compass-resolved.txt"
           pip-audit --strict --no-deps --disable-pip -r "$RUNNER_TEMP/compass-resolved.txt"
       - name: Lint
-        run: python -m ruff check src tests scripts tools
+        run: python -m ruff check src tests scripts tools docker_host
       - name: Unit and configuration tests
         run: pytest -q -m 'not integration'
       - name: Checked-in OpenAPI contract is current
         run: python scripts/export-openapi.py --check
       - name: Compose configuration is valid
-        run: docker compose --env-file .env.example --profile '*' config --quiet
+        run: |
+          docker compose --env-file docker_host/.env.example --profile '*' config --quiet
+          docker compose --env-file docker_host/.env.example -f docker_host/compose.yaml --profile '*' config --quiet
 
   postgis:
     needs: changes
@@ -226,12 +223,12 @@ jobs:
         run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
           echo "::add-mask::$POSTGRES_PASSWORD"
-          docker compose --env-file .env.example build --pull db
-          image=$(docker compose --env-file .env.example config --images db)
+          docker compose --env-file docker_host/.env.example build --pull db
+          image=$(docker compose --env-file docker_host/.env.example config --images db)
           docker run --detach --rm --name compass-ci-postgis \
             -e POSTGRES_PASSWORD -e POSTGRES_USER=postgres -e POSTGRES_DB=compass_ci_test \
             -p 127.0.0.1::5432 \
-            --mount "type=bind,source=$PWD/config/postgres,target=/etc/compass/postgres,readonly" \
+            --mount "type=bind,source=$PWD/docker_host/config/postgres,target=/etc/compass/postgres,readonly" \
             --entrypoint sh "$image" /etc/compass/postgres/start.sh
           trap 'docker stop compass-ci-postgis >/dev/null' EXIT
           for attempt in {1..60}; do
@@ -248,7 +245,7 @@ jobs:
           export VALKEY_PASSWORD
           echo "::add-mask::$VALKEY_PASSWORD"
           docker network create compass-backend
-          docker compose --env-file .env.example run --detach --rm --no-deps \
+          docker compose --env-file docker_host/.env.example run --detach --rm --no-deps \
             --name compass-ci-valkey --publish 127.0.0.1::6379 valkey
           trap 'docker stop compass-ci-valkey compass-ci-postgis >/dev/null' EXIT
           for attempt in {1..30}; do
@@ -258,25 +255,25 @@ jobs:
           docker exec compass-ci-valkey sh /etc/compass/valkey/healthcheck.sh
           port=$(docker port compass-ci-valkey 6379/tcp)
           export TEST_VALKEY_URL="valkey://:$VALKEY_PASSWORD@127.0.0.1:${port##*:}/0"
-          docker compose --env-file .env.example build --pull pgbouncer balancer
+          docker compose --env-file docker_host/.env.example build --pull pgbouncer balancer
           # shellcheck disable=SC2016 # jq reads its own variable
-          image() { docker compose --env-file .env.example --profile '*' config --format json \
+          image() { docker compose --env-file docker_host/.env.example --profile '*' config --format json \
             | jq -er --arg service "$1" '.services[$service].image'; }
           docker run --detach --rm --name compass-ci-pgbouncer --network host --read-only \
             --tmpfs /tmp:mode=1777 --env DATABASE_URL="$TEST_DATABASE_URL" \
-            --volume "$PWD/config/pgbouncer:/etc/compass/pgbouncer:ro" "$(image pgbouncer)"
+            --volume "$PWD/docker_host/config/pgbouncer:/etc/compass/pgbouncer:ro" "$(image pgbouncer)"
           trap 'docker stop compass-ci-pgbouncer compass-ci-valkey compass-ci-postgis >/dev/null' EXIT
           export TEST_DATABASE_POOLER=127.0.0.1:6432
           export TEST_BALANCER_COMMAND="docker run --rm --init --network host --read-only \
             --tmpfs /tmp:mode=1777 --env BALANCER_PORT --env API_NODES --env API_PACKAGE_NODES \
             --env VALHALLA_NODES --env VALHALLA_NODE_CALLS \
-            --env VALHALLA_WORKERS --env GRAPH_SHARE --volume $PWD/config/balancer:/etc/compass/balancer:ro \
+            --env VALHALLA_WORKERS --env GRAPH_SHARE --volume $PWD/docker_host/config/balancer:/etc/compass/balancer:ro \
             $(image balancer)"
           pytest -q -m integration
           DATABASE_URL="$TEST_DATABASE_URL" alembic upgrade head
           psql_ci() { docker exec -i compass-ci-postgis psql -X -At -v ON_ERROR_STOP=1 -U postgres -d compass_ci_test "$@"; }
           psql_ci -c 'CREATE ROLE compass_runtime; CREATE ROLE compass_etl'
-          psql_ci < deploy/security/database-grants.sql
+          psql_ci < docker_host/deploy/security/database-grants.sql
           test "$(psql_ci -c "SELECT has_table_privilege('compass_runtime','stations','UPDATE'),
               has_table_privilege('compass_etl','security_budgets','UPDATE'),
               has_table_privilege('compass_runtime','security_budgets','UPDATE')")" = 'f|f|t'
@@ -381,7 +378,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
+          compose=(docker compose --env-file docker_host/.env.example -f compose.yaml --profile '*')
           "${compose[@]}" build --pull api scheduled-updates valhalla offline-assets db pgbouncer balancer
           config=$("${compose[@]}" config --format json)
           docker tag "$(jq -er '.services.api.image' <<< "$config")" compass-security-api
@@ -414,10 +411,10 @@ jobs:
             -e 'COMPASS_HOST_REPOSITORY=/daemon-only/compass deployment' \
             -e COMPASS_COMPOSE_SERVICES_FILE=/workspace/compose.services.yaml \
             -e COMPASS_CONFIG_ENV_DIR=/workspace/config/env \
-            --mount "type=bind,source=$PWD/.env.example,target=/workspace/.env,readonly" \
-            --mount "type=bind,source=$PWD/compose.yaml,target=/workspace/compose.yaml,readonly" \
-            --mount "type=bind,source=$PWD/compose.services.yaml,target=/workspace/compose.services.yaml,readonly" \
-            --mount "type=bind,source=$PWD/config/env,target=/workspace/config/env,readonly" \
+            --mount "type=bind,source=$PWD/docker_host/.env.example,target=/workspace/.env,readonly" \
+            --mount "type=bind,source=$PWD/docker_host/compose.yaml,target=/workspace/compose.yaml,readonly" \
+            --mount "type=bind,source=$PWD/docker_host/compose.services.yaml,target=/workspace/compose.services.yaml,readonly" \
+            --mount "type=bind,source=$PWD/docker_host/config/env,target=/workspace/config/env,readonly" \
             compass-security-scheduler compose --env-file /workspace/.env \
               --project-directory '/daemon-only/compass deployment' \
               --profile '*' -f /workspace/compose.yaml config --format json \
@@ -428,7 +425,7 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         shell: bash
         run: |
-          compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
+          compose=(docker compose --env-file docker_host/.env.example -f compose.yaml --profile '*')
           status=0
           for service in valhalla offline-assets; do
             image=$("${compose[@]}" config --format json | jq -er --arg service "$service" '.services[$service].image')
@@ -441,7 +438,7 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         shell: bash
         run: |
-          compose=(docker compose --env-file .env.example -f compose.yaml --profile '*')
+          compose=(docker compose --env-file docker_host/.env.example -f compose.yaml --profile '*')
           status=0
           for service in valkey balancer pgbouncer; do
             image=$("${compose[@]}" config --format json | jq -er --arg service "$service" '.services[$service].image')
@@ -457,8 +454,9 @@ jobs:
         run: |
           set -euo pipefail
           export COMPASS_DOCKER_SOCKET=/var/run/docker.sock
-          cp .env.example .env
-          compose=(docker compose --env-file .env -f compose.yaml --profile '*')
+          cp docker_host/.env.example docker_host/.env
+          # As on a server: only the host folder, with the images built above.
+          compose=(docker compose --env-file docker_host/.env -f docker_host/compose.yaml --profile '*')
           image=$("${compose[@]}" config --format json | jq -er '.services["offline-assets"].image')
           # The deployment host provides these networks; Compose checks them before it starts a job.
           "${compose[@]}" config --format json \
@@ -475,5 +473,5 @@ jobs:
         if: always() && steps.build.outcome == 'success'
         shell: bash
         run: |
-          image=$(docker compose --env-file .env.example -f compose.yaml config --images db)
+          image=$(docker compose --env-file docker_host/.env.example -f compose.yaml config --images db)
           .security-tools/grype "docker:$image" --fail-on high

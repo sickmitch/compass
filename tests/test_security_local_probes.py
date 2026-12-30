@@ -43,7 +43,7 @@ def test_enforcement_probe_refuses_redirect_and_ignores_proxy(name, mode, monkey
 
     monkeypatch.setattr(httpx, "post", lambda url, **kw: call("POST", url, **kw))
     monkeypatch.setattr(httpx, "get", lambda url, **kw: call("GET", url, **kw))
-    runpy.run_path(f"scripts/check-enforcement-{name}.py")
+    runpy.run_path(f"docker_host/scripts/check-enforcement-{name}.py")
     assert requests
     assert all(request.url.host == "127.0.0.1" and "authorization" in request.headers
                for request in requests)

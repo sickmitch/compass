@@ -13,7 +13,9 @@ from compass.routing.domain import Coordinate
 
 
 def test_benchmark_measures_the_matrices_of_a_plan(monkeypatch, capsys) -> None:
-    spec = importlib.util.spec_from_file_location("bench_routing", "scripts/bench-routing.py")
+    spec = importlib.util.spec_from_file_location(
+        "bench_routing", "docker_host/scripts/bench-routing.py"
+    )
     bench = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bench)
     shape = encode_polyline6(tuple(Coordinate(45 - i / 1000, 9 + i / 1000) for i in range(2000)))
@@ -42,7 +44,9 @@ def test_benchmark_measures_the_matrices_of_a_plan(monkeypatch, capsys) -> None:
 
 
 def test_benchmark_stops_when_the_router_refuses(monkeypatch) -> None:
-    spec = importlib.util.spec_from_file_location("bench_routing", "scripts/bench-routing.py")
+    spec = importlib.util.spec_from_file_location(
+        "bench_routing", "docker_host/scripts/bench-routing.py"
+    )
     bench = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bench)
     transport = httpx.MockTransport(lambda _request: httpx.Response(503))

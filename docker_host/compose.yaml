@@ -1,0 +1,6 @@
+name: compass
+
+include:
+  - path: ${COMPASS_COMPOSE_SERVICES_FILE:-./compose.services.yaml}
+    project_directory: ${COMPASS_HOST_REPOSITORY:-.}
+    env_file: ${COMPASS_VERSION_FILE:-./backend-version.env}

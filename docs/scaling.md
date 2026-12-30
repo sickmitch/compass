@@ -3,6 +3,8 @@
 Compass uses the CPU and memory you give it. First let one host use all its hardware, then add
 replicas, then add hosts. The app and its address do not change.
 
+Run every command from the [host folder](../docker_host/README.md) of the host it names.
+
 | You want | Do this |
 | --- | --- |
 | More plans per second on one host | [Raise the container limits](#use-the-whole-host) |
@@ -63,7 +65,7 @@ them, remove the containers:
 docker compose --profile routing --profile replicas rm --stop --force api-2 valhalla-2
 ```
 
-For a third replica, copy the four lines of `api-2` in `compose.services.yaml` as `api-3`, with the
+For a third replica, copy the four lines of `api-2` in `docker_host/compose.services.yaml` as `api-3`, with the
 name `compass-api-3`. Then list every node in `API_NODES`. For Valhalla, use `VALHALLA_NODES`.
 
 The watchdog does not monitor replicas. Docker restarts one that crashes, and the balancers skip one
@@ -89,26 +91,15 @@ docker compose --profile routing --profile hosts up -d --no-deps --no-build --wa
 
 In its firewall, allow only port 8003 from the router.
 
-**2. On the second computer**, check out the same release and write this `.env`. The services that need
-the `unused` values do not run here; never copy the real ones.
+**2. On the second computer**, [get the host folder](../docker_host/README.md#get-only-this-folder) of the
+same release. Copy [`router.env.example`](../docker_host/router.env.example) to `.env` and set these values.
+The services that need its `unused` values do not run here; never copy the real ones.
 
 ```dotenv
-COMPASS_SCHEDULER_IMAGE_REPOSITORY=ghcr.io/sickmitch/compass-scheduler
 PRIVATE_LINK_ADDRESS=10.80.0.2
 GRAPH_SOURCE_URL=http://10.80.0.1:8003
 VALHALLA_RUNTIME_CPUS=4
 VALHALLA_RUNTIME_MEMORY=6g
-
-RUNTIME_DATABASE_URL=unused
-MIGRATION_DATABASE_URL=unused
-ETL_DATABASE_URL=unused
-POSTGRES_OWNER=unused
-POSTGRES_OWNER_PASSWORD=unused
-VALKEY_PASSWORD=unused
-SECURITY_IDENTITY_KEY=unused
-SECURITY_ALLOWED_HOSTS=unused
-OIDC_ISSUER=unused
-OIDC_JWKS_URL=unused
 ```
 
 Set `COMPASS_DOCKER_SOCKET` too if Docker is not rootless with user ID 1000. Then prepare the images,
@@ -188,7 +179,7 @@ docker compose --profile routing up -d --no-deps --no-build balancer
 
 ### On the added host
 
-Check out the same release, create the `compass-backend` and `proxy` networks, and prepare the images
+[Get the host folder](../docker_host/README.md#get-only-this-folder) of the same release, create the `compass-backend` and `proxy` networks, and prepare the images
 as in the [release procedure](backend-release.md#deploy-an-approved-release). In its private `.env`,
 copy from the first host `RUNTIME_DATABASE_URL`, `SECURITY_IDENTITY_KEY`, the `OIDC_` and `GOOGLE_`
 settings, `SECURITY_ALLOWED_HOSTS` and `SECURITY_TRUSTED_PROXIES`. Then add:

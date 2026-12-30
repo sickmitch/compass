@@ -7,7 +7,9 @@ import zipfile
 
 import pytest
 
-spec = importlib.util.spec_from_file_location("offline_split", "tools/split-offline-routing.py")
+spec = importlib.util.spec_from_file_location(
+    "offline_split", "docker_host/tools/split-offline-routing.py"
+)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 

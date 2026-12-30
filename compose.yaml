@@ -1,6 +1,10 @@
+# Development and CI entry point: the deployment in docker_host plus the builds of the published
+# images. Servers use docker_host/compose.yaml alone.
 name: compass
 
 include:
-  - path: ${COMPASS_COMPOSE_SERVICES_FILE:-./compose.services.yaml}
-    project_directory: ${COMPASS_HOST_REPOSITORY:-.}
-    env_file: ${COMPASS_VERSION_FILE:-src/compass/backend-version.env}
+  - path:
+      - docker_host/compose.services.yaml
+      - deploy/compose.build.yaml
+    project_directory: docker_host
+    env_file: docker_host/backend-version.env

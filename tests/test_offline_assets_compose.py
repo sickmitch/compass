@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1] / "docker_host"
 
 
 def test_valhalla_images_use_a_pinned_ca_bundle_without_git_tooling():
@@ -83,7 +83,7 @@ def test_output_bind_is_in_deployment_project_even_with_legacy_override(tmp_path
         env=dict(os.environ, COMPASS_CONFIG_ENV_DIR=str(ROOT / "config" / "env"),
                  COMPASS_HOST_REPOSITORY=str(project),
                  COMPASS_COMPOSE_SERVICES_FILE=str(ROOT / "compose.services.yaml"),
-                 COMPASS_VERSION_FILE=str(ROOT / "src/compass/backend-version.env")),
+                 COMPASS_VERSION_FILE=str(ROOT / "backend-version.env")),
     )
     config = json.loads(result.stdout)
     worker = config["services"]["offline-assets"]

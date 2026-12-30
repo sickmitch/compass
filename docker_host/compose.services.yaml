@@ -1,6 +1,6 @@
-x-backend-image: &backend-image "${COMPASS_API_IMAGE_REPOSITORY:-compass-app}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
+x-backend-image: &backend-image "${COMPASS_API_IMAGE_REPOSITORY:-ghcr.io/sickmitch/compass-api}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
 
-x-scheduler-image: &scheduler-image "${COMPASS_SCHEDULER_IMAGE_REPOSITORY:-compass-scheduler}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
+x-scheduler-image: &scheduler-image "${COMPASS_SCHEDULER_IMAGE_REPOSITORY:-ghcr.io/sickmitch/compass-scheduler}:${COMPASS_BACKEND_VERSION:?Missing backend version}"
 
 x-http-user-agent: &http-user-agent "${HTTP_USER_AGENT:-compass-cng/${COMPASS_BACKEND_VERSION:?Missing backend version}}"
 
@@ -205,11 +205,6 @@ services:
     <<: *restricted-service
     container_name: compass-api
     image: *backend-image
-    build:
-      context: .
-      args: &backend-build-args
-        COMPASS_BACKEND_VERSION: ${COMPASS_BACKEND_VERSION:?Missing backend version}
-        COMPASS_BUILD_REVISION: ${COMPASS_BUILD_REVISION:-}
     env_file:
       - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/backend.env
       - ${COMPASS_CONFIG_ENV_DIR:-./config/env}/api.env
@@ -416,10 +411,6 @@ services:
     container_name: compass-scheduled-updates
     profiles: ["routing"]
     image: *scheduler-image
-    build:
-      context: .
-      dockerfile: deploy/scheduler/Dockerfile
-      args: *backend-build-args
     env_file: ${COMPASS_CONFIG_ENV_DIR:-./config/env}/scheduled-updates.env
     environment:
       COMPASS_DOCKER_SOCKET: ${COMPASS_DOCKER_SOCKET:-/run/user/1000/docker.sock}

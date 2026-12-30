@@ -33,7 +33,7 @@ from compass.routing.domain import (
 VALHALLA_NO_ROUTE_ERROR_CODES = {442}
 VALHALLA_MATRIX_LOCATION_ERROR_CODES = {171}
 LOGGER = logging.getLogger("compass.routing.valhalla")
-# Read by config/balancer/start.sh. HAProxy cannot order calls older than 524 seconds.
+# Read by docker_host/config/balancer/start.sh. HAProxy cannot order calls older than 524 seconds.
 PLAN_AGE_HEADER = "X-Compass-Plan-Age"
 MAX_PLAN_AGE_MS = 300_000
 

@@ -30,7 +30,8 @@ previously accepted command after the watchdog's client timeout.
 
 ## Deploy 0.3.0
 
-From the existing deployment checkout, pause the watchdog if one is already
+These commands use the full checkout of that release. Since 0.17.0 servers use the
+[host folder](../docker_host/README.md). From the existing deployment checkout, pause the watchdog if one is already
 running. For the first deployment of 0.3.0 this step is unnecessary.
 
 ```sh
@@ -65,7 +66,7 @@ The watchdog uses `COMPASS_DOCKER_SOCKET` by default. Both services must point a
 the daemon that manages this project. The default in the sample is appropriate
 for rootless UID 1000. Use the correct `/run/user/<uid>/docker.sock` or
 `/var/run/docker.sock` for the deployment. Set any recovery-relevant overrides,
-including image repositories and bind paths, in the project-root `.env` and the
+including image repositories and bind paths, in the private `.env` and the
 tracked Compose inputs. Recovery uses the repository's standard Compose file
 pair and the mounted service env files. If a custom Compose file or shell-only
 override is required for safe recreation, set `WATCHDOG_ENABLED=false` until the
@@ -100,7 +101,7 @@ Docker daemon. Job/provider failures are tracked separately in scheduler logs.
 
 ## Maintenance and shutdown
 
-From the same directory, enable persistent maintenance before deployments,
+From the host folder, enable persistent maintenance before deployments,
 backups that stop services, restores, or manual interventions.
 
 ```sh
