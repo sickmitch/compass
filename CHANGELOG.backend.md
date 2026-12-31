@@ -7,6 +7,11 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Changed
+
+- The license is now AGPL-3.0-only instead of GPL-3.0-only. Anyone who lets people use a modified backend
+  over a network must offer them its source. Versions up to 0.17.0 keep GPL-3.0-only.
+
 ## [0.17.0] - 2026-12-30
 
 ### Changed
