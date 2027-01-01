@@ -1,4 +1,4 @@
--- Run with psql after migrations in a dedicated Compass database, with operator approval.
+-- Run with psql after migrations in a dedicated Dromav database, with operator approval.
 -- The three logins must already exist; this script never handles passwords or changes owners.
 \set ON_ERROR_STOP on
 BEGIN;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Persistent, single-attempt Compass stack watchdog."""
+"""Persistent, single-attempt Dromav stack watchdog."""
 
 import argparse
 import fcntl
@@ -456,7 +456,7 @@ def main():
     if args.command == "telegram-test":
         if not telegram.token:
             raise ConfigError("configure WATCHDOG_TELEGRAM_BOT_TOKEN and WATCHDOG_TELEGRAM_CHAT_ID")
-        result, _ = telegram.send("Compass watchdog — test Telegram (no recovery triggered)")
+        result, _ = telegram.send("Dromav watchdog — test Telegram (no recovery triggered)")
         print(f"Telegram test: {result}")
         sys.exit(result != "sent")
     def stop(_signal, _frame):

@@ -49,4 +49,4 @@ def test_releases_reach_a_server_and_leave_its_private_files_alone(tmp_path):
     assert (server / "backend-version.env").read_text() == "COMPASS_BACKEND_VERSION=1.1.0\n"
     assert (server / ".env").read_text() == "private"
     assert git(server, "log", "--format=%s").splitlines() == [
-        "Compass backend 1.1.0", "Compass backend 1.0.0"]
+        "Dromav backend 1.1.0", "Dromav backend 1.0.0"]

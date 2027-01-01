@@ -70,7 +70,7 @@ jobs:
           fi
           git switch -c "$branch"
           git add src/compass/backend-version.env docker_host/backend-version.env CHANGELOG.backend.md docs/openapi.json
-          git -c user.name='Compass release automation' \
+          git -c user.name='Dromav release automation' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
           git push origin "HEAD:refs/heads/$branch"
           gh pr create --head "$branch" --base main --title "$title" \

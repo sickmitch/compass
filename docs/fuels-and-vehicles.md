@@ -1,6 +1,6 @@
-# Carburanti e veicoli in Compass
+# Carburanti e veicoli in Dromav
 
-Compass offre Metano (CNG), GPL, benzina e gasolio. I prezzi MIMIT sono espressi in €/kg per
+Dromav offre Metano (CNG), GPL, benzina e gasolio. I prezzi MIMIT sono espressi in €/kg per
 `cng` e €/l per `lpg`, con osservazione, provenienza e servizio separati.
 Un impianto che vende entrambi i prodotti mantiene un solo ID MIMIT.
 Geofabrik aggiunge i metadati OSM nello stesso passaggio per `fuel:cng=yes`
@@ -12,12 +12,12 @@ premium né l'HVO. L'app li offre dalla versione 0.40.0 e richiede il backend
 
 Dalla versione 0.43.0 i carburanti si scelgono a coppie, sia in **Impostazioni →
 Carburante** sia in ogni veicolo: **benzina o gasolio** e **GPL o metano**. Se il
-veicolo non ha un serbatoio di gas scegli **Nessuno**. Con un gas, Compass lo usa per
+veicolo non ha un serbatoio di gas scegli **Nessuno**. Con un gas, Dromav lo usa per
 primo e tratta l'altro carburante come riserva. Con un backend precedente a 0.8.0
 **Nessuno** è disabilitato e l'app ne spiega il motivo.
 
 Nelle nuove installazioni, scegli la coppia prima di entrare nella mappa. Negli
-aggiornamenti, Compass conserva il carburante già scelto e, accanto al gas, imposta la
+aggiornamenti, Dromav conserva il carburante già scelto e, accanto al gas, imposta la
 benzina. Se il tuo veicolo usa gasolio, cambialo nelle impostazioni.
 Un veicolo a benzina o gasolio ha una sola autonomia e una sola riserva. Un
 veicolo CNG o GPL ha autonomia piena e riserva anche per l'altro carburante. I
@@ -35,7 +35,7 @@ entro 50 km dal GPS (l'API ne accetta fino a 10). Nel viaggio, usa
 **Aggiungi tappe → Sosta CNG/GPL** oppure il piano automatico del backend.
 
 Un veicolo CNG o GPL può aggiungere anche una sosta per l'altro carburante della sua
-coppia, **Sosta benzina** oppure **Sosta gasolio**. Compass non conosce quell'autonomia, perciò non verifica se la
+coppia, **Sosta benzina** oppure **Sosta gasolio**. Dromav non conosce quell'autonomia, perciò non verifica se la
 stazione è raggiungibile. Ogni sosta conserva il proprio carburante e solo
 quella del carburante primario ripristina l'autonomia nel piano. Il piano
 automatico mantiene le altre soste come tappe obbligatorie, ma non conta il loro
@@ -47,20 +47,20 @@ sono due soste consecutive.
 Dalla versione 0.41.0, con il backend 0.9.0 o successivo, il piano automatico di un
 veicolo CNG o GPL cerca prima un viaggio con il solo gas. Se non lo trova, o se il
 gas è già in riserva, chiede quanti chilometri restano nell'altro serbatoio. È una
-stima per quel viaggio: Compass non la salva nel profilo e accetta anche zero.
+stima per quel viaggio: Dromav non la salva nel profilo e accetta anche zero.
 Se il profilo non indica l'autonomia piena della riserva, il piano può usare solo
 il residuo e non propone soste per quel carburante.
 
 La proposta usa prima il gas e poi la riserva, conserva entrambe le riserve su ogni
 tratta e indica il carburante di ogni sosta. Puoi:
 
-- **Accetta il piano**: Compass calcola il percorso reale e ricontrolla i due serbatoi.
+- **Accetta il piano**: Dromav calcola il percorso reale e ricontrolla i due serbatoi.
 - **Modifica**: torni ai parametri.
 - **Annulla**: il viaggio resta com'era.
 
 Dopo l'accettazione ogni ricalcolo, anche offline o dopo la riapertura dell'app,
 conserva il carburante delle soste e ricontrolla i due serbatoi. Se il nuovo
-percorso intaccherebbe una riserva, Compass cerca altre soste e mantiene quelle
+percorso intaccherebbe una riserva, Dromav cerca altre soste e mantiene quelle
 aggiunte da te. Se non ne trova, segnala l'errore e tiene il percorso precedente.
 Modificare le tappe durante la guida chiude invece il controllo dei due serbatoi:
 riapri il piano carburante per riattivarlo.
@@ -68,7 +68,7 @@ riapri il piano carburante per riattivarlo.
 Con un backend precedente resta la sola verifica del percorso diretto a benzina,
 mentre una riserva a gasolio non è pianificabile e l'app lo segnala.
 
-Cambiando carburante primario, Compass toglie le soste del vecchio carburante e
+Cambiando carburante primario, Dromav toglie le soste del vecchio carburante e
 conserva le altre se il nuovo veicolo può usarle. Se cambi solo tra benzina e gasolio,
 toglie le soste e le proposte che usavano il carburante precedente. Un viaggio già in
 corso resta com'è.
@@ -191,7 +191,7 @@ docker compose --profile offline-build run --rm --no-deps -T offline-assets
 Controlla la data del catalogo, poi prova in modalità aereo con GPS e aree
 aggiornate. Una stazione mista deve mostrare prezzi e unità distinti passando
 da CNG a GPL. Il grafo precedente continua a calcolare tragitti ordinari, e
-Compass segnala quando l'area non contiene l'inventario necessario. Un Android
+Dromav segnala quando l'area non contiene l'inventario necessario. Un Android
 precedente conserva i suoi grafi già installati e rifiuta i nuovi ZIP estesi.
 
 ## Migrazione 0008: benzina e gasolio

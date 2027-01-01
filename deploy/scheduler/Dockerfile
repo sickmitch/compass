@@ -25,7 +25,7 @@ COPY --from=compose /docker-compose /usr/local/lib/docker/cli-plugins/docker-com
 COPY --from=compose /tmp/compose-5.8.1/LICENSE /usr/share/doc/compass-docker-compose/LICENSE
 ARG COMPASS_BACKEND_VERSION
 ARG COMPASS_BUILD_REVISION
-LABEL org.opencontainers.image.title="Compass scheduler" \
+LABEL org.opencontainers.image.title="Dromav scheduler" \
       org.opencontainers.image.source="https://github.com/sickmitch/compass" \
       org.opencontainers.image.version="${COMPASS_BACKEND_VERSION}" \
       org.opencontainers.image.revision="${COMPASS_BUILD_REVISION}"

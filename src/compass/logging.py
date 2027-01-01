@@ -38,7 +38,7 @@ def configure_logging(level: str, *, production: bool = False) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter(production=production))
     root = logging.getLogger()
-    # Replace only Compass' own structured handler. Framework/test capture handlers
+    # Replace only Dromav' own structured handler. Framework/test capture handlers
     # are independent integrations and must not be silently detached.
     root.handlers = [
         existing

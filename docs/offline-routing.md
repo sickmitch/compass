@@ -3,7 +3,7 @@
 ## Download and automatic updates
 
 Impostazioni → Routing offline lists Nord-Ovest, Nord-Est, Centro, and Sud e Isole from
-the public Compass catalog. Names contain only the geographic area; archive dates remain in metadata. Choose
+the public Dromav catalog. Names contain only the geographic area; archive dates remain in metadata. Choose
 **Scarica e sottoscrivi** to download, verify, import and subscribe. **Aggiorna aree** checks
 subscribed areas immediately. **Disattiva aggiornamenti** retains the installed area;
 **Rimuovi** deletes it and its subscription. Manual ZIP import remains available.
@@ -76,14 +76,14 @@ coverage using coordinates, favorites or a map point.
 3. Interrupt a transfer or switch Wi-Fi to mobile without approval. The old installed areas
    remain usable; retry resumes the partial file and checks its full checksum.
 4. Publish a newer complete set, then trigger the scheduled job on an authorized USB phone:
-   `adb shell cmd jobscheduler run -f org.compass.cng 42063`. Use Wi-Fi for this diagnostic.
+   `adb shell cmd jobscheduler run -f com.dromav.app 42063`. Use Wi-Fi for this diagnostic.
    All subscribed areas must move to the new family together; unsubscribe one and repeat:
    that area must remain untouched. Remove an area and verify it is no longer subscribed.
 5. Restart the app/phone and verify subscriptions, installed areas and the persisted job:
-   `adb shell dumpsys jobscheduler` (search for `org.compass.cng` / `42063`).
+   `adb shell dumpsys jobscheduler` (search for `com.dromav.app` / `42063`).
 
 For troubleshooting, capture the catalog HTTP status, client error text and
-`adb logcat -d -s CompassOfflineAssets CompassOfflineRouting AndroidRuntime`. Remove private
+`adb logcat -d -s DromavOfflineAssets DromavOfflineRouting AndroidRuntime`. Remove private
 information before sharing logs. See [ADR 0038](adr/0038-offline-packages-release-assets.md).
 
 ## Offline street and locality search
@@ -198,8 +198,8 @@ Return the import summaries, app version, route outcomes/durations for steps 2�
 failure text. If import or routing fails, collect:
 
 ```bash
-adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I AndroidRuntime:E
-adb shell dumpsys meminfo org.compass.cng
+adb logcat -d -s DromavOfflineRouting:I DromavNavigation:I AndroidRuntime:E
+adb shell dumpsys meminfo com.dromav.app
 ```
 
 Android instrumentation exercises a native route over two linked private tile
@@ -242,19 +242,19 @@ an older package. With an index, follow the [street search checks](#street-searc
 3. Reconnect and wait for server readiness (up to the existing probe interval). Search must
    become usable again; submit the retained query to get fresh results. Also verify a normal
    offline route and ordinary stop using the already installed package.
-4. Repeat with network available but Compass server unreachable: search must be disabled
+4. Repeat with network available but Dromav server unreachable: search must be disabled
    after readiness failure, without disabling local selection or routing.
 
 Return the app version and behavior in those four checks. If a button stays enabled or the
 UI gets stuck, return a screenshot and the following output (review private data first):
 
 ```bash
-adb logcat -d -s CompassPlanner:I CompassApi:I CompassOfflineRouting:I AndroidRuntime:E
+adb logcat -d -s DromavPlanner:I DromavApi:I DromavOfflineRouting:I AndroidRuntime:E
 ```
 
 ## Multiple packages
 
-Compass can retain any number of independently imported ZIP packages, limited by available
+Dromav can retain any number of independently imported ZIP packages, limited by available
 storage rather than a hard-coded package count. The existing schema-1 ZIP format and Valhalla
 3.9.0 compatibility checks stay unchanged; the 8 GiB per-archive safety limit still applies.
 In Impostazioni → Routing offline, select one or several ZIPs, inspect installed labels/dates/sizes,
@@ -297,8 +297,8 @@ Return the app version, labels/count before and after restart, import summary an
 area-switch results. If it fails, collect on the same computer (review private coordinates):
 
 ```bash
-adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I AndroidRuntime:E
-adb shell dumpsys meminfo org.compass.cng
+adb logcat -d -s DromavOfflineRouting:I DromavNavigation:I AndroidRuntime:E
+adb shell dumpsys meminfo com.dromav.app
 ```
 
 Device-level switching between real native graphs and UI acceptance remain operator checks;
@@ -313,7 +313,7 @@ The importer checks the inventory size and SHA-256 before switching packages.
 Gasoline and diesel come in a separate file for each area, listed under `liquid_fuels` in the
 catalog and shown in the settings
 ([ADR 0040](adr/0040-gasoline-and-diesel.md#offline-data)).
-Older installed graphs handle ordinary stops. Compass prompts for an area
+Older installed graphs handle ordinary stops. Dromav prompts for an area
 update when an offline fuel query needs a missing inventory.
 
 With an updated package, Android can search nearby stations and calculate a
@@ -345,8 +345,8 @@ If a check fails, return the step, version, package label, visible message and l
 private coordinates before sharing):
 
 ```bash
-adb logcat -d -s CompassOfflineRouting:I CompassPlanner:I CompassApi:I CompassNavigation:I AndroidRuntime:E
-adb shell dumpsys meminfo org.compass.cng
+adb logcat -d -s DromavOfflineRouting:I DromavPlanner:I DromavApi:I DromavNavigation:I AndroidRuntime:E
+adb shell dumpsys meminfo com.dromav.app
 ```
 
 Local unit/build tests do not establish FP4 latency, map rendering or multi-stop JNI behavior.
@@ -362,7 +362,7 @@ instrumentation, device required).
 
 ## Architecture and compatibility
 
-- `OfflineRouter` returns existing `RoutePreview` legs. `CompassNavigationRouteRecalculator`
+- `OfflineRouter` returns existing `RoutePreview` legs. `DromavNavigationRouteRecalculator`
   reuses the existing waypoint/leg-to-navigation converters; planning wraps the HTTP repository.
   The API client's GET/POST transport cancels its OkHttp call when the coroutine is cancelled,
   including during response-body reads, so the fallback deadline also bounds network waiting.
@@ -461,8 +461,8 @@ Collect timings and memory separately; no FP4 performance claims are established
 or build tests. From a development machine with Android platform-tools and USB debugging:
 
 ```bash
-adb logcat -d -s CompassOfflineRouting:I CompassNavigation:I
-adb shell dumpsys meminfo org.compass.cng
+adb logcat -d -s DromavOfflineRouting:I DromavNavigation:I
+adb shell dumpsys meminfo com.dromav.app
 ```
 
 Return import outcome, app version, package size, offline route result, native load/route

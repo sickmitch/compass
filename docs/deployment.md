@@ -45,7 +45,7 @@ receives only its own database role or credentials. Start from
 [.env.example](../docker_host/.env.example) for a new deployment.
 
 [PostgreSQL](../docker_host/config/postgres/postgresql.conf) reads the cluster's existing
-configuration and applies the Compass profile. Explicit `POSTGRES_*` tuning
+configuration and applies the Dromav profile. Explicit `POSTGRES_*` tuning
 from older `.env` files still takes priority. PostgreSQL also reads its native
 `postgresql.auto.conf`. If a value differs from the profile, check `sourcefile`
 in `pg_settings` before adjusting it. The startup script delegates to the
@@ -117,7 +117,7 @@ their identity. Verify healthy routing with nominal graph costs and run the
 
 ## Resource profile for the Xeon E5-2680 v4
 
-Compose defaults assume 28 logical CPUs and about 30 GB available to Compass.
+Compose defaults assume 28 logical CPUs and about 30 GB available to Dromav.
 Set overrides in the existing private `.env` only when the default profile differs
 from the host's needs. Docker CPU quotas are shared capacity on logical CPUs; they do not
 pin cores.
@@ -354,7 +354,7 @@ docker compose --profile routing logs --no-color --tail=300 api valhalla
 ```
 
 Return the tile job's final output, `ps -a`, PBF identity line, both status/health bodies and the
-complete Compass route response. If an invariant fails, include the matching diagnostics. Do not
+complete Dromav route response. If an invariant fails, include the matching diagnostics. Do not
 return `.env`, credentials or the full PBF. A deployment that fails these invariants must be fixed
 before proceeding into functionality that depends on routing.
 

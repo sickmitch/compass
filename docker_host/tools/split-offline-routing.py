@@ -258,7 +258,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--tiles", type=Path, help="Complete tar from a single 3.9.0 build")
-    source.add_argument("--package", type=Path, help="Existing schema-1 Compass ZIP from one build")
+    source.add_argument("--package", type=Path, help="Existing schema-1 Dromav ZIP from one build")
     parser.add_argument("--engine-version", required=True, choices=["3.9.0"])
     parser.add_argument("--source-date", help="Required with --tiles; inherited with --package")
     parser.add_argument(

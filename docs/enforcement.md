@@ -157,7 +157,7 @@ single-OSM-way directional associations can produce an alert. The current import
 agree with the stored proof. Unmatched/ambiguous controls and direction-unknown nodes remain map
 icons. Do not infer that every visible camera will warn. Tutor alerts identify the **entry** of a
 verified section; section tracking, exit handling and average-speed computation are not implemented
-in Compass. MIT ingestion and multi-way associations remain pending.
+in Dromav. MIT ingestion and multi-way associations remain pending.
 
 ## Backend
 

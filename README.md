@@ -1,8 +1,11 @@
-# Compass
+# Dromav
 
-Compass is an open-source Android navigator with CNG/metano-aware route planning for
+Dromav is an open-source Android navigator with CNG/metano-aware route planning for
 Italy. It combines FastAPI, PostgreSQL/PostGIS and Valhalla with a native Kotlin,
 Jetpack Compose and MapLibre client.
+
+Dromav was called Compass until version 0.44.0. The repository, the container images and the server configuration keep the
+name `compass` ([ADR 0048](docs/adr/0048-dromav-identity.md)).
 
 ## Current capabilities
 
@@ -70,8 +73,8 @@ deployment or physical-device navigation: the operator runs those gates separate
 `scripts` contains local tooling and validation; `dist` contains
 the frozen 0.28.67 migration APK and its legacy update pointer. Docker Compose is the reference server deployment.
 
-Compass is free software under the GNU Affero General Public License, version 3 only
-(`AGPL-3.0-only`); see [LICENSE](LICENSE). If you distribute Compass or a modified version, you must
+Dromav is free software under the GNU Affero General Public License, version 3 only
+(`AGPL-3.0-only`); see [LICENSE](LICENSE). If you distribute Dromav or a modified version, you must
 provide its source under the same license. If you let people use a modified version over a network,
 section 13 requires you to offer them its source too.
 

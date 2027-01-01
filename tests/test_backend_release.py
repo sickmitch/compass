@@ -55,7 +55,7 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     changelog.write_text("# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2026-12-13\n\nInitial.\n")
 
     release.git("init", "--initial-branch=main")
-    release.git("config", "user.name", "Compass Test")
+    release.git("config", "user.name", "Dromav Test")
     release.git("config", "user.email", "test@example.invalid")
     release.git("add", ".")
     release.git("commit", "-m", "feat(backend): initialize release management")

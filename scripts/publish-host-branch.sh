@@ -20,7 +20,7 @@ else
     # 2 means that the branch does not exist. Anything else is a connection failure.
     test "$?" -eq 2
 fi
-commit=$(git -c user.name='Compass release automation' \
+commit=$(git -c user.name='Dromav release automation' \
     -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-    commit-tree "$tree" "${parent[@]}" -m "Compass backend $version" -m "Source: $(git rev-parse HEAD)")
+    commit-tree "$tree" "${parent[@]}" -m "Dromav backend $version" -m "Source: $(git rev-parse HEAD)")
 git push origin "$commit:refs/heads/$branch"

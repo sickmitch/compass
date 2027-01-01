@@ -446,7 +446,7 @@ def test_graph_is_copied_from_another_host_and_verified(datasets, share):
     datasets.fetch("map-one")
     assert (interrupted / "valhalla_tiles.tar").read_bytes() == (
         source / "valhalla_tiles.tar").read_bytes()
-    # Valhalla reports this time, by which Compass recognizes a graph.
+    # Valhalla reports this time, by which Dromav recognizes a graph.
     assert (interrupted / "valhalla_tiles.tar").stat().st_mtime_ns == (
         source / "valhalla_tiles.tar").stat().st_mtime_ns
     assert datasets.read_state()["active"] is None  # Activation is a separate, probed step.

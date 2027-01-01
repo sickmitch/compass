@@ -1,4 +1,4 @@
-"""Run inside the API container; queries only the local Compass API and Valhalla."""
+"""Run inside the API container; queries only the local Dromav API and Valhalla."""
 import base64
 import os
 import sys

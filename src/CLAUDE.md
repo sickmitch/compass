@@ -1,6 +1,6 @@
 # CLAUDE.md (backend: `src/`)
 
-Backend-specific rules for Compass. The root `CLAUDE.md` (scope, authorization, delivery lifecycle, repository hygiene, definition of done) still applies. Rules below load only when working under `src/`.
+Backend-specific rules for Dromav. The root `CLAUDE.md` (scope, authorization, delivery lifecycle, repository hygiene, definition of done) still applies. Rules below load only when working under `src/`.
 
 ## Package map (`src/compass/`)
 

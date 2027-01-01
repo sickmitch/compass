@@ -1,4 +1,4 @@
-"""Compass CNG backend."""
+"""Dromav CNG backend."""
 
 from pathlib import Path
 

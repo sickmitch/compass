@@ -231,7 +231,7 @@ class GitHub:
         payload = {
             "message": message, "branch": branch,
             "content": base64.b64encode((json.dumps(catalog, indent=2) + "\n").encode()).decode(),
-            "committer": {"name": "Compass Offline Assets",
+            "committer": {"name": "Dromav Offline Assets",
                           "email": "compass-offline-assets@users.noreply.github.com"},
         }
         if sha is not None:

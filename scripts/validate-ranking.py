@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and summarize the operator-run Compass ranking live responses."""
+"""Validate and summarize the operator-run Dromav ranking live responses."""
 
 from __future__ import annotations
 
@@ -387,7 +387,7 @@ def summarize(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Validate and summarize Compass ranking live JSON artifacts."
+        description="Validate and summarize Dromav ranking live JSON artifacts."
     )
     parser.add_argument("--default", type=Path, required=True, help="default ranked response JSON")
     parser.add_argument(
