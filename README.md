@@ -70,8 +70,16 @@ deployment or physical-device navigation: the operator runs those gates separate
 `scripts` contains local tooling and validation; `dist` contains
 the frozen 0.28.67 migration APK and its legacy update pointer. Docker Compose is the reference server deployment.
 
-Code is GPL-3.0-only; see [LICENSE](LICENSE). Dataset, map and external-provider terms
-remain separate and are documented in the data-source guide. Keep credentials out of Git.
+Compass is free software under the GNU Affero General Public License, version 3 only
+(`AGPL-3.0-only`); see [LICENSE](LICENSE). If you distribute Compass or a modified version, you must
+provide its source under the same license. If you let people use a modified version over a network,
+section 13 requires you to offer them its source too.
+
+Versions published under GPL-3.0-only (Android up to 0.44.0, backend up to 0.17.0) keep that license.
+Dataset, map and external-provider terms remain separate and are documented in the data-source guide.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to propose a change and the contributor agreement.
+Keep credentials out of Git.
 
 [Fuels and vehicle profiles](docs/fuels-and-vehicles.md) explains CNG/GPL planning,
 regional offline station data, and migration from earlier releases.
