@@ -152,7 +152,7 @@ def _override(args: argparse.Namespace) -> dict[str, object]:
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
-        description="Compass CNG source ingestion, normalization and reconciliation"
+        description="Dromav CNG source ingestion, normalization and reconciliation"
     )
     subcommands = root.add_subparsers(dest="command", required=True)
     cng = subcommands.add_parser(

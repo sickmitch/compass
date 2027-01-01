@@ -16,7 +16,7 @@ from compass.security.oidc import InvalidAccessToken, get_oidc_verifier
 
 
 class ApiAuthenticationError(Exception):
-    """Raised when a protected Compass endpoint receives invalid credentials."""
+    """Raised when a protected Dromav endpoint receives invalid credentials."""
 
 
 class ApiAuthorizationError(Exception):
@@ -42,7 +42,7 @@ class OptionalHTTPBasic(HTTPBasic):
             return None
 
 
-basic_auth = OptionalHTTPBasic(auto_error=False, realm="Compass API")
+basic_auth = OptionalHTTPBasic(auto_error=False, realm="Dromav API")
 
 
 bearer_auth = HTTPBearer(auto_error=False)

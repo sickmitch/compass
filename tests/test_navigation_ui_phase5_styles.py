@@ -7,18 +7,18 @@ ASSET_ROOT = Path("android/app/src/main/assets")
 
 
 def _load_style(theme: str) -> dict[str, object]:
-    return json.loads((ASSET_ROOT / f"compass-{theme}.json").read_text(encoding="utf-8"))
+    return json.loads((ASSET_ROOT / f"dromav-{theme}.json").read_text(encoding="utf-8"))
 
 
-def test_compass_day_and_night_styles_are_low_noise_and_structurally_equivalent() -> None:
+def test_dromav_day_and_night_styles_are_low_noise_and_structurally_equivalent() -> None:
     day = _load_style("day")
     night = _load_style("night")
 
     assert day["version"] == night["version"] == 8
-    assert day["metadata"]["compass:theme"] == "day"
-    assert night["metadata"]["compass:theme"] == "night"
-    assert day["metadata"]["compass:purpose"] == "low-noise-driving"
-    assert night["metadata"]["compass:purpose"] == "low-noise-driving"
+    assert day["metadata"]["dromav:theme"] == "day"
+    assert night["metadata"]["dromav:theme"] == "night"
+    assert day["metadata"]["dromav:purpose"] == "low-noise-driving"
+    assert night["metadata"]["dromav:purpose"] == "low-noise-driving"
     assert [layer["id"] for layer in day["layers"]] == [
         layer["id"] for layer in night["layers"]
     ]
@@ -26,7 +26,7 @@ def test_compass_day_and_night_styles_are_low_noise_and_structurally_equivalent(
     assert not any(layer["type"] == "fill-extrusion" for layer in night["layers"])
 
 
-def test_compass_styles_keep_road_hierarchy_italian_labels_and_https_resources() -> None:
+def test_dromav_styles_keep_road_hierarchy_italian_labels_and_https_resources() -> None:
     for theme in ("day", "night"):
         style = _load_style(theme)
         layer_ids = {layer["id"] for layer in style["layers"]}

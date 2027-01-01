@@ -40,7 +40,7 @@ after the first migration. Keep the previous images and release metadata for rol
 - **Allow GitHub Actions to create and approve pull requests** lets the preparation job
   open a PR. GitHub can require approval to **run the checks** on a PR opened by
   `GITHUB_TOKEN`. Review the version, changelog and OpenAPI diff before enabling auto-merge.
-- The protected publication job needs write access to the two Compass GHCR packages.
+- The protected publication job needs write access to the two Dromav GHCR packages.
   Keep the packages public for anonymous pulls or use a separate read-only registry
   credential on the deployment host. Production deployment is a separate operator action.
 

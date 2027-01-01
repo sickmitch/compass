@@ -7871,7 +7871,7 @@
   },
   "info": {
     "description": "CNG-aware navigation API foundations for Italy.",
-    "title": "Compass CNG API",
+    "title": "Dromav CNG API",
     "version": "0.18.0"
   },
   "openapi": "3.1.0",
@@ -7947,7 +7947,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -8026,7 +8026,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -8113,7 +8113,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -8192,7 +8192,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -8301,7 +8301,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -8370,7 +8370,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "503": {
             "content": {
@@ -8430,7 +8430,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -8520,7 +8520,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           }
         },
         "security": [
@@ -8569,7 +8569,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -8678,7 +8678,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "409": {
             "content": {
@@ -8803,7 +8803,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -8862,7 +8862,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -8923,7 +8923,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9008,7 +9008,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9067,7 +9067,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9188,7 +9188,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9330,7 +9330,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9389,7 +9389,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -9463,7 +9463,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -9577,7 +9577,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9656,7 +9656,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "409": {
             "content": {
@@ -9745,7 +9745,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           }
         },
         "security": [
@@ -9794,7 +9794,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9853,7 +9853,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -9932,7 +9932,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -10031,7 +10031,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "404": {
             "content": {
@@ -10130,7 +10130,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -10209,7 +10209,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           },
           "422": {
             "content": {
@@ -10278,7 +10278,7 @@
                 }
               }
             },
-            "description": "Missing or invalid Compass API credentials."
+            "description": "Missing or invalid Dromav API credentials."
           }
         },
         "security": [

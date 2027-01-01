@@ -6,7 +6,7 @@
     <string name="fuel_diesel_name">Gasolio</string>
     <string name="fuel_liquid_online_note">Senza collegamento al server, benzina e gasolio si cercano solo nelle aree offline che ne contengono i dati. Li trovi in Routing offline.</string>
     <string name="fuel_onboarding_title">Quali carburanti utilizzi?</string>
-    <string name="fuel_onboarding_body">Scegli benzina o gasolio e indica se il veicolo va anche a GPL o metano. Compass userà questa preferenza per cercare i distributori, pianificare i viaggi e suggerire le soste.</string>
+    <string name="fuel_onboarding_body">Scegli benzina o gasolio e indica se il veicolo va anche a GPL o metano. Dromav userà questa preferenza per cercare i distributori, pianificare i viaggi e suggerire le soste.</string>
     <string name="fuel_continue">Continua</string>
     <string name="fuel_liquid_group">Benzina o gasolio</string>
     <string name="fuel_gas_group">GPL o metano</string>
@@ -28,8 +28,8 @@
     <string name="fuel_nearest_eta_unknown">Tempo di arrivo non disponibile</string>
     <string name="fuel_navigation_refuelling">Rifornimento %1$s · %2$s</string>
     <string name="mixed_fuel_dialog_title">Il solo %1$s non basta</string>
-    <string name="mixed_fuel_dialog_body">Indica quanti chilometri puoi fare ancora a %1$s. Compass cerca un viaggio che usa prima il gas e poi la riserva, con soste per entrambi i carburanti se servono.</string>
-    <string name="mixed_fuel_dialog_body_direct">Indica quanti chilometri puoi fare ancora a %1$s. Compass verifica se bastano per arrivare senza altre soste.</string>
+    <string name="mixed_fuel_dialog_body">Indica quanti chilometri puoi fare ancora a %1$s. Dromav cerca un viaggio che usa prima il gas e poi la riserva, con soste per entrambi i carburanti se servono.</string>
+    <string name="mixed_fuel_dialog_body_direct">Indica quanti chilometri puoi fare ancora a %1$s. Dromav verifica se bastano per arrivare senza altre soste.</string>
     <string name="mixed_fuel_remaining">Autonomia %1$s residua (km)</string>
     <string name="mixed_fuel_zero_allowed">Stima per questo viaggio, non viene salvata. Zero è ammesso.</string>
     <string name="mixed_fuel_needs_profile">Serve un profilo veicolo con autonomia e riserva %1$s.</string>

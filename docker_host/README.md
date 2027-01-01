@@ -1,6 +1,6 @@
-# Compass host folder
+# Dromav host folder
 
-Everything a Compass server needs: Compose files, public configuration, local image builds, jobs and
+Everything a Dromav server needs: Compose files, public configuration, local image builds, jobs and
 maintenance scripts. The first host and a second one that only runs a router use the same folder with a
 different `.env`. No other part of the repository is needed.
 

@@ -2,9 +2,9 @@
 
 ## Offline voice models and runtime
 
-Compass uses NVIDIA FastConformer Hybrid Large PC Italian (CC BY 4.0).
+Dromav uses NVIDIA FastConformer Hybrid Large PC Italian (CC BY 4.0).
 OpenVoiceOS exported the CTC graph to ONNX, krut42 quantized the MatMul weights to INT8
-and added Sherpa metadata, and odinjason packaged the model and tokens. Compass uses
+and added Sherpa metadata, and odinjason packaged the model and tokens. Dromav uses
 the published bytes at revision `885c031246e7aa8099a881ab560c47a9fa14b744`.
 See [original model](https://huggingface.co/nvidia/stt_it_fastconformer_hybrid_large_pc),
 [ONNX export](https://huggingface.co/OpenVoiceOS/stt_it_fastconformer_hybrid_large_pc_onnx),
@@ -20,7 +20,7 @@ The voice [device procedure](voice.md) describes the separate download and check
 
 ## MIMIT / Osservaprezzi Carburanti
 
-MIMIT is authoritative in Compass for active station identity (`idImpianto`) and reported fuel
+MIMIT is authoritative in Dromav for active station identity (`idImpianto`) and reported fuel
 prices. The official dataset page states that the two downloads are refreshed daily and are licensed
 under IODL 2.0:
 
@@ -66,13 +66,13 @@ not reactivate legacy generic search.
 
 ## Google Places API (New) destination selection
 
-Compass uses Autocomplete (New) as transient input assistance and Place Details (New) only for the
+Dromav uses Autocomplete (New) as transient input assistance and Place Details (New) only for the
 Place ID explicitly selected by the user. No Google business catalog is stored, no response is
 written to the CNG tables, and Android does not persist predictions, names or addresses. Exact
 provider/Place-ID duplicates retain the first Google rank; different IDs remain distinct.
 
 The server key is restricted to environment/secrets. The EEA profile separates mapless Google text
-selection from MapLibre: only coordinates, Place ID and a neutral Compass label cross into map and
+selection from MapLibre: only coordinates, Place ID and a neutral Dromav label cross into map and
 navigation models. The operator must verify the Cloud billing-account address and set
 `GOOGLE_PLACES_CONTRACT_REGIME=eea`; an unverified or non-EEA profile cannot enable this boundary.
 
@@ -97,13 +97,13 @@ Android applies this to everything it saves:
 ### Historical corroboration design
 
 Google Places is an optional, runtime-only corroboration source for place search. It is disabled by
-default and configured with `GEOCODING_PROVIDER=nominatim_google`. Compass requests Text Search
+default and configured with `GEOCODING_PROVIDER=nominatim_google`. Dromav requests Text Search
 (New) structured address components, name and location, then compares them with Nominatim
 candidates. It never publishes, persists or logs Google content, coordinates, identifiers or the
 API key. Mobile-visible search results remain attributable Nominatim records and hybrid ordering is
 explicitly non-cacheable.
 
-This boundary exists because Compass renders MapLibre, while Google requires Places results shown
+This boundary exists because Dromav renders MapLibre, while Google requires Places results shown
 on a map to be shown on a Google Map and restricts caching of Places content. Operators must enable
 and bill the Places API (New), restrict the server key to the API and the required Google service,
 and review current Google terms before deployment. Requesting `addressComponents` affects the Text
@@ -115,7 +115,7 @@ Search field tier and therefore cost.
 
 ## Reconciliation boundary
 
-There is no universal cross-source identifier. Compass keeps MIMIT and OSM identities and fields
+There is no universal cross-source identifier. Dromav keeps MIMIT and OSM identities and fields
 separate, then evaluates candidates using PostGIS geography distance and normalized name similarity.
 The versioned `mimit-osm-distance-name-v1` policy defaults to:
 

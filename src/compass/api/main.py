@@ -62,7 +62,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="Compass CNG API",
+    title="Dromav CNG API",
     version=__version__,
     description="CNG-aware navigation API foundations for Italy.",
     lifespan=lifespan,
@@ -74,7 +74,7 @@ app.add_middleware(AdmissionMiddleware)
 protected_api_dependencies = [Depends(require_api_user)]
 protected_api_responses = {
     401: {
-        "description": "Missing or invalid Compass API credentials.",
+        "description": "Missing or invalid Dromav API credentials.",
         "model": ErrorResponse,
     }
 }
@@ -150,12 +150,12 @@ async def api_authentication_error(
             "WWW-Authenticate": (
                 "Bearer"
                 if get_settings().auth_mode == "oidc"
-                else 'Basic realm="Compass API", charset="UTF-8"'
+                else 'Basic realm="Dromav API", charset="UTF-8"'
             )
         },
         content={
             "code": "invalid_credentials",
-            "message": "Valid Compass API credentials are required.",
+            "message": "Valid Dromav API credentials are required.",
         },
     )
 

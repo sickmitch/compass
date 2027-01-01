@@ -368,7 +368,7 @@ def fetch(generation: str) -> None:
                         or digest(folder / name) != expected["sha256"]):
                     raise ValueError(f"Checksum mismatch: {name}")
                 if modified := expected.get("mtime_ns"):
-                    # Valhalla reports this time, by which Compass recognizes a graph.
+                    # Valhalla reports this time, by which Dromav recognizes a graph.
                     os.utime(folder / name, ns=(modified, modified))
             mark_ready(generation)
         except BaseException:

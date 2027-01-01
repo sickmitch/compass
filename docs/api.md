@@ -1,4 +1,4 @@
-# Compass API v1
+# Dromav API v1
 
 The runtime contract is [openapi.json](openapi.json). All distances are metres, durations seconds,
 timestamps ISO 8601, and CNG prices explicit unit prices (normally EUR/kg). Unknown request fields
@@ -112,10 +112,10 @@ GET /api/v1/destinations/metrics
 ```
 
 `suggest` requires an explicit `intent` (`ORIGIN_SEARCH` or `DESTINATION_SEARCH`) and accepts
-`query`, a Compass UUID-v4 `session_id`, monotonically increasing `revision`, `operation`, language
+`query`, a Dromav UUID-v4 `session_id`, monotonically increasing `revision`, `operation`, language
 and optional location/bias context. `operation=autocomplete` returns at most five predictions while
 typing; `operation=text_search` performs the explicit full search and returns at most ten selected
-results. When a valid current location is present Compass orders known geodesic distances ascending,
+results. When a valid current location is present Dromav orders known geodesic distances ascending,
 uses provider rank for ties and places unknown distances last. `resolve` accepts a suggestion's
 session, revision, provider and
 `provider_ref`; it returns a text-capable `selection` plus a separate `navigation_target` containing
@@ -207,7 +207,7 @@ IDs are derived from the returned geometry and ordered fuel-stop IDs; they chang
 fuel plan changes. Selected stops expose `expected_arrival_at` and `dwell_time_seconds`.
 
 Route requests optionally accept `origin_heading_degrees` in `[0, 360)` together with
-`origin_heading_tolerance_degrees` in `[0, 180]`. Compass uses these fields only for a moving
+`origin_heading_tolerance_degrees` in `[0, 180]`. Dromav uses these fields only for a moving
 off-route recalculation; the Valhalla adapter adds `heading` and `heading_tolerance` to the origin
 location and never to the destination or intermediate stops. Supplying a tolerance without a
 heading is rejected. Ordinary route creation omits both fields.
@@ -219,7 +219,7 @@ detours and rank stations by time. `consumption` is an estimate that ignores gra
 ([ADR 0045](adr/0045-route-objectives.md)). Durations always describe the returned route.
 
 Every route-producing request also accepts `allow_highways` (default `true`). When it is `false`,
-Compass sends Valhalla both the hard motorway exclusion and a zero highway preference, then rejects
+Dromav sends Valhalla both the hard motorway exclusion and a zero highway preference, then rejects
 any provider response whose leg summary still reports motorway use. The same policy is propagated
 through ordinary-waypoint search, CNG candidate matrices, predictive planning and route
 recalculation. Route and route-leg responses expose `uses_highways`, derived from Valhalla's leg
@@ -267,7 +267,7 @@ map is not rejected by that search budget.
 
 `POST /api/v1/cng/ranked-candidates` and `POST /api/v1/cng/predictive-candidates` also accept an
 optional ordered `intermediate_stops` array (zero to eight WGS84 coordinates). When present,
-Compass asks Valhalla for the waypoint itinerary first and uses its joined E6 geometry, distance
+Dromav asks Valhalla for the waypoint itinerary first and uses its joined E6 geometry, distance
 and duration as the authoritative corridor and range context. Each candidate is assigned to the
 mandatory route leg containing its projection. Origin-to-station, station-to-destination and
 station-to-station costs include the intervening user waypoints, so reachability and reserve checks
@@ -276,7 +276,7 @@ zero-based user-route leg where the client must insert it before the final mixed
 The field is omitted by older clients and therefore remains backwards compatible.
 
 The ranked-candidate request also accepts optional `estimated_remaining_cng_range_km`. When it is
-present, Compass excludes every candidate whose road-network distance from the route origin is
+present, Dromav excludes every candidate whose road-network distance from the route origin is
 greater than that inclusive limit. This check runs after the routing matrix: route-corridor
 distance remains only a spatial prefilter, while `maximum_detour_minutes` remains an independent
 extra-travel-time constraint. `network_evaluation.excluded_by_range_count` reports this pruning
@@ -360,7 +360,7 @@ auditable. The exact required fields and nested schemas are authoritative in
 
 During an explicit in-navigation replacement, Android sends the unavailable station and all prior
 session exclusions in `excluded_mimit_station_ids`. The list accepts at most 32 distinct numeric
-official IDs. Compass removes them in the PostGIS corridor query before applying the candidate
+official IDs. Dromav removes them in the PostGIS corridor query before applying the candidate
 limit or calling Valhalla matrices, and echoes the applied list in the response. A strict client
 must verify that echo before accepting the replacement plan.
 
@@ -390,7 +390,7 @@ A `cng` or `lpg` request may include `mixed_fuel` instead of the two gasoline fi
 ```
 
 - `fuel_type` is `gasoline` or `diesel`. The residual range may be zero.
-- `full_range_km` is optional. Without it Compass uses only the residual range and proposes no stop
+- `full_range_km` is optional. Without it Dromav uses only the residual range and proposes no stop
   for this fuel.
 - `refuel_intermediate_stop_indexes` lists the `intermediate_stops` where the driver fills this
   tank. It requires `full_range_km`.
@@ -443,7 +443,7 @@ GET /api/v1/data-freshness
 
 Every base route response includes `speed_limits` and nullable `speed_limit_source`. Each profile
 entry contains `begin_shape_index`, exclusive `end_shape_index`, and `speed_limit_kph`. A source of
-`valhalla_graph` means Compass successfully walked the returned polyline through Valhalla
+`valhalla_graph` means Dromav successfully walked the returned polyline through Valhalla
 `/trace_attributes`; an empty profile can still mean the graph has no numeric limit on those edges.
 If enrichment is disabled, unavailable or malformed, the source is `null`, the list is empty, and
 the otherwise valid route remains available. The same fields exist on every selected-stop and

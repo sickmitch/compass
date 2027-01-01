@@ -1,6 +1,6 @@
 # On-device speech acceptance
 
-Compass uses FastConformer Italian INT8 through Sherpa-ONNX `nemo_ctc` with
+Dromav uses FastConformer Italian INT8 through Sherpa-ONNX `nemo_ctc` with
 16 kHz mono audio and 80 features. The roughly 174 MB download contains the CTC graph,
 tokens and Silero VAD. Files live in private, versioned storage outside Android backup.
 The app checks sizes and SHA-256 and installs each complete file atomically.
@@ -71,19 +71,19 @@ is called. From the repository root (`adb` from Android Platform-Tools on PATH):
 ```bash
 android/gradlew -p android :app:installDebug :app:assembleDebugAndroidTest
 adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell 'run-as org.compass.cng.debug sh -c "cat > files/voice-benchmark.wav"' < voice-benchmark.wav
+adb shell 'run-as com.dromav.app.debug sh -c "cat > files/voice-benchmark.wav"' < voice-benchmark.wav
 adb shell am instrument -w \
-  -e class org.compass.cng.voice.VoiceBenchmarkTest \
+  -e class com.dromav.app.voice.VoiceBenchmarkTest \
   -e voiceBenchmarkFile voice-benchmark.wav \
-  org.compass.cng.debug.test/androidx.test.runner.AndroidJUnitRunner
-adb logcat -d -s CompassVoiceBenchmark:I CompassVoice:I '*:S'
-adb shell run-as org.compass.cng.debug rm files/voice-benchmark.wav
+  com.dromav.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s DromavVoiceBenchmark:I DromavVoice:I '*:S'
+adb shell run-as com.dromav.app.debug rm files/voice-benchmark.wav
 ```
 
 Expected: one instrumentation test passes, with three numbered runs producing `load_ms`,
 `verify_ms`, `record_ms`, `audio_ms`, `inference_ms`, `loaded_pss_kb`, `inference_pss_kb` and `total_ms`.
 For supplied WAVs, `record_ms` is only buffer preparation; actual microphone timing is measured
-by the normal UI flow under `CompassVoice`. `verify_ms` measures file verification and `load_ms` measures native model construction. PSS is whole-process sampled memory, **not peak recognizer memory**.
+by the normal UI flow under `DromavVoice`. `verify_ms` measures file verification and `load_ms` measures native model construction. PSS is whole-process sampled memory, **not peak recognizer memory**.
 The models are re-created for each run, but OS filesystem caches may remain warm. Without the
 explicit argument the instrumentation benchmark is skipped, not reported as measured.
 
@@ -98,9 +98,9 @@ for these measurements. No hardware acceleration is enabled by this iteration.
 On failure, from a workstation with the phone attached:
 
 ```bash
-adb logcat -d -s CompassVoice:I CompassVoiceBenchmark:I AndroidRuntime:E '*:S'
-adb shell dumpsys package org.compass.cng.debug | rg 'versionName|versionCode|RECORD_AUDIO'
-adb shell dumpsys meminfo org.compass.cng.debug
+adb logcat -d -s DromavVoice:I DromavVoiceBenchmark:I AndroidRuntime:E '*:S'
+adb shell dumpsys package com.dromav.app.debug | rg 'versionName|versionCode|RECORD_AUDIO'
+adb shell dumpsys meminfo com.dromav.app.debug
 ```
 
 Return the failing numbered scenario, phone/Android version, visible error and these bounded logs
@@ -143,14 +143,14 @@ commit private audio/reference files. With the matching app/test APK installed a
 from repository root:
 
 ```bash
-adb shell 'run-as org.compass.cng.debug sh -c "cat > files/voice-expected.txt"' < voice-expected.txt
+adb shell 'run-as com.dromav.app.debug sh -c "cat > files/voice-expected.txt"' < voice-expected.txt
 adb shell am instrument -w \
-  -e class org.compass.cng.voice.VoiceBenchmarkTest \
+  -e class com.dromav.app.voice.VoiceBenchmarkTest \
   -e voiceBenchmarkFile voice-benchmark.wav \
   -e voiceBenchmarkExpectedFile voice-expected.txt \
-  org.compass.cng.debug.test/androidx.test.runner.AndroidJUnitRunner
-adb logcat -d -s CompassVoiceBenchmark:I CompassVoice:I '*:S'
-adb shell run-as org.compass.cng.debug rm files/voice-expected.txt
+  com.dromav.app.debug.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s DromavVoiceBenchmark:I DromavVoice:I '*:S'
+adb shell run-as com.dromav.app.debug rm files/voice-expected.txt
 ```
 
 With a reference, `normalized_query_exact=0` now fails the test, even if recognition returns text.
@@ -159,4 +159,4 @@ geographic-equivalence scoring. Without a reference the benchmark explicitly log
 `accuracy_measured=0`: a timing-only pass must not be presented as a quality pass. No expected
 or recognized transcript is logged. Return the compact output and failing scenario; timing and
 normalization success alone do not prove acoustic quality. For UI failures also return a bounded
-`adb logcat -d -s CompassVoice:I AndroidRuntime:E '*:S'`, without credentials/private audio.
+`adb logcat -d -s DromavVoice:I AndroidRuntime:E '*:S'`, without credentials/private audio.

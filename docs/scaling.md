@@ -1,6 +1,6 @@
 # Scaling the server
 
-Compass uses the CPU and memory you give it. First let one host use all its hardware, then add
+Dromav uses the CPU and memory you give it. First let one host use all its hardware, then add
 replicas, then add hosts. The app and its address do not change.
 
 Run every command from the [host folder](../docker_host/README.md) of the host it names.
@@ -237,7 +237,7 @@ docker compose up -d --no-deps --no-build pgbouncer
 ```
 
 Station and price queries then use the replicas. The daily Google budget, the ETL and migrations stay
-on the primary. Setting up the replicas is a PostgreSQL task that Compass does not automate.
+on the primary. Setting up the replicas is a PostgreSQL task that Dromav does not automate.
 
 ## Go back
 

@@ -44,37 +44,37 @@ plugins {
 fun String.asBuildConfigString(): String =
     "\"${replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
-val compassApiBaseUrl = providers.gradleProperty("COMPASS_API_BASE_URL")
+val dromavApiBaseUrl = providers.gradleProperty("COMPASS_API_BASE_URL")
     .orElse("http://10.0.2.2:8000/")
     .get()
-val compassOidcIssuer = providers.gradleProperty("COMPASS_OIDC_ISSUER").orElse("").get().trimEnd('/')
-val compassOidcClientId = providers.gradleProperty("COMPASS_OIDC_CLIENT_ID").orElse("").get()
-val compassOidcEnabled = compassOidcIssuer.isNotEmpty() && compassOidcClientId.isNotEmpty()
-require(compassOidcIssuer.isEmpty() == compassOidcClientId.isEmpty()) {
+val dromavOidcIssuer = providers.gradleProperty("COMPASS_OIDC_ISSUER").orElse("").get().trimEnd('/')
+val dromavOidcClientId = providers.gradleProperty("COMPASS_OIDC_CLIENT_ID").orElse("").get()
+val dromavOidcEnabled = dromavOidcIssuer.isNotEmpty() && dromavOidcClientId.isNotEmpty()
+require(dromavOidcIssuer.isEmpty() == dromavOidcClientId.isEmpty()) {
     "Configure both COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID"
 }
-if (compassOidcEnabled) {
-    for (endpoint in listOf(compassOidcIssuer, compassApiBaseUrl)) {
+if (dromavOidcEnabled) {
+    for (endpoint in listOf(dromavOidcIssuer, dromavApiBaseUrl)) {
         val uri = URI(endpoint)
         require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
             uri.query == null && uri.fragment == null) { "OIDC and API require HTTPS URLs" }
     }
 }
 val validatePublicAuthentication = tasks.register("validatePublicAuthentication") {
-    val configured = compassOidcEnabled
+    val configured = dromavOidcEnabled
     doLast { check(configured) { "Release requires COMPASS_OIDC_ISSUER, COMPASS_OIDC_CLIENT_ID and HTTPS API" } }
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(validatePublicAuthentication) }
-val legacyCompassMapStyleUrl = providers.gradleProperty("COMPASS_MAP_STYLE_URL")
-val compassMapDayStyleUrl = providers.gradleProperty("COMPASS_MAP_DAY_STYLE_URL")
-    .orElse(legacyCompassMapStyleUrl)
-    .orElse("asset://compass-day.json")
+val legacyDromavMapStyleUrl = providers.gradleProperty("COMPASS_MAP_STYLE_URL")
+val dromavMapDayStyleUrl = providers.gradleProperty("COMPASS_MAP_DAY_STYLE_URL")
+    .orElse(legacyDromavMapStyleUrl)
+    .orElse("asset://dromav-day.json")
     .get()
-val compassMapNightStyleUrl = providers.gradleProperty("COMPASS_MAP_NIGHT_STYLE_URL")
-    .orElse(legacyCompassMapStyleUrl)
-    .orElse("asset://compass-night.json")
+val dromavMapNightStyleUrl = providers.gradleProperty("COMPASS_MAP_NIGHT_STYLE_URL")
+    .orElse(legacyDromavMapStyleUrl)
+    .orElse("asset://dromav-night.json")
     .get()
-val compassMapAmbientCacheMb = providers.gradleProperty("COMPASS_MAP_AMBIENT_CACHE_MB")
+val dromavMapAmbientCacheMb = providers.gradleProperty("COMPASS_MAP_AMBIENT_CACHE_MB")
     .orElse("100")
     .get()
     .toLong()
@@ -89,10 +89,10 @@ val destinationSearchMinChars = providers.gradleProperty("DESTINATION_SEARCH_MIN
     .get()
     .toInt()
 
-require(compassApiBaseUrl.endsWith("/")) {
-    "COMPASS_API_BASE_URL must end with '/': $compassApiBaseUrl"
+require(dromavApiBaseUrl.endsWith("/")) {
+    "COMPASS_API_BASE_URL must end with '/': $dromavApiBaseUrl"
 }
-require(compassMapAmbientCacheMb in 16..1024) {
+require(dromavMapAmbientCacheMb in 16..1024) {
     "COMPASS_MAP_AMBIENT_CACHE_MB must be between 16 and 1024"
 }
 require(destinationSearchDebounceMs in 100..2_000) {
@@ -103,39 +103,39 @@ require(destinationSearchMinChars in 1..20) {
 }
 
 android {
-    namespace = "org.compass.cng"
+    namespace = "com.dromav.app"
     compileSdk = 37
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "org.compass.cng"
+        applicationId = "com.dromav.app"
         minSdk = 26
         targetSdk = 37
         versionCode = 155
         versionName = "0.44.0"
 
-        manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.oauth"
-        buildConfigField("String", "COMPASS_OIDC_ISSUER", compassOidcIssuer.asBuildConfigString())
-        buildConfigField("String", "COMPASS_OIDC_CLIENT_ID", compassOidcClientId.asBuildConfigString())
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.dromav.app.oauth"
+        buildConfigField("String", "COMPASS_OIDC_ISSUER", dromavOidcIssuer.asBuildConfigString())
+        buildConfigField("String", "COMPASS_OIDC_CLIENT_ID", dromavOidcClientId.asBuildConfigString())
         buildConfigField("boolean", "COMPASS_OIDC_OFFLINE_ACCESS",
             providers.gradleProperty("COMPASS_OIDC_OFFLINE_ACCESS").orElse("true").get().toBooleanStrict().toString())
-        buildConfigField("boolean", "COMPASS_OIDC_ENABLED", compassOidcEnabled.toString())
+        buildConfigField("boolean", "COMPASS_OIDC_ENABLED", dromavOidcEnabled.toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "COMPASS_API_BASE_URL", compassApiBaseUrl.asBuildConfigString())
+        buildConfigField("String", "COMPASS_API_BASE_URL", dromavApiBaseUrl.asBuildConfigString())
         buildConfigField(
             "String",
             "COMPASS_MAP_DAY_STYLE_URL",
-            compassMapDayStyleUrl.asBuildConfigString(),
+            dromavMapDayStyleUrl.asBuildConfigString(),
         )
         buildConfigField(
             "String",
             "COMPASS_MAP_NIGHT_STYLE_URL",
-            compassMapNightStyleUrl.asBuildConfigString(),
+            dromavMapNightStyleUrl.asBuildConfigString(),
         )
         buildConfigField(
             "long",
             "COMPASS_MAP_AMBIENT_CACHE_BYTES",
-            "${compassMapAmbientCacheMb * 1024L * 1024L}L",
+            "${dromavMapAmbientCacheMb * 1024L * 1024L}L",
         )
         buildConfigField("String", "PLACES_UI_KIT_KEY", placesUiKitKey.asBuildConfigString())
         buildConfigField("long", "DESTINATION_SEARCH_DEBOUNCE_MS", "${destinationSearchDebounceMs}L")
@@ -145,7 +145,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appAuthRedirectScheme"] = "org.compass.cng.debug.oauth"
+            manifestPlaceholders["appAuthRedirectScheme"] = "com.dromav.app.debug.oauth"
         }
         release {
             isMinifyEnabled = false

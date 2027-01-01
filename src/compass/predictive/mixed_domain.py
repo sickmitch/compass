@@ -17,7 +17,7 @@ class ReserveFuel:
     fuel_type: FuelType
     estimated_remaining_range_km: float
     reserve_range_km: float
-    # Unknown means that Compass must not propose a stop for this fuel.
+    # Unknown means that Dromav must not propose a stop for this fuel.
     full_range_km: float | None = None
     # Mandatory waypoints, counted from zero, where the driver fills this tank.
     refuel_waypoint_indexes: tuple[int, ...] = ()

@@ -1,4 +1,4 @@
-"""Stable fuel identifiers and source mappings for the road fuels Compass tracks."""
+"""Stable fuel identifiers and source mappings for the road fuels Dromav tracks."""
 
 import re
 from dataclasses import dataclass

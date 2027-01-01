@@ -23,12 +23,12 @@ def test_active_notification_extractor_excludes_historical_archive() -> None:
   Notification List:
     NotificationRecord(pkg=example.current channel=music)
   mArchive=Archive (2 notifications)
-    StatusBarNotification(pkg=org.compass.cng.debug channel=compass_navigation)
+    StatusBarNotification(pkg=com.dromav.app.debug channel=compass_navigation)
 """
     )
 
     assert "example.current" in result
-    assert "org.compass.cng.debug" not in result
+    assert "com.dromav.app.debug" not in result
     assert "compass_navigation" not in result
 
 
@@ -36,12 +36,12 @@ def test_active_notification_extractor_retains_current_compass_notification() ->
     result = _extract(
         """Current Notification Manager state:
   Notification List:
-    NotificationRecord(pkg=org.compass.cng.debug channel=compass_navigation)
+    NotificationRecord(pkg=com.dromav.app.debug channel=compass_navigation)
   mArchive=Archive (0 notifications)
 """
     )
 
-    assert "org.compass.cng.debug" in result
+    assert "com.dromav.app.debug" in result
     assert "compass_navigation" in result
 
 
@@ -52,10 +52,10 @@ case "$3" in
     package) echo "versionName=fixture" ;;
     notification) cat <<'END'
 Notification List:
-  NotificationRecord(pkg=org.compass.cng.debug text=private)
-  NotificationRecord(123 pkg=org.compass.cng text=private)
+  NotificationRecord(pkg=com.dromav.app.debug text=private)
+  NotificationRecord(123 pkg=com.dromav.app text=private)
   mArchive=Archive
-  NotificationRecord(pkg=org.compass.cng text=private)
+  NotificationRecord(pkg=com.dromav.app text=private)
 END
     ;;
     meminfo) echo "TOTAL PSS: 100" ;;

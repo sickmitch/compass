@@ -1,0 +1,69 @@
+package com.dromav.app.update
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+class ClientReleaseTest {
+    private val digest = "a".repeat(64)
+    private val metadata = """{"draft":false,"prerelease":false,"tag_name":"v1.2.3","assets":[
+        {"name":"dromav-1.2.3.apk","size":1000,"state":"uploaded","digest":"sha256:$digest",
+        "browser_download_url":"https://github.com/sickmitch/compass/releases/download/v1.2.3/dromav-1.2.3.apk"}]}"""
+
+    @Test fun stableAssetIsBoundToTagSizeAndDigest() {
+        val release = requireNotNull(ClientRelease.parse(metadata))
+        assertEquals(ClientVersion(1,2,3), release.version)
+        assertEquals(digest, release.sha256)
+        assertEquals(1000L, release.size)
+        assertTrue(ClientVersion.parse("0.28.100")!! > ClientVersion.parse("0.28.99")!!)
+    }
+
+    @Test fun ignoresNonProductionOrAmbiguousMetadata() {
+        for ((key, replacement) in listOf(
+            "false" to "true", "v1.2.3" to "Latest", "v1.2.3" to "v1.2.3-rc1",
+            ".apk" to "-debug.apk", "1.2.3" to "01.2.3", "1000" to "268435457",
+            digest to "invalid", "github.com" to "external.invalid", "uploaded" to "open",
+        )) assertNull(replacement, ClientRelease.parse(metadata.replace(key, replacement)))
+        for (invalid in listOf(
+            "1.2.3-debug", "1.2", "999999999999.0.0", "1.2.3/other",
+            "1.2.3.4", "1.2.3.4.5", "1.2.3.",
+        )) {
+            assertNull(ClientVersion.parse(invalid))
+        }
+    }
+
+    @Test fun foregroundThrottleExpiresAndManualCheckHonoursServerBackoff() {
+        val now = 90_000_000L
+        assertEquals(0L, remainingUpdateDelay(now, now - UPDATE_INTERVAL_MS, 0, false))
+        assertEquals(UPDATE_INTERVAL_MS, remainingUpdateDelay(now, now, 0, false))
+        assertEquals(0L, remainingUpdateDelay(now, now, 0, true))
+        assertEquals(60_000L, remainingUpdateDelay(now, now, now + 60_000L, true))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun pollingChecksOnEntryAtExpiryAndStopsOnCancellation() = runTest {
+        var checks = 0
+        val job = launch { pollForUpdates { checks++; UPDATE_INTERVAL_MS } }
+        runCurrent()
+        assertEquals(1, checks)
+        advanceTimeBy(UPDATE_INTERVAL_MS)
+        runCurrent()
+        assertEquals(2, checks)
+        job.cancelAndJoin()
+        advanceTimeBy(UPDATE_INTERVAL_MS)
+        runCurrent()
+        assertEquals(2, checks)
+    }
+
+    @Test fun rateLimitRespectsBothHeadersWithABoundedFallback() {
+        assertEquals(130_000L, retryAt(10_000, "120", "100"))
+        assertEquals(180_000L, retryAt(10_000, null, "180"))
+        assertEquals(910_000L, retryAt(10_000, null, null))
+        assertEquals(86_410_000L, retryAt(10_000, Long.MAX_VALUE.toString(), null))
+    }
+}

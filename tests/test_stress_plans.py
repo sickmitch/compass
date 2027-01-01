@@ -83,7 +83,7 @@ def identity_server(requests, *, action="/realms/compass/login?session=1"):
                 ))
             state = next(r for r in requests if r.url.path.endswith("/auth")).url.params["state"]
             return httpx.Response(302, headers={
-                "Location": f"org.compass.cng.oauth:/callback?state={state}&code=one-time",
+                "Location": f"com.dromav.app.oauth:/callback?state={state}&code=one-time",
             })
         if path.endswith("/token"):
             return httpx.Response(200, json={

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply Compass-required settings to an existing Valhalla runtime config."""
+"""Apply Dromav-required settings to an existing Valhalla runtime config."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 # Valhalla's default auto matrix limit (400 km) rejects every detour matrix of a
-# longer trip, because Compass always costs origin -> destination in the same call.
+# longer trip, because Dromav always costs origin -> destination in the same call.
 # 2,000 km covers any pair of locations in Italy with margin.
 MIN_AUTO_MATRIX_DISTANCE_METERS = 2_000_000.0
 

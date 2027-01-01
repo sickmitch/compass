@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export or verify the checked-in Compass OpenAPI contract."""
+"""Export or verify the checked-in Dromav OpenAPI contract."""
 
 import argparse
 import json

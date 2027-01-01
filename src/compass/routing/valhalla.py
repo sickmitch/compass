@@ -62,7 +62,7 @@ def _apply_objective(
 
 
 class ValhallaRoutingAdapter:
-    """Translate the Compass routing boundary to Valhalla's HTTP API."""
+    """Translate the Dromav routing boundary to Valhalla's HTTP API."""
 
     def __init__(
         self,

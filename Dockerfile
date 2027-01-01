@@ -33,7 +33,7 @@ RUN export PYTHONPATH=/tmp/pip-bootstrap \
 FROM base AS runtime
 ARG COMPASS_BACKEND_VERSION
 ARG COMPASS_BUILD_REVISION
-LABEL org.opencontainers.image.title="Compass API" \
+LABEL org.opencontainers.image.title="Dromav API" \
       org.opencontainers.image.source="https://github.com/sickmitch/compass" \
       org.opencontainers.image.version="${COMPASS_BACKEND_VERSION}" \
       org.opencontainers.image.revision="${COMPASS_BUILD_REVISION}"

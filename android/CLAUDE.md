@@ -1,12 +1,12 @@
 # CLAUDE.md (Android: `android/`)
 
-Android-specific rules for Compass. The root `CLAUDE.md` (scope, authorization, delivery lifecycle, repository hygiene, definition of done) still applies. Rules below load only when working under `android/`.
+Android-specific rules for Dromav. The root `CLAUDE.md` (scope, authorization, delivery lifecycle, repository hygiene, definition of done) still applies. Rules below load only when working under `android/`.
 
-## Package map (`android/app/src/main/java/org/compass/cng/`)
+## Package map (`android/app/src/main/java/com/dromav/app/`)
 
 - `navigation/` navigation engine and session state (largest logic area; engine logic lives here, not in Compose).
 - `ui/` Compose screens, ViewModels and map components (`ui/route/`, `ui/map/`).
-- `domain/`, `data/` domain models, repositories and the API client (`data/api/CompassApiClient.kt`).
+- `domain/`, `data/` domain models, repositories and the API client (`data/api/DromavApiClient.kt`).
 - `offline/` offline routing packages, subscription updates and the offline street/locality search index.
 - `enforcement/` enforcement inventory and warning eligibility.
 - `auth/` OIDC/PKCE and encrypted session storage.
@@ -21,7 +21,7 @@ Tests mirror this layout under `src/test/` (JVM) and `src/androidTest/` (instrum
 These files are very large. Locate symbols with `rg -n`, then read only the relevant line ranges. Do not read them whole.
 
 - `ui/route/RoutePlannerViewModel.kt` and `RoutePlannerViewModelTest.kt`
-- `data/api/CompassApiClient.kt`
+- `data/api/DromavApiClient.kt`
 - `ui/route/ActiveNavigationScreen.kt`
 - `data/repository/HttpRoutingRepository.kt`
 - `navigation/NavigationEngine.kt`
@@ -49,7 +49,7 @@ Prefer adding new behavior in a focused new class or file over growing these fur
 
 ### Local toolchain
 
-The operator's machine provides a preinstalled toolchain in `~/toolchains`, authorized for Compass builds and tests:
+The operator's machine provides a preinstalled toolchain in `~/toolchains`, authorized for Dromav builds and tests:
 
 - `jdk17/`: OpenJDK 17 (matches the project's Java 17 target).
 - `android-sdk/`: platform `android-37.0`, build-tools 36.0.0/37.0.0, NDK `29.0.14206865`, platform-tools, `cmdline-tools/latest`, emulator and the `android-35` `google_apis` x86_64 system image. Licenses are already accepted.

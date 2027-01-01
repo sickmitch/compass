@@ -31,7 +31,7 @@ def build_navigation_timing(
 ) -> NavigationTiming:
     """Build stable route identity and trip timing without changing routing cost.
 
-    Valhalla remains authoritative for driving time. Refuelling dwell is a Compass
+    Valhalla remains authoritative for driving time. Refuelling dwell is a Dromav
     trip-planning concern and is therefore exposed separately.
     """
     if driving_duration_seconds < 0:

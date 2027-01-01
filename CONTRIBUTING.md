@@ -1,4 +1,4 @@
-# Contributing to Compass
+# Contributing to Dromav
 
 Bug reports, fixes, documentation and new features are welcome.
 
@@ -25,12 +25,12 @@ A pull request can merge when its required checks pass and its review threads ar
 
 ## License of your contribution
 
-Compass is licensed under [AGPL-3.0-only](LICENSE), and so is what you contribute.
+Dromav is licensed under [AGPL-3.0-only](LICENSE), and so is what you contribute.
 
 You also need to accept the [contributor license agreement](CLA.md). You keep the copyright on your work.
 The agreement lets the maintainer also publish it under other licenses, for example in an app store version
 that includes proprietary components. It also commits the maintainer to keep every contribution
-that Compass includes available under an open-source license.
+that Dromav includes available under an open-source license.
 
 **The agreement is still a draft.** Pull requests from other contributors can be reviewed, but
 they cannot merge until the final version is published and accepted.

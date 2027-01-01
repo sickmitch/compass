@@ -97,11 +97,11 @@ gh auth setup-git
 if git show-ref --verify --quiet "refs/tags/$tag"; then
     test "$(git rev-parse "$tag^{}")" = "$GITHUB_SHA"
 else
-    git -c user.name='Compass release automation' \
+    git -c user.name='Dromav release automation' \
         -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-        tag -a "$tag" -m "Compass backend $VERSION"
+        tag -a "$tag" -m "Dromav backend $VERSION"
     git push origin "refs/tags/$tag"
 fi
 # Servers follow this branch, so update it only when the images are available.
 bash scripts/publish-host-branch.sh
-gh release create "$tag" --verify-tag --latest=false --title "Compass backend $VERSION" --notes-file "$notes"
+gh release create "$tag" --verify-tag --latest=false --title "Dromav backend $VERSION" --notes-file "$notes"

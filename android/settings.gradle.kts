@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CompassAndroid"
+rootProject.name = "DromavAndroid"
 include(":app")

@@ -29,7 +29,7 @@ import httpx
 
 PREFIX = "COMPASS_STRESS_"
 PLACEHOLDER = "CHANGE_ME"
-REDIRECT_URI = "org.compass.cng.oauth:/callback"
+REDIRECT_URI = "com.dromav.app.oauth:/callback"
 DEFAULT_LEVELS = (5, 15, 30, 60, 120)
 PLAN_STATES = {"not_needed", "suggested", "gasoline_fallback", "mixed_fuel"}
 # Longer than the server's own 90 s limit, so that its answer is the one recorded.

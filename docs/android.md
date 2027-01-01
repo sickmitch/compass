@@ -1,6 +1,6 @@
 # Android client
 
-Compass uses Kotlin, Jetpack Compose and MapLibre Native. The client owns interaction,
+Dromav uses Kotlin, Jetpack Compose and MapLibre Native. The client owns interaction,
 location filtering, route progress and guidance; the backend owns route costs and CNG
 eligibility. Auto, pedestrian and bicycle modes use dedicated backend costing.
 
@@ -55,11 +55,11 @@ connessione** and **Sistema**. Each row shows its current value and opens a dedi
 returns to the home, then to the screen that opened the settings.
 
 - **Tema** selects Sistema, Chiaro, Scuro or Automatico.
-- **Percorso** selects what new car routes minimize (Durata, Distanza or Consumi), highways and spoken guidance. The preview of a direct trip has the same selector and recalculates at once. A route keeps its objective during recalculations. A backend before 0.16.0 supports only Durata: the app then says so. With highways enabled, Compass asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice.
+- **Percorso** selects what new car routes minimize (Durata, Distanza or Consumi), highways and spoken guidance. The preview of a direct trip has the same selector and recalculates at once. A route keeps its objective during recalculations. A backend before 0.16.0 supports only Durata: the app then says so. With highways enabled, Dromav asks for confirmation the first time a route uses them within each trip calculation. The final summary keeps that choice.
 - **Ricerca vocale** manages the offline model, microphone permission and complete licenses.
 - **Carburante**, **I miei veicoli** and **Luoghi preferiti** manage the fuel pair (gasoline or diesel, LPG or CNG), vehicle profiles and saved places.
 - **Routing offline** manages area subscriptions, updates, ZIP import and removal.
-- **Connessione al server** edits the backend connection or the Compass account.
+- **Connessione al server** edits the backend connection or the Dromav account.
 - **Info** shows client and backend versions, the server and its status. Use **Verifica aggiornamenti** in the release build to check GitHub Releases.
 - **Debug** copies the per-session diagnostic logs.
 
@@ -100,7 +100,7 @@ Without `COMPASS_PLACES_UI_KIT_KEY` the app shows search results as text. With i
 
 1. In the Google Cloud project that the server uses, enable **Places UI Kit**.
 2. Create a new API key. Do not reuse the server key.
-3. Under **Application restrictions** choose **Android apps** and add package `org.compass.cng` with the SHA-1 of the
+3. Under **Application restrictions** choose **Android apps** and add package `com.dromav.app` with the SHA-1 of the
    signing certificate. `apksigner verify --print-certs <published APK>` prints it. With Play App Signing, add also the
    certificate shown in Play Console.
 4. Under **API restrictions** allow only **Places UI Kit**. Set a daily quota for that API.
@@ -108,12 +108,12 @@ Without `COMPASS_PLACES_UI_KIT_KEY` the app shows search results as text. With i
    Never commit it.
 
 Anyone can extract this key from the APK; the restrictions and the quota protect it. Debug builds have the package
-`org.compass.cng.debug` and another certificate, so they need their own key:
+`com.dromav.app.debug` and another certificate, so they need their own key:
 `-PCOMPASS_PLACES_UI_KIT_KEY=...`.
 
 Set COMPASS_API_BASE_URL (final HTTPS API with trailing slash), COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID when building the production release. The compiled client opens the system browser to sign in to Keycloak. See [production deployment](../SECURITY_DEPLOYMENT.md) for callback registration and device acceptance.
 
-The app defaults to the bundled `asset://compass-day.json` and `asset://compass-night.json` styles.
+The app defaults to the bundled `asset://dromav-day.json` and `asset://dromav-night.json` styles.
 They reference keyless OpenFreeMap/OpenMapTiles data and fonts. A deployment can replace either
 complete style independently:
 
@@ -129,7 +129,7 @@ cd ..
 For backwards compatibility, `COMPASS_MAP_STYLE_URL` still overrides both modes when neither
 mode-specific property is present. Use it only when one external style deliberately serves both
 themes. An operator self-hosting OpenFreeMap must ensure the custom style's tile, font and sprite
-URLs also point at the intended host; Compass treats the supplied document as authoritative.
+URLs also point at the intended host; Dromav treats the supplied document as authoritative.
 
 MapLibre caches resources visited during normal use. Its size defaults to 100 MiB and can be changed
 at build time (16–1,024 MiB):
@@ -152,7 +152,7 @@ device, run from the repository root. Set ANDROID_SERIAL when several devices ar
 
 ```bash
 bash scripts/android-diagnostics.sh release
-adb logcat -d -t 300 -s CompassNavigation:I CompassPlanner:I CompassApi:I AndroidRuntime:E '*:S'
+adb logcat -d -t 300 -s DromavNavigation:I DromavPlanner:I DromavApi:I AndroidRuntime:E '*:S'
 ```
 
 Use `debug` for the debug package. Review logs privately and return only sanitized
@@ -193,9 +193,9 @@ Use the debug route replay to compare frame times across builds on the same
 device, map style and route.
 
 ```bash
-adb shell dumpsys gfxinfo org.compass.cng.debug reset
+adb shell dumpsys gfxinfo com.dromav.app.debug reset
 # Run the debug replay and repeat the same gestures in each build.
-adb shell dumpsys gfxinfo org.compass.cng.debug
+adb shell dumpsys gfxinfo com.dromav.app.debug
 ```
 
 ### Routing and recovery

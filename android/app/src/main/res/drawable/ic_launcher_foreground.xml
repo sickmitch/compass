@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A leaf shaped like the navigation puck. The scale keeps it inside the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.92"
+        android:scaleY="0.92">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M54,23C42,34 31,53 30,76C31,79 33,80 36,79C43,77 49,73 54,67Z" />
+        <path
+            android:fillColor="#8FF8C5"
+            android:pathData="M54,23C66,34 77,53 78,76C77,79 75,80 72,79C65,77 59,73 54,67Z" />
+        <path
+            android:pathData="M54,36V67M54,51L46,43.5M54,51L62,43.5M54,63L42,52.5M54,63L66,52.5"
+            android:strokeWidth="2.6"
+            android:strokeColor="@color/ic_launcher_background"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M54,67V77"
+            android:strokeWidth="3.6"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
