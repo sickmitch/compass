@@ -48,6 +48,7 @@ GOOGLE_SEARCH_ALONG_ROUTE_FIELD_MASK = ",".join(
         "nextPageToken",
     )
 )
+GOOGLE_SEARCH_ALONG_ROUTE_LOCATION_FIELD_MASK = "places.id,places.location,nextPageToken"
 ROUTE_BIAS_LIMITATION = (
     "I risultati sono orientati alla rotta dal provider; non rappresentano "
     "un corridoio geometrico rigido."
@@ -112,6 +113,7 @@ class AlongRouteSearchRequest:
     language: str = "it"
     page_cursor: str | None = None
     full_search: bool = False
+    place_names: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +151,7 @@ class AlongRouteSearchProvider(Protocol):
         language: str,
         encoded_polyline5: str | None,
         page_token: str | None,
+        place_names: bool,
     ) -> AlongRouteProviderResponse: ...
 
 
@@ -181,6 +184,7 @@ class GooglePlacesNewAlongRouteProvider:
         language: str,
         encoded_polyline5: str | None,
         page_token: str | None,
+        place_names: bool,
     ) -> AlongRouteProviderResponse:
         payload: dict[str, Any] = {
             "textQuery": query,
@@ -201,7 +205,11 @@ class GooglePlacesNewAlongRouteProvider:
                 headers={
                     "Content-Type": "application/json",
                     "X-Goog-Api-Key": self._api_key,
-                    "X-Goog-FieldMask": GOOGLE_SEARCH_ALONG_ROUTE_FIELD_MASK,
+                    "X-Goog-FieldMask": (
+                        GOOGLE_SEARCH_ALONG_ROUTE_FIELD_MASK
+                        if place_names
+                        else GOOGLE_SEARCH_ALONG_ROUTE_LOCATION_FIELD_MASK
+                    ),
                 },
                 timeout=self._timeout,
             )
@@ -230,7 +238,7 @@ class GooglePlacesNewAlongRouteProvider:
             normalized: list[AlongRouteProviderResult] = []
             seen: set[str] = set()
             for rank, raw in enumerate(places):
-                result = _normalize_google_place(raw, rank)
+                result = _normalize_google_place(raw, rank, place_names=place_names)
                 if result.suggestion.provider_ref in seen:
                     continue
                 seen.add(result.suggestion.provider_ref)
@@ -269,6 +277,7 @@ class _AlongRouteSession:
     query: str
     language: str
     full_search: bool
+    place_names: bool = True
     results: dict[str, AlongRouteProviderResult] = field(default_factory=dict)
     page_tokens: dict[str, str] = field(default_factory=dict)
     concluded_refs: set[str] = field(default_factory=set)
@@ -374,6 +383,7 @@ class AlongRouteSearchService:
                     and request.revision == session.query_revision
                     and (
                         session.query != query
+                        or session.place_names != request.place_names
                         or session.route_fingerprint != fingerprint
                         or session.route_revision != route.route_revision
                     )
@@ -404,6 +414,7 @@ class AlongRouteSearchService:
                         query=query,
                         language=request.language,
                         full_search=request.full_search,
+                        place_names=request.place_names,
                     )
                     record.value = _SESSION.dump_json(session)
                 if wait_for is None:
@@ -436,6 +447,7 @@ class AlongRouteSearchService:
             language=request.language,
             encoded_polyline5=provider_polyline,
             page_token=page_token,
+            place_names=request.place_names,
         )
         next_page_token = provider_response.next_page_token
         evaluated_results = await self._evaluate_candidates(
@@ -466,6 +478,7 @@ class AlongRouteSearchService:
                         language=request.language,
                         encoded_polyline5=provider_polyline,
                         page_token=next_page_token,
+                        place_names=request.place_names,
                     )
                     recovery_calls += 1
                     next_page_token = page.next_page_token
@@ -507,6 +520,7 @@ class AlongRouteSearchService:
                         language=request.language,
                         encoded_polyline5=recovery_polyline,
                         page_token=None,
+                        place_names=request.place_names,
                     )
                     recovery_calls += 1
                     novel = tuple(
@@ -596,6 +610,7 @@ class AlongRouteSearchService:
         language: str,
         encoded_polyline5: str | None,
         page_token: str | None,
+        place_names: bool,
     ) -> AlongRouteProviderResponse:
         started = time.monotonic()
         self.metrics.provider_calls += 1
@@ -606,6 +621,7 @@ class AlongRouteSearchService:
                     language=language,
                     encoded_polyline5=encoded_polyline5,
                     page_token=page_token,
+                    place_names=place_names,
                 )
         except DestinationRateLimitedError:
             self.metrics.rate_limited += 1
@@ -996,14 +1012,18 @@ def classify_waypoint_query(query: str) -> Literal["generic", "specific", "ambig
     return "ambiguous"
 
 
-def _normalize_google_place(raw: Any, rank: int) -> AlongRouteProviderResult:
+def _normalize_google_place(
+    raw: Any, rank: int, *, place_names: bool
+) -> AlongRouteProviderResult:
     if not isinstance(raw, Mapping):
         raise TypeError("Google place must be an object")
     place_id = _required_text(raw.get("id"), "Google place has no id")
-    display = raw.get("displayName")
-    if not isinstance(display, Mapping):
-        raise TypeError("Google place has no display name")
-    title = _required_text(display.get("text"), "Google place has no display name")
+    title = ""
+    if place_names:
+        display = raw.get("displayName")
+        if not isinstance(display, Mapping):
+            raise TypeError("Google place has no display name")
+        title = _required_text(display.get("text"), "Google place has no display name")
     address = _optional_text(raw.get("formattedAddress"))
     location = raw.get("location")
     if not isinstance(location, Mapping):
@@ -1082,6 +1102,7 @@ def _session_matches(
         and session.query == query
         and session.language == request.language
         and session.full_search == request.full_search
+        and session.place_names == request.place_names
         and session.route_id == route.route_id
         and session.route_revision == route.route_revision
         and session.route_fingerprint == fingerprint

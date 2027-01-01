@@ -12,6 +12,7 @@ from compass.config import Settings, get_api_settings
 from compass.routing.domain import Coordinate, WaypointRoute
 from compass.search.along_route import (
     GOOGLE_SEARCH_ALONG_ROUTE_FIELD_MASK,
+    GOOGLE_SEARCH_ALONG_ROUTE_LOCATION_FIELD_MASK,
     AlongRouteContext,
     AlongRouteLeg,
     AlongRouteProviderResponse,
@@ -79,6 +80,7 @@ def _request(route: AlongRouteContext | None = None, **values) -> AlongRouteSear
         revision=values.get("revision", 1),
         route=route,
         page_cursor=values.get("page_cursor"),
+        place_names=values.get("place_names", True),
     )
 
 
@@ -206,6 +208,7 @@ def test_google_contract_uses_search_along_route_without_routing_summaries() -> 
                 query="farmacia",
                 language="it",
                 encoded_polyline5="abc",
+                place_names=True,
                 page_token=None,
             )
 
@@ -220,6 +223,37 @@ def test_google_contract_uses_search_along_route_without_routing_summaries() -> 
     assert payload["pageSize"] == 10
     assert "routingSummaries" not in payload
     assert "rankPreference" not in payload
+
+
+def test_search_without_place_names_reads_only_ids_and_coordinates() -> None:
+    masks: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        masks.append(request.headers["X-Goog-FieldMask"])
+        return httpx.Response(
+            200,
+            json={"places": [{"id": "a", "location": {"latitude": 45.1, "longitude": 10.9}}]},
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = GooglePlacesNewAlongRouteProvider(
+                base_url="https://places.googleapis.com/v1",
+                api_key="secret",
+                timeout_seconds=2,
+                region_code="IT",
+                page_size=10,
+                client=client,
+            )
+            return await _service(provider, minimum_eligible_results=1).search(
+                "driver", _request(_route(), place_names=False)
+            )
+
+    response = asyncio.run(run())
+    assert masks == [GOOGLE_SEARCH_ALONG_ROUTE_LOCATION_FIELD_MASK]
+    assert [(item.provider_ref, item.title, item.subtitle) for item in response.results] == [
+        ("a", "", None)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -551,7 +585,8 @@ def test_google_errors_do_not_fall_back_to_global_search(status: int, expected: 
                 client=client,
             )
             await provider.search(
-                query="farmacia", language="it", encoded_polyline5="abc", page_token=None
+                query="farmacia", language="it", encoded_polyline5="abc", page_token=None,
+                place_names=True,
             )
 
     with pytest.raises(expected):

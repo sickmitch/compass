@@ -2928,6 +2928,35 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun placeWithoutANameIsLabelledWithTheWordsOfTheUser() = runTest {
+        val suggestion = destinationSuggestion().copy(title = "", subtitle = null, addressPreview = null)
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val viewModel = RoutePlannerViewModel(repository)
+        viewModel.openRouteConfiguration()
+        viewModel.openDestinationSearch()
+        val session = requireNotNull(viewModel.uiState.value.destinationSearchSessionId)
+        repository.destinationSuggestionsResult = Result.success(
+            DestinationSuggestions(session, 2, listOf(suggestion)),
+        )
+        val resolved = resolvedDestination(suggestion)
+        repository.resolvedDestinationResult = Result.success(
+            resolved.copy(
+                sessionId = session,
+                revision = 2,
+                selection = resolved.selection.copy(formattedAddress = null),
+            ),
+        )
+        viewModel.updatePlaceSearchQuery("Duomo di Milano ")
+        viewModel.searchDestinations()
+
+        viewModel.selectDestinationSuggestion(suggestion)
+
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, viewModel.uiState.value.stage)
+        assertEquals("Duomo di Milano", viewModel.uiState.value.destinationDisplayName)
+        assertNull(viewModel.uiState.value.pendingResolvedDestination)
+    }
+
+    @Test
     fun duplicateTapDoesNotResolveSelectionTwice() = runTest {
         val suggestion = destinationSuggestion()
         val repository = FakeRoutingRepository(

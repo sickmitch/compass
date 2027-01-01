@@ -742,6 +742,8 @@ private data class DestinationSuggestRequestDto(
     val revision: Int,
     val language: String = "it",
     val context: DestinationContextDto? = null,
+    /** Null when names are wanted, so servers without this field still accept the request. */
+    @SerialName("place_names") val placeNames: Boolean? = null,
 ) {
     companion object {
         fun fromApi(value: ApiDestinationSuggestRequest) = DestinationSuggestRequestDto(
@@ -750,6 +752,7 @@ private data class DestinationSuggestRequestDto(
             query = value.query,
             sessionId = value.sessionId,
             revision = value.revision,
+            placeNames = value.placeNames.takeUnless { it },
             context = value.context.takeIf {
                 it.location != null || it.routeBounds != null
             }?.let { context ->
@@ -858,6 +861,8 @@ private data class AlongRouteSearchRequestDto(
     val route: AlongRouteContextDto?,
     @SerialName("page_cursor") val pageCursor: String?,
     @SerialName("full_search") val fullSearch: Boolean,
+    /** Null when names are wanted, so servers without this field still accept the request. */
+    @SerialName("place_names") val placeNames: Boolean? = null,
 ) {
     companion object {
         fun fromApi(value: ApiAlongRouteSearchRequest) = AlongRouteSearchRequestDto(
@@ -867,6 +872,7 @@ private data class AlongRouteSearchRequestDto(
             revision = value.revision,
             pageCursor = value.pageCursor,
             fullSearch = value.fullSearch,
+            placeNames = value.placeNames.takeUnless { it },
             route = value.route?.toDto(),
         )
     }
@@ -1912,11 +1918,7 @@ private fun DestinationResolveResponseDto.toApi(): ApiResolvedDestination {
     require(navigationTarget.mapLabel == "Destinazione selezionata")
     require(navigationTarget.providerRef == selection.providerRef)
     require(selection.fieldSources.values.all { it == "google_places_new" })
-    require(
-        selection.fieldSources.keys.containsAll(
-            setOf("formatted_address", "address_components", "location"),
-        ),
-    )
+    require("location" in selection.fieldSources)
     val selectionCoordinate = Coordinate(selection.location.latitude, selection.location.longitude)
     val navigationCoordinate = Coordinate(
         navigationTarget.location.latitude,

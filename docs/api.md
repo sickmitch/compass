@@ -120,6 +120,11 @@ uses provider rank for ties and places unknown distances last. `resolve` accepts
 session, revision, provider and
 `provider_ref`; it returns a text-capable `selection` plus a separate `navigation_target` containing
 only WGS84 `location`, optional Place ID and the literal map label `Destinazione selezionata`.
+`place_names: false` is accepted with `operation=text_search`. The server then asks Google only for Place IDs
+and coordinates: `title` is empty, `kind` is `unknown`, and `resolve` returns no address. The client shows
+each place with Places UI Kit ([ADR 0047](adr/0047-places-ui-kit.md)). `/places/search-along-route` accepts
+the same field. It defaults to `true`.
+
 `locate` accepts only `provider` and `provider_ref` and returns them with the current WGS84 `location`,
 without name or address. Clients use it to renew the expired coordinates of a favorite chosen from a
 search. Each call is a billable Place Details request.

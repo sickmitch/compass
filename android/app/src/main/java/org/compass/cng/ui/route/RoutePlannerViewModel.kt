@@ -1610,7 +1610,7 @@ class RoutePlannerViewModel(
                             it.routeRevision != alongRouteSearch.routeRevision
                     } != false)
                 ) return@launch
-                if (resolved.selection.formattedAddress == null) {
+                if (resolved.selection.formattedAddress == null && !suggestion.needsPlaceCard) {
                     mutableUiState.value = latest.copy(
                         operation = null,
                         pendingResolvedDestination = resolved,
@@ -1830,7 +1830,9 @@ class RoutePlannerViewModel(
     private fun applyResolvedDestination(resolved: ResolvedDestination) {
         val state = mutableUiState.value
         val coordinate = resolved.navigationTarget.location
+        // With Places UI Kit the app never receives the place's name, so it keeps the user's own words.
         val selectionLabel = resolved.selection.formattedAddress
+            ?: state.placeSearchQuery.trim().takeIf { state.pendingDestinationSuggestion?.needsPlaceCard == true }
             ?: "${coordinate.latitude.toCoordinateInput()}, ${coordinate.longitude.toCoordinateInput()}"
         mutableUiState.value = when (state.placeSearchTarget) {
             RouteEndpoint.ORIGIN -> state.copy(

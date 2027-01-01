@@ -69,6 +69,13 @@ class AlongRouteSearchRequest(StrictModel):
     route: RouteContextRequest | None = None
     page_cursor: str | None = Field(default=None, min_length=1, max_length=128)
     full_search: bool = False
+    place_names: bool = Field(
+        default=True,
+        description=(
+            "False asks Google only for Place IDs and coordinates: titles are empty and the client "
+            "shows each place with Places UI Kit."
+        ),
+    )
 
 
 class SuggestionResponse(StrictModel):
@@ -200,6 +207,7 @@ async def search_along_route(
                 language=payload.language,
                 page_cursor=payload.page_cursor,
                 full_search=payload.full_search,
+                place_names=payload.place_names,
                 route=None if route is None else _domain_route(route),
             ),
             routing_provider=routing_provider,

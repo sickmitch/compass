@@ -50,6 +50,7 @@ GOOGLE_PLACES_TEXT_SEARCH_FIELD_MASK = ",".join(
     )
 )
 GOOGLE_PLACES_LOCATION_FIELD_MASK = "id,location"
+GOOGLE_PLACES_TEXT_SEARCH_LOCATION_FIELD_MASK = "places.id,places.location"
 
 
 class GooglePlacesNewDestinationProvider:
@@ -179,7 +180,11 @@ class GooglePlacesNewDestinationProvider:
         response = await self._request(
             "POST",
             f"{self._base_url}/places:searchText",
-            field_mask=GOOGLE_PLACES_TEXT_SEARCH_FIELD_MASK,
+            field_mask=(
+                GOOGLE_PLACES_TEXT_SEARCH_FIELD_MASK
+                if request.place_names
+                else GOOGLE_PLACES_TEXT_SEARCH_LOCATION_FIELD_MASK
+            ),
             json=payload,
         )
         try:
@@ -199,7 +204,7 @@ class GooglePlacesNewDestinationProvider:
                 display = raw.get("displayName")
                 title = _localized_text(display)
                 address = _optional_text(raw.get("formattedAddress"))
-                if title is None:
+                if title is None and request.place_names:
                     title = _required_text(address, "Google place has no display text")
                 location = raw.get("location")
                 coordinate = _optional_coordinate(location)
@@ -214,7 +219,7 @@ class GooglePlacesNewDestinationProvider:
                         provider=self.provider_name,
                         provider_ref=place_id,
                         kind=_destination_kind(_text_set(raw.get("types", []))),
-                        title=title,
+                        title=title or "",
                         subtitle=address,
                         address_preview=address,
                         distance_meters=distance,

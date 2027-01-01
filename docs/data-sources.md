@@ -76,6 +76,9 @@ selection from MapLibre: only coordinates, Place ID and a neutral Compass label 
 navigation models. The operator must verify the Cloud billing-account address and set
 `GOOGLE_PLACES_CONTRACT_REGIME=eea`; an unverified or non-EEA profile cannot enable this boundary.
 
+An app built with a Places UI Kit key asks the server for Place IDs and coordinates only, and Google's own
+component shows names and addresses ([ADR 0047](adr/0047-places-ui-kit.md)). Without the key, names arrive as text.
+
 Google allows storing a Place ID without a time limit and coordinates for at most 30 consecutive days.
 Android applies this to everything it saves:
 

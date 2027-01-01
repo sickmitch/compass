@@ -256,7 +256,21 @@ internal fun DestinationSearchContent(
                 }
             }
         }
-        itemsIndexed(results, key = { _, result -> result.id }) { _, result ->
+        val (placeCards, textResults) = results.partition(DestinationSuggestion::needsPlaceCard)
+        if (placeCards.isNotEmpty()) {
+            // One item: a recycled card would load, and be billed, again on every scroll.
+            item(key = "place-cards") {
+                PlaceCards(
+                    results = placeCards,
+                    target = target,
+                    enabled = searchAvailable && !isBusy,
+                    canLoadMore = canLoadMore,
+                    onSelect = onSelect,
+                    onLoadMore = onLoadMore,
+                )
+            }
+        }
+        itemsIndexed(textResults, key = { _, result -> result.id }) { _, result ->
             Surface(
                 onClick = { onSelect(result) },
                 enabled = searchAvailable && !isBusy,
@@ -298,29 +312,7 @@ internal fun DestinationSearchContent(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
-                        val details = buildList {
-                            result.distanceMeters?.let { distance ->
-                                add("${formatDistance(distance.toDouble())} in linea d'aria")
-                            }
-                            result.marginalAddedDurationSeconds?.let { seconds ->
-                                add(
-                                    buildString {
-                                        append("Tempo aggiunto ")
-                                        append(formatAddedDuration(seconds))
-                                        if (result.withinTimeBudget == false) {
-                                            append(" · oltre il limite")
-                                        }
-                                    },
-                                )
-                            }
-                            if (
-                                target == RouteEndpoint.INTERMEDIATE_STOP &&
-                                result.searchIntent in setOf("specific", "ambiguous") &&
-                                result.withinTimeBudget == null
-                            ) {
-                                add("Deviazione da verificare nell'anteprima")
-                            }
-                        }
+                        val details = resultDetails(result, target)
                         if (details.isNotEmpty()) {
                             Text(
                                 details.joinToString(" · "),
@@ -337,7 +329,7 @@ internal fun DestinationSearchContent(
                 }
             }
         }
-        if (canLoadMore) {
+        if (canLoadMore && placeCards.isEmpty()) {
             item {
                 CompassOutlinedButton(
                     onClick = onLoadMore,
@@ -348,5 +340,29 @@ internal fun DestinationSearchContent(
                 }
             }
         }
+    }
+}
+
+internal fun resultDetails(result: DestinationSuggestion, target: RouteEndpoint): List<String> = buildList {
+    result.distanceMeters?.let { distance ->
+        add("${formatDistance(distance.toDouble())} in linea d'aria")
+    }
+    result.marginalAddedDurationSeconds?.let { seconds ->
+        add(
+            buildString {
+                append("Tempo aggiunto ")
+                append(formatAddedDuration(seconds))
+                if (result.withinTimeBudget == false) {
+                    append(" · oltre il limite")
+                }
+            },
+        )
+    }
+    if (
+        target == RouteEndpoint.INTERMEDIATE_STOP &&
+        result.searchIntent in setOf("specific", "ambiguous") &&
+        result.withinTimeBudget == null
+    ) {
+        add("Deviazione da verificare nell'anteprima")
     }
 }

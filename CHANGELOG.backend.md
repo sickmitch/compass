@@ -11,6 +11,10 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 - `POST /api/v1/destinations/locate` returns the current coordinates of a known Place ID, without name or
   address. The app needs it to renew favorites whose coordinates passed Google's 30-day limit.
+- The two search endpoints accept `place_names: false`: the server then asks Google only for Place IDs and
+  coordinates, and the app shows the names with Places UI Kit
+  ([ADR 0047](docs/adr/0047-places-ui-kit.md)). **Update the server before installing an app built with a
+  Places UI Kit key**: older servers reject the field.
 
 ### Changed
 

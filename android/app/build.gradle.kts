@@ -78,6 +78,8 @@ val compassMapAmbientCacheMb = providers.gradleProperty("COMPASS_MAP_AMBIENT_CAC
     .orElse("100")
     .get()
     .toLong()
+// A separate key, limited to this app and to Places UI Kit. Empty: the server sends names as text.
+val placesUiKitKey = providers.gradleProperty("COMPASS_PLACES_UI_KIT_KEY").orElse("").get().trim()
 val destinationSearchDebounceMs = providers.gradleProperty("DESTINATION_SEARCH_DEBOUNCE_MS")
     .orElse("800")
     .get()
@@ -135,6 +137,7 @@ android {
             "COMPASS_MAP_AMBIENT_CACHE_BYTES",
             "${compassMapAmbientCacheMb * 1024L * 1024L}L",
         )
+        buildConfigField("String", "PLACES_UI_KIT_KEY", placesUiKitKey.asBuildConfigString())
         buildConfigField("long", "DESTINATION_SEARCH_DEBOUNCE_MS", "${destinationSearchDebounceMs}L")
         buildConfigField("int", "DESTINATION_SEARCH_MIN_CHARS", "$destinationSearchMinChars")
     }
@@ -196,6 +199,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.core:core-ktx:1.19.0")
+    implementation("androidx.fragment:fragment-compose:1.9.2")
+    implementation("com.google.android.libraries.places:places:6.1.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")

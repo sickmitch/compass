@@ -35,6 +35,7 @@ class DestinationSuggestRequest:
     operation: DestinationSearchOperation = "autocomplete"
     language: str = "it"
     context: DestinationSearchContext = DestinationSearchContext()
+    place_names: bool = True
 
     def __post_init__(self) -> None:
         if not 1 <= len(self.query.strip()) <= 200:
@@ -43,6 +44,8 @@ class DestinationSuggestRequest:
             raise ValueError("destination session id is invalid")
         if self.revision < 0:
             raise ValueError("destination revision must not be negative")
+        if not self.place_names and self.operation != "text_search":
+            raise ValueError("only text search can omit place names")
 
 
 @dataclass(frozen=True, slots=True)

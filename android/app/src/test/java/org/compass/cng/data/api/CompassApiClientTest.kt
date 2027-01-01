@@ -508,6 +508,7 @@ class CompassApiClientTest {
         assertEquals("/api/v1/destinations/suggest", suggestRequest.path)
         val suggestJson = json.parseToJsonElement(suggestRequest.body.readUtf8()).jsonObject
         assertEquals("4", suggestJson.getValue("revision").jsonPrimitive.content)
+        assertFalse("place_names" in suggestJson)
         assertEquals(
             "DESTINATION_SEARCH",
             suggestJson.getValue("intent").jsonPrimitive.content,
@@ -624,6 +625,50 @@ class CompassApiClientTest {
         assertTrue(events.any { it.contains("legs=1 waypoints=0 time_policy=true") })
         assertTrue(events.any { it.contains("status=422 code=invalid_route_context") })
         assertFalse(events.any { it.contains("farmacia") || it.contains("45.0") })
+    }
+
+    @Test
+    fun asksForPlaceIdsWithoutNamesAndResolvesOnlyTheLocation() = runTest {
+        val session = "9b6c53a0-3e77-4c73-92cb-1cbb2fbd67da"
+        server.enqueue(
+            successResponse(
+                """
+                {"session_id":"$session","revision":1,"provider":"google_places_new","maximum_results":10,
+                 "results":[{"id":"google_places_new:a","provider":"google_places_new","provider_ref":"a",
+                  "kind":"unknown","title":"","subtitle":null,"address_preview":null,"distance_meters":12,
+                  "provider_rank":0,"requires_resolution":true,"attribution":"Google Maps"}]}
+                """.trimIndent(),
+            ),
+        )
+        server.enqueue(
+            successResponse(
+                """
+                {"session_id":"$session","revision":1,
+                 "selection":{"provider":"google_places_new","provider_ref":"a","formatted_address":null,
+                  "address_components":[],"normalized_address":{"street":null,"street_number":null,
+                  "locality":null,"province":null,"region":null,"postal_code":null,"country":null},
+                  "location":{"latitude":45.44,"longitude":10.99},"kind":"unknown",
+                  "resolution_status":"resolved","attribution":["Google Maps"],
+                  "field_sources":{"location":"google_places_new"}},
+                 "navigation_target":{"location":{"latitude":45.44,"longitude":10.99},
+                  "provider_ref":"a","map_label":"Destinazione selezionata"}}
+                """.trimIndent(),
+            ),
+        )
+
+        val result = client().suggestDestinations(
+            ApiDestinationSuggestRequest(
+                "farmacia", session, 1, "DESTINATION_SEARCH", "text_search", DestinationSearchContext(),
+                placeNames = false,
+            ),
+        ).results.single()
+        val resolved = client().resolveDestination(session, 1, result.provider, result.providerRef)
+
+        val body = json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("false", body.getValue("place_names").jsonPrimitive.content)
+        assertEquals("", result.title)
+        assertNull(resolved.formattedAddress)
+        assertEquals(Coordinate(45.44, 10.99), resolved.navigationCoordinate)
     }
 
     @Test

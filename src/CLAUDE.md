@@ -35,7 +35,7 @@ Verify a package's role in its source before relying on this map; update the map
 
 - Preserve compatible `/api/v1` contracts, strict schemas, documented units, explicit unknown states and machine-readable errors. Never expose internal exceptions. Keep checked-in `docs/openapi.json` synchronized through `scripts/export-openapi.py`.
 - Use Alembic for schema changes. Preserve historical migrations, spatial indexes, raw provenance and idempotent ingestion. Do not modify applied migrations or reset databases as a shortcut.
-- Destination and along-route search use existing configured provider boundaries; Google Places (New) is the production destination provider. Keep optional supported adapters separate from retired configurations. Respect attribution, storage and licensing restrictions; never embed provider credentials in Android.
+- Destination and along-route search use existing configured provider boundaries; Google Places (New) is the production destination provider. Keep optional supported adapters separate from retired configurations. Respect attribution, storage and licensing restrictions; never embed provider credentials in Android, except the restricted Places UI Kit key ([ADR 0047](../docs/adr/0047-places-ui-kit.md)).
 - Use bounded outbound requests, timeouts, appropriate retry/backoff, freshness rules, structured logs and correlation IDs. Separate liveness, readiness and source freshness. Do not log secrets, tokens or unnecessary location/personal data.
 
 ## Backend versions and releases
