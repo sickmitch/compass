@@ -135,6 +135,11 @@ private fun PlaceCard(placeId: String) {
     }
 }
 
+private val RPC_CODES = listOf(
+    "permission_denied", "invalid_argument", "unauthenticated", "failed_precondition", "not_found",
+    "resource_exhausted", "unimplemented", "deadline_exceeded", "unavailable", "internal",
+)
+
 /** Fixed labels for the app log: Google's message can contain the project number. */
 internal fun placeCardFailure(error: Exception): String {
     val message = generateSequence<Throwable>(error) { it.cause }.take(8)
@@ -146,10 +151,10 @@ internal fun placeCardFailure(error: Exception): String {
         "billing" in message -> "billing"
         "quota" in message || "resource_exhausted" in message -> "quota"
         "api key not valid" in message || "api key expired" in message -> "key_invalid"
-        "permission_denied" in message -> "permission_denied"
         "unavailable" in message || "unable to resolve host" in message -> "network"
         else -> "other"
     }
     val status = (error as? ApiException)?.statusCode?.toString() ?: "none"
-    return "class=${error.javaClass.simpleName} status=$status reason=$reason"
+    val rpc = RPC_CODES.firstOrNull { it in message } ?: "none"
+    return "class=${error.javaClass.simpleName} status=$status rpc=$rpc reason=$reason"
 }
