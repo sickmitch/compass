@@ -1,7 +1,7 @@
 from pathlib import Path
 
 SOURCE = Path(
-    "android/app/src/main/java/org/compass/cng/ui/route/ActiveNavigationScreen.kt"
+    "android/app/src/main/java/com/dromav/app/ui/route/ActiveNavigationScreen.kt"
 )
 
 
@@ -22,7 +22,7 @@ def test_compact_summary_has_no_internal_actions_and_map_toggle_remains_visible(
     )[0]
     assert "onOpenDetails" not in summary
     assert "onHide" not in summary
-    assert "CompassTextButton" not in summary
+    assert "DromavTextButton" not in summary
     assert '"Dettagli viaggio"' not in source
     assert "showTripSummary = !showTripSummary" in source
     controls = source.split("private fun MapModeControls(", 1)[1].split(

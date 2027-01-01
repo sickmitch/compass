@@ -101,12 +101,12 @@ jobs:
             # Source-inspection tests read these Kotlin sources and Android assets.
             # Keep this list in step with Android paths opened under tests/.
             'android/app/src/main/assets/*'
-            android/app/src/main/java/org/compass/cng/navigation/NavigationEngine.kt
-            android/app/src/main/java/org/compass/cng/navigation/NavigationForegroundService.kt
-            android/app/src/main/java/org/compass/cng/navigation/NavigationModels.kt
-            android/app/src/main/java/org/compass/cng/ui/route/ActiveNavigationScreen.kt
-            android/app/src/main/java/org/compass/cng/ui/route/CngCandidatePresentation.kt
-            android/app/src/main/java/org/compass/cng/ui/route/PlannerCngContent.kt
+            android/app/src/main/java/com/dromav/app/navigation/NavigationEngine.kt
+            android/app/src/main/java/com/dromav/app/navigation/NavigationForegroundService.kt
+            android/app/src/main/java/com/dromav/app/navigation/NavigationModels.kt
+            android/app/src/main/java/com/dromav/app/ui/route/ActiveNavigationScreen.kt
+            android/app/src/main/java/com/dromav/app/ui/route/CngCandidatePresentation.kt
+            android/app/src/main/java/com/dromav/app/ui/route/PlannerCngContent.kt
           )
           # shellcheck disable=SC2034 # read through the nameref in matches()
           postgis_paths=(

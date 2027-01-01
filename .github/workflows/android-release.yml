@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
     inputs:
       source:
-        description: Signed bridge, external signed draft asset, or compile and sign
+        description: External signed draft asset, or compile and sign
         required: true
         type: choice
-        options: [bridge, external-draft, build]
+        options: [external-draft, build]
 permissions:
   contents: read
 concurrency:

@@ -9,7 +9,7 @@ code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts
 [[ -s $apk && $(stat -c %s "$apk") -le 268435456 ]]
 sdk="${ANDROID_HOME:?}/build-tools/36.0.0"
 metadata=$("$sdk/aapt" dump badging "$apk")
-[[ ${metadata%%$'\n'*} == "package: name='org.compass.cng' versionCode='$code' versionName='$version' "* ]]
+[[ ${metadata%%$'\n'*} == "package: name='com.dromav.app' versionCode='$code' versionName='$version' "* ]]
 if grep -q '^application-debuggable' <<<"$metadata"; then exit 1; fi
 certs=$("$sdk/apksigner" verify --verbose --print-certs "$apk")
 signers=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<<"$certs")

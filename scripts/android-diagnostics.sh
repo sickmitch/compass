@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Read-only diagnostics for the selected device. Use ANDROID_SERIAL for multiple devices.
 set -euo pipefail
-package=org.compass.cng
+package=com.dromav.app
 case "${1:-release}" in
     release) ;;
     debug) package+=.debug ;;

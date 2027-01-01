@@ -6,11 +6,11 @@ useDefault = true
 [[allowlists]]
 description = "Persistent field identifier DOCUMENT_KEY"
 condition = "AND"
-paths = ['''android/app/src/main/java/org/compass/cng/data/favorite/SharedPreferencesFavoritePlaceRepository\.kt$''']
+paths = ['''android/app/src/main/java/com/dromav/app/data/favorite/SharedPreferencesFavoritePlaceRepository\.kt$''']
 regexes = ['''^favorite_places_v1$''']
 
 [[allowlists]]
 description = "Persistent field identifier VOICE_DEFAULT_KEY"
 condition = "AND"
-paths = ['''android/app/src/main/java/org/compass/cng/data/preferences/SharedPreferencesAppPreferencesRepository\.kt$''']
+paths = ['''android/app/src/main/java/com/dromav/app/data/preferences/SharedPreferencesAppPreferencesRepository\.kt$''']
 regexes = ['''^voice_guidance_default_v1$''']

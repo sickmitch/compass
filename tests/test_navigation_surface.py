@@ -1,6 +1,6 @@
 from pathlib import Path
 
-DRIVING_UI = Path("android/app/src/main/java/org/compass/cng/ui/route/ActiveNavigationScreen.kt")
+DRIVING_UI = Path("android/app/src/main/java/com/dromav/app/ui/route/ActiveNavigationScreen.kt")
 
 
 def test_driving_surface_contains_accessible_recalculation_indicator() -> None:
@@ -12,7 +12,7 @@ def test_driving_surface_contains_accessible_recalculation_indicator() -> None:
     assert 'text = "Ricalcolo rotta"' in content
 
 
-NAVIGATION_MODELS = Path("android/app/src/main/java/org/compass/cng/navigation/NavigationModels.kt")
+NAVIGATION_MODELS = Path("android/app/src/main/java/com/dromav/app/navigation/NavigationModels.kt")
 
 
 def test_driving_surface_has_first_class_cng_card() -> None:
@@ -49,19 +49,19 @@ def test_lifecycle_is_owned_by_navigation_state() -> None:
     assert "fuelStopProgress" in content
 
 
-ENGINE = Path("android/app/src/main/java/org/compass/cng/navigation/NavigationEngine.kt")
+ENGINE = Path("android/app/src/main/java/com/dromav/app/navigation/NavigationEngine.kt")
 
 
 SERVICE = Path(
-    "android/app/src/main/java/org/compass/cng/navigation/NavigationForegroundService.kt"
+    "android/app/src/main/java/com/dromav/app/navigation/NavigationForegroundService.kt"
 )
 
 
-CANDIDATE_UI = Path("android/app/src/main/java/org/compass/cng/ui/route/PlannerCngContent.kt")
+CANDIDATE_UI = Path("android/app/src/main/java/com/dromav/app/ui/route/PlannerCngContent.kt")
 
 
 CANDIDATE_PRESENTATION = Path(
-    "android/app/src/main/java/org/compass/cng/ui/route/CngCandidatePresentation.kt"
+    "android/app/src/main/java/com/dromav/app/ui/route/CngCandidatePresentation.kt"
 )
 
 
