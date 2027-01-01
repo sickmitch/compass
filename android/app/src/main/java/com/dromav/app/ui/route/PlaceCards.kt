@@ -1,5 +1,6 @@
 package com.dromav.app.ui.route
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,11 +25,15 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.withStarted
+import com.dromav.app.DromavApplication
 import com.dromav.app.R
 import com.dromav.app.domain.model.DestinationSuggestion
 import com.dromav.app.ui.theme.DromavButton
 import com.dromav.app.ui.theme.DromavOutlinedButton
+import com.google.android.gms.common.api.ApiException
+import com.google.android.libraries.places.api.model.Place
 import com.google.android.libraries.places.widget.PlaceDetailsCompactFragment
+import com.google.android.libraries.places.widget.PlaceLoadListener
 import com.google.android.libraries.places.widget.model.Orientation
 import kotlinx.coroutines.launch
 
@@ -117,6 +122,39 @@ private fun PlaceCard(placeId: String) {
         modifier = Modifier.fillMaxWidth().widthIn(max = 500.dp),
         arguments = arguments,
     ) { fragment ->
+        val diagnostics = (fragment.requireContext().applicationContext as? DromavApplication)?.container?.diagnostics
+        fragment.setPlaceLoadListener(object : PlaceLoadListener {
+            override fun onSuccess(place: Place) = Unit
+
+            override fun onFailure(e: Exception) {
+                Log.w("DromavPlaceCard", "place card failed", e)
+                diagnostics?.record("place_card_failed ${placeCardFailure(e)}")
+            }
+        })
         fragment.lifecycleScope.launch { fragment.withStarted { fragment.loadWithPlaceId(placeId) } }
     }
+}
+
+private val RPC_CODES = listOf(
+    "permission_denied", "invalid_argument", "unauthenticated", "failed_precondition", "not_found",
+    "resource_exhausted", "unimplemented", "deadline_exceeded", "unavailable", "internal",
+)
+
+/** Fixed labels for the app log: Google's message can contain the project number. */
+internal fun placeCardFailure(error: Exception): String {
+    val message = generateSequence<Throwable>(error) { it.cause }.take(8)
+        .joinToString(" ") { it.message.orEmpty() }.lowercase()
+    val reason = when {
+        "android client application" in message -> "android_app_blocked"
+        "requests to this api" in message -> "api_not_allowed_for_key"
+        "has not been used" in message || "is disabled" in message -> "api_not_enabled"
+        "billing" in message -> "billing"
+        "quota" in message || "resource_exhausted" in message -> "quota"
+        "api key not valid" in message || "api key expired" in message -> "key_invalid"
+        "unavailable" in message || "unable to resolve host" in message -> "network"
+        else -> "other"
+    }
+    val status = (error as? ApiException)?.statusCode?.toString() ?: "none"
+    val rpc = RPC_CODES.firstOrNull { it in message } ?: "none"
+    return "class=${error.javaClass.simpleName} status=$status rpc=$rpc reason=$reason"
 }
