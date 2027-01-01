@@ -13,9 +13,9 @@ and `revert` bump patch. Use a breaking marker only for a deliberate compatibili
 
 ## Compatibility
 
-| Component | Compatibility for backend 0.17.0 |
+| Component | Compatibility for backend 0.18.0 |
 | --- | --- |
-| Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. Android tags and signing remain independent. |
+| Android APKs | Existing clients retain their API URLs, authentication and response formats. The Info panel displays the server version from the existing liveness response. An APK built with a [Places UI Kit key](android.md#places-ui-kit-key) needs 0.18.0 or newer; before a rollback to 0.17.0, go back to an APK built without it. Android tags and signing remain independent. |
 | API contract | `/api/v1` remains the contract. The authenticated `GET /api/v1/system/version` returns only `backend_version` and `api_version`. Liveness retains its existing schema. |
 | Images | Use API and scheduler from the same backend release. The watchdog uses the scheduler image. ETL and Alembic run from the API image with their existing database roles. Published images target Linux amd64. |
 | Database | Revision `0008` is the Alembic head for this release ([gasoline and diesel](fuels-and-vehicles.md#migrazione-0008-benzina-e-gasolio)). An installation at `0007` must run it before the new ETL image starts; one at `0006` must follow the [fuel migration](fuels-and-vehicles.md#deploy-e-migrazione), which reaches the same head. Future releases must record the migration and rollback constraints. |
