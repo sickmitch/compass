@@ -102,4 +102,6 @@ else
         tag -a "$tag" -m "Compass backend $VERSION"
     git push origin "refs/tags/$tag"
 fi
+# Servers follow this branch, so update it only when the images are available.
+bash scripts/publish-host-branch.sh
 gh release create "$tag" --verify-tag --latest=false --title "Compass backend $VERSION" --notes-file "$notes"

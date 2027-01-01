@@ -16,7 +16,9 @@ folders. A host that only runs a router needed the same checkout.
   `deploy/compose.build.yaml`. The `compose.yaml` of the repository root adds them for development and CI.
 - **`docker_host/backend-version.env` repeats the version of the Python package**, which cannot read a file
   outside `src`. Release preparation writes both files; verification and a test reject a difference.
-- **Servers get the folder with a Git sparse checkout** of a release tag. No new archive or channel is needed.
+- **Servers clone the `docker-host` branch**, whose root is this folder. Each backend release adds one commit to it,
+  after its images are published, so `git pull` always fast-forwards. A sparse checkout of the release tag also
+  works, but needs more commands and nests the folder. Nobody edits the branch by hand.
 - The layout inside the folder is the one the scheduler and the watchdog already expect in `/workspace`.
 
 ## Consequences

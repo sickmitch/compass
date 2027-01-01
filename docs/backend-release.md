@@ -87,7 +87,7 @@ branch before preparing again.
 
 **A host that still uses a full checkout must first [move to the host folder](../docker_host/README.md#move-an-existing-first-host)**,
 which also installs 0.17.0. For later releases, put the [watchdog in maintenance](watchdog.md#maintenance-and-shutdown)
-and use this procedure from the host folder. Set `VERSION` to the release.
+and use this procedure from the host folder. Publication updates the `docker-host` branch, which servers clone.
 
 Use the existing Compose project, private `.env`, network and named volumes. Compose
 2.20 or newer supports the included service model. Keep the previous Git revision,
@@ -95,12 +95,11 @@ image references and database backup together. On the first cutover, record the
 currently running image IDs before replacing the containers:
 
 ```bash
-cd ~/docker/compass-host/docker_host
-VERSION=0.17.0
+cd ~/docker/docker_host
 git rev-parse HEAD
 docker inspect --format '{{.Name}} {{.Config.Image}} {{.Image}}' compass-api compass-scheduled-updates
-git fetch origin tag "backend/v$VERSION"
-git switch --detach "backend/v$VERSION"
+git pull --ff-only
+VERSION=$(sed -n 's/^COMPASS_BACKEND_VERSION=//p' backend-version.env)
 ```
 
 In the existing `.env`, remove any `COMPASS_IMAGE`, `COMPASS_BACKEND_VERSION` or
@@ -151,7 +150,7 @@ version endpoint reports `{"backend_version":"0.17.0","api_version":"v1"}`.
 ## Rollback
 
 Confirm that the live Alembic revision is compatible with the target release first.
-Restore the previous approved Git tag and both matching images, check their digests,
+[Select the previous release](../docker_host/README.md#update-or-go-back) and both matching images, check their digests,
 then run the same application-only Compose command. For the first cutover, return to
 the recorded pre-release Git revision and private configuration and use the recorded
 local images. Preserve volumes and scheduled job state. If reverting code requires

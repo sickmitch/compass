@@ -444,7 +444,12 @@ jobs:
             image=$("${compose[@]}" config --format json | jq -er --arg service "$service" '.services[$service].image')
             [[ $service != valkey ]] || docker pull --quiet "$image"
             echo "::group::Grype $service ($image)"
-            .security-tools/grype "docker:$image" --fail-on high || status=1
+            options=()
+            # Temporary: see the file for the reasons and remove both when Alpine has the fixes.
+            if [[ $service != pgbouncer && $(date -u +%F) < 2027-01-31 ]]; then
+              options=(--config .github/grype-alpine-exception.yaml)
+            fi
+            .security-tools/grype "docker:$image" --fail-on high "${options[@]}" || status=1
             echo "::endgroup::"
           done
           exit "$status"

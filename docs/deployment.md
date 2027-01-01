@@ -411,7 +411,7 @@ causes startup validation to fail. Keep the key only in the server `.env`; it is
 build setting. Recreate the API after changing the configuration:
 
 ```bash
-cd ~/docker/compass-host/docker_host
+cd ~/docker/docker_host
 docker compose up -d --force-recreate api
 ```
 

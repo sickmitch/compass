@@ -21,20 +21,33 @@ Compose 2.20 or newer, and Python 3 for the scripts.
 
 ## Get only this folder
 
-Run this on each host. The folder ends up in `~/docker/compass-host/docker_host`, and all commands in
-the guides start from there.
+The `docker-host` branch holds only these files and always matches the last backend release. Run this on
+each host. All commands in the guides start from `~/docker/docker_host`.
 
 ```bash
-git clone --filter=blob:none --no-checkout https://github.com/sickmitch/compass.git ~/docker/compass-host
-cd ~/docker/compass-host
-git sparse-checkout set --no-cone /docker_host/
-git switch --detach backend/v0.17.0
-cd docker_host
+git clone -b docker-host --single-branch https://github.com/sickmitch/compass.git ~/docker/docker_host
+cd ~/docker/docker_host
 ```
 
-`backend/v0.17.0` is the first release with this folder. For a later one, follow the
-[release procedure](https://github.com/sickmitch/compass/blob/main/docs/backend-release.md#deploy-an-approved-release)
-and use the same release on every host.
+Git ignores `.env`, `offline_assets/` and the token file, so they stay on the host.
+
+## Update or go back
+
+`git pull --ff-only` brings the files of the last release. The running containers do not change until you
+follow the
+[release procedure](https://github.com/sickmitch/compass/blob/main/docs/backend-release.md#deploy-an-approved-release).
+Use the same release on every host.
+
+Each release is one commit. To go back, find it, select it and deploy it with the same procedure, after
+checking that the database revision is compatible:
+
+```bash
+git log --oneline
+git switch --detach COMMIT
+```
+
+`git switch docker-host` returns to the last release. The branch starts from 0.17.0: for an older release use
+the full repository.
 
 ## Move an existing first host
 
@@ -69,7 +82,7 @@ docker compose --profile routing stop watchdog scheduled-updates
 **3. Start from the new folder:**
 
 ```bash
-cd ~/docker/compass-host/docker_host
+cd ~/docker/docker_host
 mv ~/docker/compass/offline_assets .
 docker compose --profile routing up -d --no-build --pull never --wait \
   db pgbouncer valkey valhalla valhalla-balancer api balancer scheduled-updates
