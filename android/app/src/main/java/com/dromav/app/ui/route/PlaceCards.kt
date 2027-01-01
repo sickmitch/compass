@@ -140,10 +140,15 @@ private val RPC_CODES = listOf(
     "resource_exhausted", "unimplemented", "deadline_exceeded", "unavailable", "internal",
 )
 
-/** Fixed labels for the app log: Google's message can contain the project number. */
+/** Link, API key, other long identifiers and project numbers in Google's message. */
+private val PRIVATE_DETAILS = Regex("""https?://\S+|AIza[\w-]*|[\w-]{24,}|\d{5,}""")
+
+/** Labels for the app log, and the text of Google without keys, links or project numbers. */
 internal fun placeCardFailure(error: Exception): String {
-    val message = generateSequence<Throwable>(error) { it.cause }.take(8)
-        .joinToString(" ") { it.message.orEmpty() }.lowercase()
+    val original = generateSequence<Throwable>(error) { it.cause }.take(8)
+        .mapNotNull { it.message }.distinct().joinToString(" ")
+    val message = original.lowercase()
+    val google = PRIVATE_DETAILS.replace(original, "#").replace(Regex("""\s+"""), " ").trim().take(130)
     val reason = when {
         "android client application" in message -> "android_app_blocked"
         "requests to this api" in message -> "api_not_allowed_for_key"
@@ -156,5 +161,5 @@ internal fun placeCardFailure(error: Exception): String {
     }
     val status = (error as? ApiException)?.statusCode?.toString() ?: "none"
     val rpc = RPC_CODES.firstOrNull { it in message } ?: "none"
-    return "class=${error.javaClass.simpleName} status=$status rpc=$rpc reason=$reason"
+    return "class=${error.javaClass.simpleName} status=$status rpc=$rpc reason=$reason google=\"$google\""
 }
