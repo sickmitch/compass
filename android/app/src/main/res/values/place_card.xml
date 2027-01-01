@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Colors of Theme.kt for the Places UI Kit card. Google's attribution colors stay unchanged. -->
+    <style name="Theme.Compass.PlaceCard" parent="PlacesMaterialTheme">
+        <item name="placesColorSurface">#FFFFFF</item>
+        <item name="placesColorOnSurface">#171D1A</item>
+        <item name="placesColorOnSurfaceVariant">#404943</item>
+        <item name="placesColorPrimary">#006C4C</item>
+        <item name="placesColorOutlineDecorative">#BFC9C2</item>
+    </style>
+</resources>

@@ -56,7 +56,10 @@ data class DestinationSuggestion(
     val insertionLegIndex: Int? = null,
     /** Set only for on-device results, which need no provider resolution. */
     val location: Coordinate? = null,
-)
+) {
+    /** The server sent only the Place ID: Places UI Kit shows name and address. */
+    val needsPlaceCard: Boolean get() = title.isBlank()
+}
 
 data class DestinationSuggestions(
     val sessionId: String,

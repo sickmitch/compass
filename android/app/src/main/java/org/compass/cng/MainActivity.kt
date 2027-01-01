@@ -28,7 +28,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.app.PictureInPictureParams
 import android.util.Rational
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -64,7 +64,7 @@ import org.compass.cng.ui.theme.LocalCompassDarkTheme
 import org.compass.cng.update.ClientUpdateDialog
 import org.compass.cng.update.ClientUpdateViewModel
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val clientUpdateViewModel: ClientUpdateViewModel by viewModels()
     private val routePlannerViewModel: RoutePlannerViewModel by viewModels {
         val application = application as CompassApplication

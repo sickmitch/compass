@@ -226,6 +226,12 @@
             ],
             "title": "Page Cursor"
           },
+          "place_names": {
+            "default": true,
+            "description": "False asks Google only for Place IDs and coordinates: titles are empty and the client shows each place with Places UI Kit.",
+            "title": "Place Names",
+            "type": "boolean"
+          },
           "query": {
             "maxLength": 200,
             "minLength": 1,
@@ -1685,6 +1691,12 @@
             ],
             "title": "Operation",
             "type": "string"
+          },
+          "place_names": {
+            "default": true,
+            "description": "False asks Google only for Place IDs and coordinates: titles are empty and the client shows each place with Places UI Kit.",
+            "title": "Place Names",
+            "type": "boolean"
           },
           "query": {
             "maxLength": 200,

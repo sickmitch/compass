@@ -87,6 +87,8 @@ class HttpRoutingRepository(
     private val apiClient: CompassApiClient,
     private val placeSearchCache: PlaceSearchCache = NoOpPlaceSearchCache,
     private val eventLogger: (String) -> Unit = {},
+    /** False when Places UI Kit shows the results: the server then reads only Place IDs and coordinates. */
+    private val placeNames: Boolean = true,
 ) : RoutingRepository {
     override suspend fun nearestFuelStations(position: Coordinate, allowHighways: Boolean, count: Int):
         List<org.compass.cng.domain.model.NearbyFuelStation> = mapFailures {
@@ -127,6 +129,7 @@ class HttpRoutingRepository(
                 route = request.route,
                 pageCursor = request.pageCursor,
                 fullSearch = request.fullSearch,
+                placeNames = placeNames,
             ),
         )
         AlongRouteSearchResults(
@@ -179,6 +182,7 @@ class HttpRoutingRepository(
                 intent = request.intent.name,
                 operation = request.operation.name.lowercase(),
                 context = request.context,
+                placeNames = placeNames,
             ),
         )
         DestinationSuggestions(

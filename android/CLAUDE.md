@@ -36,7 +36,7 @@ Prefer adding new behavior in a focused new class or file over growing these fur
 - Maintain offline boundaries: visual map cache is not a routing graph; compatible installed Valhalla packages support only their actual geographic coverage and supported costing. Preserve safe subscription updates, atomic activation and failure recovery. Do not claim offline search or fresh CNG planning when the required data/provider is unavailable.
 - Enforcement inventory is not warning eligibility. Preserve current association/graph identity, direction and competing-road checks, explicit uncertainty and passage deduplication. Never issue directional alerts from proximity alone.
 - Offline speech input remains on-device; reuse existing search and favorite flows, pinned model integrity and explicit user confirmation. Do not upload audio or silently substitute a cloud speech service.
-- Never send widget placement or colors as backend policy: Android owns presentation and device state. Never embed provider credentials in the app.
+- Never send widget placement or colors as backend policy: Android owns presentation and device state. Never embed provider credentials in the app, except the restricted Places UI Kit key of [ADR 0047](../docs/adr/0047-places-ui-kit.md), which comes from the build and never from Git.
 
 ## APK signing, updates and release
 

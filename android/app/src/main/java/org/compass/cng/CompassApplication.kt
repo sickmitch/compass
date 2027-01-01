@@ -3,7 +3,9 @@ package org.compass.cng
 import android.app.Application
 import android.os.Build
 import android.util.Log
+import com.google.android.libraries.places.api.Places
 import java.io.File
+import java.util.Locale
 import org.compass.cng.offline.OFFLINE_PROCESS_SUFFIX
 import org.compass.cng.di.AppContainer
 import org.maplibre.android.MapLibre
@@ -31,6 +33,9 @@ class CompassApplication : Application() {
                 }
             },
         )
+        if (BuildConfig.PLACES_UI_KIT_KEY.isNotEmpty()) {
+            Places.initializeWithNewPlacesApiEnabled(this, BuildConfig.PLACES_UI_KIT_KEY, Locale.ITALY)
+        }
         container = AppContainer(this)
         org.compass.cng.offline.OfflineUpdateJobService.schedule(this, container.offlineAssets)
         org.compass.cng.data.favorite.FavoriteExpiryJobService.schedule(this)

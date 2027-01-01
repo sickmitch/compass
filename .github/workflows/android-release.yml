@@ -27,6 +27,7 @@ jobs:
           ORG_GRADLE_PROJECT_COMPASS_API_BASE_URL: ${{ vars.COMPASS_API_BASE_URL }}
           ORG_GRADLE_PROJECT_COMPASS_OIDC_ISSUER: ${{ vars.COMPASS_OIDC_ISSUER }}
           ORG_GRADLE_PROJECT_COMPASS_OIDC_CLIENT_ID: ${{ vars.COMPASS_OIDC_CLIENT_ID }}
+          ORG_GRADLE_PROJECT_COMPASS_PLACES_UI_KIT_KEY: ${{ secrets.COMPASS_PLACES_UI_KIT_KEY }}
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865"

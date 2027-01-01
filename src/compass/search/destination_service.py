@@ -16,6 +16,7 @@ from compass.search.destination_domain import (
     DestinationSuggestion,
     DestinationSuggestRequest,
     NavigationTarget,
+    NormalizedAddress,
     ResolvedDestinationSelection,
     StaleDestinationSelectionError,
 )
@@ -35,6 +36,7 @@ class _SearchSession:
     operation: DestinationSearchOperation = "autocomplete"
     suggestions: tuple[DestinationSuggestion, ...] | None = None
     concluded: bool = False
+    place_names: bool = True
     selections: dict[str, ResolvedDestinationSelection] = field(default_factory=dict)
 
 
@@ -141,7 +143,9 @@ class DestinationSearchService:
             if request.revision < session.revision:
                 raise StaleDestinationSelectionError("search revision is stale")
             if request.revision == session.revision:
-                if (query, request.operation) != (session.query, session.operation):
+                if (query, request.operation, request.place_names) != (
+                    session.query, session.operation, session.place_names
+                ):
                     raise StaleDestinationSelectionError("revision was reused for another query")
                 if session.suggestions is not None:
                     return session.suggestions
@@ -150,6 +154,7 @@ class DestinationSearchService:
                 session.revision = request.revision
                 session.query = query
                 session.operation = request.operation
+                session.place_names = request.place_names
                 session.language = request.language
                 session.suggestions = None
                 record.value = _SESSION.dump_json(session)
@@ -274,7 +279,9 @@ class DestinationSearchService:
                         provider_ref,
                         session.language,
                         session.provider_token if session.operation == "autocomplete" else None,
-                    ),
+                    )
+                    if session.place_names
+                    else self._resolve_location(provider, provider_ref),
                 )
                 self.metrics.resolve_requests += 1
         if selection is None:
@@ -322,6 +329,23 @@ class DestinationSearchService:
                 return await self._providers[provider].locate(provider_ref)
         finally:
             self.metrics.resolve_latency_ms_total += round((time.monotonic() - started) * 1_000)
+
+    async def _resolve_location(
+        self, provider: str, provider_ref: str
+    ) -> ResolvedDestinationSelection:
+        """Resolve without reading names or addresses, for clients that show Places UI Kit."""
+        target = await self._locate_provider(provider, provider_ref)
+        return ResolvedDestinationSelection(
+            provider=provider,
+            provider_ref=target.provider_ref or provider_ref,
+            formatted_address=None,
+            address_components=(),
+            normalized_address=NormalizedAddress(),
+            coordinate=target.coordinate,
+            kind="unknown",
+            attribution=("Google Maps",),
+            field_sources=(("location", provider),),
+        )
 
     async def _resolve_provider(
         self,

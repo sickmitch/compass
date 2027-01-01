@@ -93,6 +93,24 @@ Release assembly produces an unsigned APK under `app/build/outputs/apk/release/`
 
 ## Backend and map configuration
 
+### Places UI Kit key
+
+Without `COMPASS_PLACES_UI_KIT_KEY` the app shows search results as text. With it, Google's component shows them
+([ADR 0047](adr/0047-places-ui-kit.md)). Update the server first: versions up to 0.17.0 reject these searches.
+
+1. In the Google Cloud project that the server uses, enable **Places UI Kit**.
+2. Create a new API key. Do not reuse the server key.
+3. Under **Application restrictions** choose **Android apps** and add package `org.compass.cng` with the SHA-1 of the
+   signing certificate. `apksigner verify --print-certs <published APK>` prints it. With Play App Signing, add also the
+   certificate shown in Play Console.
+4. Under **API restrictions** allow only **Places UI Kit**. Set a daily quota for that API.
+5. Save the key as the repository secret `COMPASS_PLACES_UI_KIT_KEY`. The release workflow passes it to the build.
+   Never commit it.
+
+Anyone can extract this key from the APK; the restrictions and the quota protect it. Debug builds have the package
+`org.compass.cng.debug` and another certificate, so they need their own key:
+`-PCOMPASS_PLACES_UI_KIT_KEY=...`.
+
 Set COMPASS_API_BASE_URL (final HTTPS API with trailing slash), COMPASS_OIDC_ISSUER and COMPASS_OIDC_CLIENT_ID when building the production release. The compiled client opens the system browser to sign in to Keycloak. See [production deployment](../SECURITY_DEPLOYMENT.md) for callback registration and device acceptance.
 
 The app defaults to the bundled `asset://compass-day.json` and `asset://compass-night.json` styles.

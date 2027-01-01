@@ -11,6 +11,7 @@ data class ApiDestinationSuggestRequest(
     val intent: String,
     val operation: String,
     val context: DestinationSearchContext,
+    val placeNames: Boolean = true,
 )
 
 data class ApiAlongRouteSearchRequest(
@@ -20,6 +21,7 @@ data class ApiAlongRouteSearchRequest(
     val route: AlongRouteContext?,
     val pageCursor: String?,
     val fullSearch: Boolean,
+    val placeNames: Boolean = true,
 )
 
 data class ApiAlongRouteSearchResults(

@@ -55,6 +55,13 @@ class DestinationSuggestRequest(StrictModel):
     revision: int = Field(ge=0)
     language: str = Field(default="it", pattern=r"^[a-z]{2}$")
     context: DestinationContextRequest | None = None
+    place_names: bool = Field(
+        default=True,
+        description=(
+            "False asks Google only for Place IDs and coordinates: titles are empty and the client "
+            "shows each place with Places UI Kit."
+        ),
+    )
 
 
 class DestinationSuggestionResponse(StrictModel):
@@ -213,6 +220,7 @@ async def destination_suggest(
                 intent=payload.intent,
                 operation=payload.operation,
                 language=payload.language,
+                place_names=payload.place_names,
                 context=DestinationSearchContext(
                     location=(
                         None

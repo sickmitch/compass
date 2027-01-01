@@ -280,6 +280,60 @@ def test_explicit_search_uses_text_search_and_orders_locations_without_session_t
     assert "sessionToken" not in details_request.url.params
 
 
+def test_search_without_place_names_reads_and_resolves_only_ids_and_coordinates() -> None:
+    masks: list[str] = []
+    place = {"id": "near", "location": {"latitude": 45.439, "longitude": 10.992}}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        masks.append(request.headers["X-Goog-FieldMask"])
+        searching = request.url.path.endswith("places:searchText")
+        return httpx.Response(200, json={"places": [place]} if searching else place)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = GooglePlacesNewDestinationProvider(
+                base_url="https://places.googleapis.com/v1",
+                api_key="secret",
+                timeout_seconds=2,
+                client=client,
+            )
+            service = DestinationSearchService(providers=(provider,))
+            session = str(uuid4())
+            results = await service.suggest(
+                "driver",
+                DestinationSuggestRequest(
+                    query="farmacia",
+                    session_id=session,
+                    revision=1,
+                    intent="DESTINATION_SEARCH",
+                    operation="text_search",
+                    place_names=False,
+                ),
+            )
+            resolved = await service.resolve(
+                owner="driver",
+                session_id=session,
+                revision=1,
+                provider="google_places_new",
+                provider_ref="near",
+            )
+            return results, resolved
+
+    results, (selection, target) = asyncio.run(run())
+    assert masks == ["places.id,places.location", "id,location"]
+    assert (results[0].title, results[0].subtitle, results[0].kind) == ("", None, "unknown")
+    assert selection.formatted_address is None
+    assert target.coordinate == Coordinate(45.439, 10.992)
+    with pytest.raises(ValueError):
+        DestinationSuggestRequest(
+            query="farmacia",
+            session_id=str(uuid4()),
+            revision=1,
+            intent="DESTINATION_SEARCH",
+            place_names=False,
+        )
+
+
 def test_google_details_resolves_selected_id_and_components_by_type() -> None:
     captured: list[httpx.Request] = []
 

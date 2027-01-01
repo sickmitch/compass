@@ -100,6 +100,7 @@ class AppContainer(context: Context) {
     private val remoteRoutingRepository: RoutingRepository = HttpRoutingRepository(
         apiClient,
         eventLogger = { event -> Log.i(COMPASS_API_LOG_TAG, event) },
+        placeNames = org.compass.cng.BuildConfig.PLACES_UI_KIT_KEY.isEmpty(),
     )
     val routingRepository: RoutingRepository = org.compass.cng.offline.OfflinePlanningRepository(
         remoteRoutingRepository, offlineRouting, backendAvailability, diagnostics::record,
