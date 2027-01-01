@@ -151,7 +151,7 @@ internal fun placeCardFailure(error: Exception): String {
     val google = PRIVATE_DETAILS.replace(original, "#").replace(Regex("""\s+"""), " ").trim().take(130)
     val reason = when {
         "android client application" in message -> "android_app_blocked"
-        "requests to this api" in message -> "api_not_allowed_for_key"
+        "requests to this api" in message || "not authorized to use this service" in message -> "api_not_allowed_for_key"
         "has not been used" in message || "is disabled" in message -> "api_not_enabled"
         "billing" in message -> "billing"
         "quota" in message || "resource_exhausted" in message -> "quota"
