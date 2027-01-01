@@ -107,6 +107,10 @@ Without `COMPASS_PLACES_UI_KIT_KEY` the app shows search results as text. With i
 5. Save the key as the repository secret `COMPASS_PLACES_UI_KIT_KEY`. The release workflow passes it to the build.
    Never commit it.
 
+When the cards do not load, **Settings → Diagnostics → Copy log** has a `place_card_failed` line with Google's reason.
+"This API key is not authorized to use this service" means that the key in the APK does not allow Places UI Kit, or that
+the secret holds another key. To tell which key an APK contains without showing it, compare hashes of the key.
+
 Anyone can extract this key from the APK; the restrictions and the quota protect it. Debug builds have the package
 `com.dromav.app.debug` and another certificate, so they need their own key:
 `-PCOMPASS_PLACES_UI_KIT_KEY=...`.
