@@ -105,6 +105,7 @@ class CompassApiClient(
     private val placeSearchUrl: HttpUrl get() = resolve("api/v1/places/search")
     private val destinationSuggestUrl: HttpUrl get() = resolve("api/v1/destinations/suggest")
     private val destinationResolveUrl: HttpUrl get() = resolve("api/v1/destinations/resolve")
+    private val destinationLocateUrl: HttpUrl get() = resolve("api/v1/destinations/locate")
     private val alongRouteSearchUrl: HttpUrl
         get() = resolve("api/v1/places/search-along-route")
     private val alongRouteResolveUrl: HttpUrl
@@ -249,6 +250,18 @@ class CompassApiClient(
                 DestinationResolveRequestDto(sessionId, revision, provider, providerRef),
             ),
         ).toApi()
+    } catch (error: IllegalArgumentException) {
+        throw ApiClientException.InvalidResponse(error)
+    }
+
+    suspend fun locatePlace(placeId: String): Pair<String, Coordinate> = try {
+        post<DestinationLocateResponseDto>(
+            destinationLocateUrl,
+            json.encodeToString(DestinationLocateRequestDto("google_places_new", placeId)),
+        ).let {
+            require(it.provider == "google_places_new" && it.providerRef.isNotBlank())
+            it.providerRef to Coordinate(it.location.latitude, it.location.longitude)
+        }
     } catch (error: IllegalArgumentException) {
         throw ApiClientException.InvalidResponse(error)
     }
@@ -812,6 +825,19 @@ private data class DestinationResolveRequestDto(
     val revision: Int,
     val provider: String,
     @SerialName("provider_ref") val providerRef: String,
+)
+
+@Serializable
+private data class DestinationLocateRequestDto(
+    val provider: String,
+    @SerialName("provider_ref") val providerRef: String,
+)
+
+@Serializable
+private data class DestinationLocateResponseDto(
+    val provider: String,
+    @SerialName("provider_ref") val providerRef: String,
+    val location: CoordinateDto,
 )
 
 @Serializable

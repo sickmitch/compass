@@ -481,6 +481,8 @@ fun RoutePlannerScreen(
                         directRoute = requireNotNull(state.baseRoute),
                         candidateRoute = requireNotNull(state.pendingIntermediateStopsRoute),
                         highlightedStop = requireNotNull(state.pendingIntermediateStopCoordinate),
+                        nameInput = state.intermediateStopNameInput,
+                        onNameChanged = viewModel::updateIntermediateStopName,
                         onChoose = viewModel::chooseIntermediateStop,
                         onChange = viewModel::navigateBack,
                     )
@@ -868,6 +870,14 @@ private fun PlannerFavorites(
     viewModel: RoutePlannerViewModel,
     selectionEnabled: Boolean,
 ) {
+    state.favoriteOriginQuestion?.let { place ->
+        FavoriteOriginDialog(
+            placeName = place.name,
+            onFromSearch = { viewModel.answerFavoriteOrigin(fromSearch = true) },
+            onOwnPoint = { viewModel.answerFavoriteOrigin(fromSearch = false) },
+            onDismiss = viewModel::dismissFavoriteOrigin,
+        )
+    }
     FavoritePlacesContent(
         target = state.favoritePlaceTarget,
         places = state.favoritePlaces,
@@ -1003,7 +1013,8 @@ private fun FavoritePlacesContent(
                     }
                 }
                 Text(
-                    "Sul telefono vengono salvati solo il nome scelto e le coordinate.",
+                    "Sul telefono vengono salvati il nome scelto e le coordinate. Se il luogo viene da una ricerca " +
+                        "Google, le coordinate si cancellano entro 30 giorni e si aggiornano quando lo usi.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1036,7 +1047,8 @@ private fun FavoritePlaceRow(
         headlineContent = { Text(place.name, fontWeight = FontWeight.SemiBold) },
         supportingContent = {
             Text(
-                "%.6f, %.6f".format(Locale.US, place.location.latitude, place.location.longitude),
+                place.location?.let { "%.6f, %.6f".format(Locale.US, it.latitude, it.longitude) }
+                    ?: "Posizione da aggiornare",
             )
         },
         trailingContent = {

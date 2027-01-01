@@ -1478,6 +1478,52 @@
         "title": "DestinationContextRequest",
         "type": "object"
       },
+      "DestinationLocateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "const": "google_places_new",
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_ref": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Provider Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "provider_ref"
+        ],
+        "title": "DestinationLocateRequest",
+        "type": "object"
+      },
+      "DestinationLocateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/SearchCoordinateResponse"
+          },
+          "provider": {
+            "const": "google_places_new",
+            "title": "Provider",
+            "type": "string"
+          },
+          "provider_ref": {
+            "title": "Provider Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "provider_ref",
+          "location"
+        ],
+        "title": "DestinationLocateResponse",
+        "type": "object"
+      },
       "DestinationResolveRequest": {
         "additionalProperties": false,
         "properties": {
@@ -8336,6 +8382,106 @@
         "summary": "Data Freshness",
         "tags": [
           "operations"
+        ]
+      }
+    },
+    "/api/v1/destinations/locate": {
+      "post": {
+        "description": "Current coordinate of a stored Place ID: clients may keep coordinates only for 30 days.",
+        "operationId": "destination_locate_api_v1_destinations_locate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DestinationLocateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DestinationLocateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid Compass API credentials."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "OptionalHTTPBasic": []
+          },
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Destination Locate",
+        "tags": [
+          "place-search"
         ]
       }
     },

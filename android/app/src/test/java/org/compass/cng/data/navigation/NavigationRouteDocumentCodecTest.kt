@@ -61,6 +61,10 @@ class NavigationRouteDocumentCodecTest {
             ))
         val cached = CachedNavigationRoute(route, 1_725_000_000_000, navigationWasActive = true)
         assertEquals(cached, codec.decode(codec.encode(cached)))
+        // Older versions could save a Google name here, so their label is not trusted.
+        val older = codec.encode(cached).replace(",\"ownLabel\":true", "")
+        assertEquals("Tappa intermedia",
+            requireNotNull(codec.decode(older)).route.intermediateStops.single().mapLabel)
     }
 
     @Test

@@ -102,11 +102,12 @@ warning without credentials. Because Google can influence ordering, these respon
 `cacheable=false`; Google text, coordinates and identifiers are never returned or stored.
 
 The endpoint above is retained for the dormant legacy adapter. The Android destination
-flow uses the two authenticated endpoints below while `GEOCODING_PROVIDER=none`.
+flow uses the authenticated endpoints below while `GEOCODING_PROVIDER=none`.
 
 ```http
 POST /api/v1/destinations/suggest
 POST /api/v1/destinations/resolve
+POST /api/v1/destinations/locate
 GET /api/v1/destinations/metrics
 ```
 
@@ -119,6 +120,9 @@ uses provider rank for ties and places unknown distances last. `resolve` accepts
 session, revision, provider and
 `provider_ref`; it returns a text-capable `selection` plus a separate `navigation_target` containing
 only WGS84 `location`, optional Place ID and the literal map label `Destinazione selezionata`.
+`locate` accepts only `provider` and `provider_ref` and returns them with the current WGS84 `location`,
+without name or address. Clients use it to renew the expired coordinates of a favorite chosen from a
+search. Each call is a billable Place Details request.
 Errors distinguish `rate_limited`, `place_not_found`, `destination_unresolvable`, `stale_selection`,
 `search_provider_error` and `search_unavailable`.
 

@@ -178,6 +178,9 @@ data class RoutePlannerUiState(
     val favoritePlaceNameInput: String = "",
     val editingFavoritePlaceId: String? = null,
     val favoriteDraftCoordinate: Coordinate? = null,
+    /** Favorite whose origin the user has to confirm before using it. */
+    val favoriteOriginQuestion: FavoritePlace? = null,
+    val intermediateStopNameInput: String = "",
     val routeInputsDirty: Boolean = true,
     val placeSearchTarget: RouteEndpoint = RouteEndpoint.DESTINATION,
     val placeSearchIntent: DestinationSearchIntent = DestinationSearchIntent.DESTINATION_SEARCH,

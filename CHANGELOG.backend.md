@@ -7,6 +7,11 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+### Added
+
+- `POST /api/v1/destinations/locate` returns the current coordinates of a known Place ID, without name or
+  address. The app needs it to renew favorites whose coordinates passed Google's 30-day limit.
+
 ### Changed
 
 - The license is now AGPL-3.0-only instead of GPL-3.0-only. Anyone who lets people use a modified backend

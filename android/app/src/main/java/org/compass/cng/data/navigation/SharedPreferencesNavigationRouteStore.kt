@@ -33,6 +33,7 @@ import org.compass.cng.navigation.NavigationLocationMode
 import org.compass.cng.navigation.NavigationPosition
 import org.compass.cng.navigation.NavigationProgressSnapshot
 import org.compass.cng.navigation.NavigationReserveTank
+import org.compass.cng.domain.favorite.MAX_PROVIDER_COORDINATE_AGE_MILLIS
 import org.compass.cng.navigation.NavigationRoute
 import org.compass.cng.navigation.NavigationRouteStore
 
@@ -46,7 +47,13 @@ class SharedPreferencesNavigationRouteStore internal constructor(
         Context.MODE_PRIVATE,
     )
 
-    override fun load(): CachedNavigationRoute? = codec.decode(preferences.getString(ROUTE_KEY, null))
+    /** A route may contain Google coordinates, so it is deleted when those would expire. */
+    override fun load(): CachedNavigationRoute? {
+        val cached = codec.decode(preferences.getString(ROUTE_KEY, null)) ?: return null
+        if (clock() - cached.cachedAtEpochMillis < MAX_PROVIDER_COORDINATE_AGE_MILLIS) return cached
+        clear()
+        return null
+    }
 
     override fun save(
         route: NavigationRoute,
@@ -507,14 +514,19 @@ private data class StoredIntermediateStop(
     val sequence: Int,
     val location: StoredCoordinate,
     val mapLabel: String = "Tappa intermedia",
+    /** False in routes saved up to 0.44.0, whose label could be a name received from Google. */
+    val ownLabel: Boolean = false,
 ) {
-    fun toDomain() = NavigationIntermediateStop(sequence, location.toDomain(), mapLabel)
+    fun toDomain() = NavigationIntermediateStop(
+        sequence, location.toDomain(), if (ownLabel) mapLabel else "Tappa intermedia",
+    )
 
     companion object {
         fun fromDomain(value: NavigationIntermediateStop) = StoredIntermediateStop(
             value.sequence,
             StoredCoordinate.fromDomain(value.location),
             value.mapLabel,
+            ownLabel = true,
         )
     }
 }

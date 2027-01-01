@@ -33,6 +33,7 @@ class CompassApplication : Application() {
         )
         container = AppContainer(this)
         org.compass.cng.offline.OfflineUpdateJobService.schedule(this, container.offlineAssets)
+        org.compass.cng.data.favorite.FavoriteExpiryJobService.schedule(this)
     }
 
     private companion object {

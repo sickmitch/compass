@@ -15,6 +15,7 @@ from compass.search.destination_domain import (
     DestinationSuggestion,
     DestinationSuggestRequest,
     DestinationUnresolvableError,
+    NavigationTarget,
     NormalizedAddress,
     ResolvedDestinationSelection,
 )
@@ -48,6 +49,7 @@ GOOGLE_PLACES_TEXT_SEARCH_FIELD_MASK = ",".join(
         "places.attributions",
     )
 )
+GOOGLE_PLACES_LOCATION_FIELD_MASK = "id,location"
 
 
 class GooglePlacesNewDestinationProvider:
@@ -230,13 +232,7 @@ class GooglePlacesNewDestinationProvider:
         language: str,
         provider_session_token: str | None,
     ) -> ResolvedDestinationSelection:
-        if (
-            not provider_ref
-            or len(provider_ref) > 512
-            or any(ord(character) < 32 for character in provider_ref)
-        ):
-            raise DestinationProviderError("Google Place ID is invalid")
-        url = f"{self._base_url}/places/{quote(provider_ref, safe='')}"
+        url = self._place_url(provider_ref)
         response = await self._request(
             "GET",
             url,
@@ -255,19 +251,7 @@ class GooglePlacesNewDestinationProvider:
             body = response.json()
             if not isinstance(body, Mapping):
                 raise TypeError("Google Place Details must be an object")
-            location = body.get("location")
-            if not isinstance(location, Mapping):
-                raise DestinationUnresolvableError("Google Place has no coordinate")
-            latitude = float(location["latitude"])
-            longitude = float(location["longitude"])
-            if (
-                not isfinite(latitude)
-                or not isfinite(longitude)
-                or not -90 <= latitude <= 90
-                or not -180 <= longitude <= 180
-            ):
-                raise DestinationUnresolvableError("Google Place coordinate is invalid")
-            coordinate = Coordinate(latitude, longitude)
+            coordinate = _place_coordinate(body)
             components = _resolved_address_components(body.get("addressComponents"))
             raw_types = body.get("types", [])
             types = _text_set(raw_types)
@@ -293,6 +277,33 @@ class GooglePlacesNewDestinationProvider:
             raise
         except (KeyError, TypeError, ValueError) as error:
             raise DestinationUnresolvableError("Google Place Details is incomplete") from error
+
+    async def locate(self, provider_ref: str) -> NavigationTarget:
+        """Read only the ID and coordinate; Google may answer with a newer Place ID."""
+        response = await self._request(
+            "GET",
+            self._place_url(provider_ref),
+            field_mask=GOOGLE_PLACES_LOCATION_FIELD_MASK,
+        )
+        try:
+            body = response.json()
+            if not isinstance(body, Mapping):
+                raise TypeError("Google Place Details must be an object")
+            return NavigationTarget(
+                coordinate=_place_coordinate(body),
+                provider_ref=_required_text(body.get("id"), "Google Place has no id"),
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise DestinationUnresolvableError("Google Place Details is incomplete") from error
+
+    def _place_url(self, provider_ref: str) -> str:
+        if (
+            not provider_ref
+            or len(provider_ref) > 512
+            or any(ord(character) < 32 for character in provider_ref)
+        ):
+            raise DestinationProviderError("Google Place ID is invalid")
+        return f"{self._base_url}/places/{quote(provider_ref, safe='')}"
 
     async def _request(
         self,
@@ -334,6 +345,22 @@ class GooglePlacesNewDestinationProvider:
                 f"Google Places rejected the request with HTTP {response.status_code}"
             )
         return response
+
+
+def _place_coordinate(body: Mapping[str, Any]) -> Coordinate:
+    location = body.get("location")
+    if not isinstance(location, Mapping):
+        raise DestinationUnresolvableError("Google Place has no coordinate")
+    latitude = float(location["latitude"])
+    longitude = float(location["longitude"])
+    if (
+        not isfinite(latitude)
+        or not isfinite(longitude)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
+    ):
+        raise DestinationUnresolvableError("Google Place coordinate is invalid")
+    return Coordinate(latitude, longitude)
 
 
 def _prediction(value: Any) -> Mapping[str, Any] | None:

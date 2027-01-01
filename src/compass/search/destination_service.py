@@ -12,6 +12,7 @@ from compass.search.destination_domain import (
     DestinationRateLimitedError,
     DestinationSearchOperation,
     DestinationSearchProvider,
+    DestinationSearchUnavailableError,
     DestinationSuggestion,
     DestinationSuggestRequest,
     NavigationTarget,
@@ -298,6 +299,29 @@ class DestinationSearchService:
             coordinate=selection.coordinate,
             provider_ref=selection.provider_ref,
         )
+
+    async def locate(
+        self, *, owner: str, provider: str, provider_ref: str
+    ) -> NavigationTarget:
+        """Read the current coordinate of a Place ID that a client stored, outside any session."""
+        try:
+            await self._admit(owner)
+            if provider not in self._providers:
+                raise DestinationSearchUnavailableError("destination provider is not active")
+            self.metrics.resolve_requests += 1
+            return await self._await_provider(
+                owner, asyncio.create_task(self._locate_provider(provider, provider_ref))
+            )
+        finally:
+            await self.published_metrics.publish()
+
+    async def _locate_provider(self, provider: str, provider_ref: str) -> NavigationTarget:
+        started = time.monotonic()
+        try:
+            async with self._provider_slots:
+                return await self._providers[provider].locate(provider_ref)
+        finally:
+            self.metrics.resolve_latency_ms_total += round((time.monotonic() - started) * 1_000)
 
     async def _resolve_provider(
         self,

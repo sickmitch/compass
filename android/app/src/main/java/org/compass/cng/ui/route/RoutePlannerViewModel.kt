@@ -25,6 +25,7 @@ import org.compass.cng.domain.favorite.FavoritePlaceRepository
 import org.compass.cng.domain.favorite.InMemoryFavoritePlaceRepository
 import org.compass.cng.domain.favorite.MAX_FAVORITE_PLACE_NAME_LENGTH
 import org.compass.cng.domain.favorite.PARKING_PLACE_ID
+import org.compass.cng.domain.favorite.ProviderLocation
 import org.compass.cng.domain.fuel.FuelPair
 import org.compass.cng.domain.fuel.FuelType
 import org.compass.cng.domain.fuel.RoutingFuel
@@ -142,6 +143,11 @@ class RoutePlannerViewModel(
             restoredNavigation.phase != NavigationPhase.ROUTE_PREVIEW
     private val initialVehicleProfiles = vehicleProfileRepository.load()
     private val initialServerConnection = serverConnectionRepository.load()
+    private val providerLocations = ProviderLocationRegistry(
+        restoredNavigation.route?.let { route ->
+            route.intermediateStops.map { it.location } + route.origin + route.destination
+        }.orEmpty(),
+    )
     private val initialFavoritePlaces = favoritePlaceRepository.load()
     private val initialAppPreferences = appPreferencesRepository.load()
     private val mutableUiState = MutableStateFlow(
@@ -821,11 +827,14 @@ class RoutePlannerViewModel(
             }
         }
         try {
+            val edited = state.favoritePlaces.firstOrNull { it.id == editingId && it.location == coordinate }
             val places = favoritePlaceRepository.save(
-                FavoritePlace(
+                edited?.copy(name = name) ?: FavoritePlace(
                     id = editingId ?: UUID.randomUUID().toString(),
                     name = name,
                     location = coordinate,
+                    providerLocation = providerLocations.find(coordinate),
+                    originUnverified = providerLocations.isOriginUnknown(coordinate),
                 ),
             )
             mutableUiState.value = state.copy(
@@ -854,7 +863,8 @@ class RoutePlannerViewModel(
         mutableUiState.value = state.copy(
             favoritePlaceNameInput = place.name,
             editingFavoritePlaceId = place.id,
-            favoriteDraftCoordinate = place.location,
+            // A place without a coordinate takes the one that is selected now, for example by a search.
+            favoriteDraftCoordinate = place.location ?: state.favoriteCandidate(state.favoritePlaceTarget),
             favoritePlaceMessage = null,
         )
     }
@@ -903,12 +913,86 @@ class RoutePlannerViewModel(
     fun selectFavoritePlace(placeId: String) {
         val state = mutableUiState.value
         if (state.stage != PlannerStage.FAVORITE_PLACES || state.isBusy) return
-        val place = state.favoritePlaces.firstOrNull { it.id == placeId } ?: return
+        val place = state.favoritePlaces.firstOrNull { it.id == placeId }
+            ?.withoutExpiredLocation(clock.millis()) ?: return
+        val location = place.location
+        when {
+            place.originUnverified -> mutableUiState.value = state.copy(favoriteOriginQuestion = place)
+            location != null -> useFavoritePlace(place, location)
+            place.providerLocation != null -> renewFavoritePlace(place, place.providerLocation.placeId)
+            else -> mutableUiState.value = state.copy(favoritePlaceMessage = FAVORITE_WITHOUT_LOCATION)
+        }
+    }
+
+    /** The user knows whether an older favorite came from a search, whose coordinate cannot be kept. */
+    fun answerFavoriteOrigin(fromSearch: Boolean) {
+        val state = mutableUiState.value
+        val place = state.favoriteOriginQuestion ?: return
+        val answered = place.copy(
+            location = place.location.takeUnless { fromSearch },
+            originUnverified = false,
+        )
+        try {
+            mutableUiState.value = state.copy(
+                favoritePlaces = favoritePlaceRepository.save(answered),
+                favoriteOriginQuestion = null,
+            )
+        } catch (_: IllegalStateException) {
+            mutableUiState.value = state.copy(
+                favoriteOriginQuestion = null,
+                favoritePlaceMessage = "Impossibile salvare il luogo preferito sul dispositivo.",
+            )
+            return
+        }
+        selectFavoritePlace(place.id)
+    }
+
+    fun dismissFavoriteOrigin() {
+        mutableUiState.value = mutableUiState.value.copy(favoriteOriginQuestion = null)
+    }
+
+    /** The coordinate has expired: read it again from the place ID that Google lets the app keep. */
+    private fun renewFavoritePlace(place: FavoritePlace, googlePlaceId: String) {
+        mutableUiState.value = mutableUiState.value.copy(
+            operation = PlannerOperation.PLACE_RESOLUTION, favoritePlaceMessage = null)
+        destinationSearchJob?.cancel()
+        destinationSearchJob = viewModelScope.launch {
+            val message = try {
+                val located = routingRepository.locatePlace(googlePlaceId)
+                if (located == null) FAVORITE_WITHOUT_LOCATION
+                else {
+                    val renewed = place.copy(
+                        location = located.second,
+                        providerLocation = ProviderLocation(located.first, clock.millis()),
+                    )
+                    mutableUiState.value = mutableUiState.value.copy(
+                        operation = null, favoritePlaces = favoritePlaceRepository.save(renewed))
+                    if (mutableUiState.value.stage == PlannerStage.FAVORITE_PLACES) {
+                        useFavoritePlace(renewed, located.second)
+                    }
+                    return@launch
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: RoutePreviewException) {
+                if (error.failure == RoutePreviewFailure.NETWORK) {
+                    "Serve la connessione per aggiornare la posizione di questo luogo."
+                } else error.failure.placeSearchMessage()
+            } catch (_: Exception) {
+                "Impossibile aggiornare la posizione di questo luogo."
+            }
+            mutableUiState.value = mutableUiState.value.copy(operation = null, favoritePlaceMessage = message)
+        }
+    }
+
+    private fun useFavoritePlace(place: FavoritePlace, location: Coordinate) {
+        val state = mutableUiState.value
+        place.providerLocation?.let { providerLocations.remember(location, it) }
         when (state.favoritePlaceTarget) {
             RouteEndpoint.ORIGIN -> mutableUiState.value = state.copy(
                 stage = PlannerStage.CONFIGURE_ROUTE,
-                originLatitudeInput = place.location.latitude.toCoordinateInput(),
-                originLongitudeInput = place.location.longitude.toCoordinateInput(),
+                originLatitudeInput = location.latitude.toCoordinateInput(),
+                originLongitudeInput = location.longitude.toCoordinateInput(),
                 originDisplayName = place.name,
                 originAttributions = emptyList(),
                 originLocationMethod = RouteLocationMethod.FAVORITES,
@@ -921,8 +1005,8 @@ class RoutePlannerViewModel(
             )
             RouteEndpoint.DESTINATION -> mutableUiState.value = state.copy(
                 stage = PlannerStage.CONFIGURE_ROUTE,
-                destinationLatitudeInput = place.location.latitude.toCoordinateInput(),
-                destinationLongitudeInput = place.location.longitude.toCoordinateInput(),
+                destinationLatitudeInput = location.latitude.toCoordinateInput(),
+                destinationLongitudeInput = location.longitude.toCoordinateInput(),
                 destinationDisplayName = place.name,
                 destinationAttributions = emptyList(),
                 destinationLocationMethod = RouteLocationMethod.FAVORITES,
@@ -934,7 +1018,7 @@ class RoutePlannerViewModel(
                 message = null,
             )
             RouteEndpoint.INTERMEDIATE_STOP -> previewIntermediateCoordinate(
-                coordinate = place.location,
+                coordinate = location,
                 method = RouteLocationMethod.FAVORITES,
                 privateDisplayName = place.name,
             )
@@ -1557,6 +1641,12 @@ class RoutePlannerViewModel(
     }
 
     private fun acceptResolvedDestination(resolved: ResolvedDestination) {
+        if (resolved.selection.provider != OFFLINE_PLACE_PROVIDER) {
+            providerLocations.remember(
+                resolved.navigationTarget.location,
+                ProviderLocation(resolved.selection.providerRef, clock.millis()),
+            )
+        }
         if (mutableUiState.value.placeSearchTarget == RouteEndpoint.INTERMEDIATE_STOP) {
             previewIntermediateStop(resolved)
         } else {
@@ -1567,10 +1657,14 @@ class RoutePlannerViewModel(
     private fun previewIntermediateStop(resolved: ResolvedDestination) {
         val coordinate = resolved.navigationTarget.location
         val selectedSuggestion = mutableUiState.value.pendingDestinationSuggestion
-        val displayName = selectedSuggestion?.title
-            ?.takeIf(String::isNotBlank)
-            ?: resolved.selection.formattedAddress
-            ?: coordinate.toStopCoordinateLabel()
+        // The label reaches the map and the saved route, where names and addresses from Google are not allowed.
+        val displayName = if (resolved.selection.provider == OFFLINE_PLACE_PROVIDER) {
+            selectedSuggestion?.title?.takeIf(String::isNotBlank)
+                ?: resolved.selection.formattedAddress
+                ?: coordinate.toStopCoordinateLabel()
+        } else {
+            "Tappa intermedia"
+        }
         previewIntermediateCoordinate(
             coordinate = coordinate,
             method = RouteLocationMethod.SEARCH,
@@ -1633,6 +1727,7 @@ class RoutePlannerViewModel(
                 pendingDestinationSuggestion = null,
                 pendingIntermediateStopCoordinate = coordinate,
                 pendingIntermediateInsertionIndex = insertionIndex,
+                intermediateStopNameInput = "",
                 message = null,
             )
             try {
@@ -1687,9 +1782,18 @@ class RoutePlannerViewModel(
         }
     }
 
+    fun updateIntermediateStopName(value: String) {
+        if (value.length <= MAX_FAVORITE_PLACE_NAME_LENGTH && value.none { it == '\n' || it == '\r' }) {
+            mutableUiState.value = mutableUiState.value.copy(intermediateStopNameInput = value)
+        }
+    }
+
     fun chooseIntermediateStop() {
         val state = mutableUiState.value
-        val draft = pendingIntermediateDraft ?: return
+        val ownName = state.intermediateStopNameInput.trim()
+        val draft = pendingIntermediateDraft?.let {
+            if (ownName.isEmpty()) it else it.copy(privateDisplayName = ownName)
+        } ?: return
         val route = state.pendingIntermediateStopsRoute ?: return
         if (state.stage != PlannerStage.INTERMEDIATE_STOP_PREVIEW || state.isBusy) return
         val stops = state.plannedIntermediateStops.toMutableList().also { current ->

@@ -133,6 +133,17 @@ class DestinationResolveResponse(StrictModel):
     navigation_target: NavigationTargetResponse
 
 
+class DestinationLocateRequest(StrictModel):
+    provider: Literal["google_places_new"]
+    provider_ref: str = Field(min_length=1, max_length=512)
+
+
+class DestinationLocateResponse(StrictModel):
+    provider: Literal["google_places_new"]
+    provider_ref: str
+    location: SearchCoordinateResponse
+
+
 class DestinationSearchMetricsResponse(StrictModel):
     sessions_started: int
     sessions_concluded: int
@@ -314,6 +325,47 @@ async def destination_resolve(
             location=coordinate,
             provider_ref=target.provider_ref,
             map_label=target.map_label,
+        ),
+    )
+
+
+@router.post(
+    "/destinations/locate",
+    response_model=DestinationLocateResponse,
+    responses={
+        404: {"model": ErrorResponse},
+        422: {"model": ErrorResponse, "description": "Unprocessable Content"},
+        429: {"model": ErrorResponse},
+        502: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
+    },
+)
+async def destination_locate(
+    payload: DestinationLocateRequest,
+    service: Annotated[DestinationSearchService, Depends(get_destination_search_service)],
+    user: Annotated[AuthenticatedApiUser, Depends(require_api_user)],
+) -> DestinationLocateResponse | JSONResponse:
+    """Current coordinate of a stored Place ID: clients may keep coordinates only for 30 days."""
+    try:
+        target = await service.locate(
+            owner=user.username or "anonymous",
+            provider=payload.provider,
+            provider_ref=payload.provider_ref,
+        )
+    except (
+        DestinationSearchUnavailableError,
+        DestinationRateLimitedError,
+        DestinationProviderError,
+        DestinationNotFoundError,
+        DestinationUnresolvableError,
+    ) as error:
+        return _destination_error(error)
+    return DestinationLocateResponse(
+        provider=payload.provider,
+        provider_ref=target.provider_ref or payload.provider_ref,
+        location=SearchCoordinateResponse(
+            latitude=target.coordinate.latitude,
+            longitude=target.coordinate.longitude,
         ),
     )
 

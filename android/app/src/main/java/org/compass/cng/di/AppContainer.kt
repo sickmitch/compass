@@ -112,8 +112,16 @@ class AppContainer(context: Context) {
     val appPreferencesRepository = SharedPreferencesAppPreferencesRepository(context)
     val backendSystemInfoRepository = HttpBackendSystemInfoRepository(apiClient)
 
+    private val navigationRouteStore = SharedPreferencesNavigationRouteStore(context)
+
+    /** Both stores drop what has expired when they are read. */
+    fun deleteExpiredProviderCoordinates() {
+        favoritePlaceRepository.load()
+        navigationRouteStore.load()
+    }
+
     val navigationSession = NavigationSession(
-        routeStore = SharedPreferencesNavigationRouteStore(context),
+        routeStore = navigationRouteStore,
         eventLogger = { event -> Log.i(COMPASS_NAVIGATION_LOG_TAG, event) },
     )
     val enforcementApproach = org.compass.cng.enforcement.ApproachCoordinator(

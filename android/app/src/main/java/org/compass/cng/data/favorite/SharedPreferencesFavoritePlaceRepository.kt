@@ -7,11 +7,13 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.compass.cng.domain.favorite.FavoritePlace
 import org.compass.cng.domain.favorite.FavoritePlaceRepository
+import org.compass.cng.domain.favorite.ProviderLocation
 import org.compass.cng.domain.favorite.validateAndSort
 import org.compass.cng.domain.model.Coordinate
 
 class SharedPreferencesFavoritePlaceRepository internal constructor(
     context: Context,
+    private val clock: () -> Long = System::currentTimeMillis,
     private val codec: FavoritePlaceDocumentCodec = FavoritePlaceDocumentCodec(),
 ) : FavoritePlaceRepository {
     private val preferences = context.applicationContext.getSharedPreferences(
@@ -19,7 +21,12 @@ class SharedPreferencesFavoritePlaceRepository internal constructor(
         Context.MODE_PRIVATE,
     )
 
-    override fun load(): List<FavoritePlace> = codec.decode(preferences.getString(DOCUMENT_KEY, null))
+    /** Deletes the Google coordinates that are too old from the phone before returning the places. */
+    override fun load(): List<FavoritePlace> {
+        val stored = codec.decode(preferences.getString(DOCUMENT_KEY, null))
+        val current = stored.map { it.withoutExpiredLocation(clock()) }
+        return if (current == stored) stored else persist(current)
+    }
 
     override fun save(place: FavoritePlace): List<FavoritePlace> {
         val updated = validateAndSort(load().filterNot { it.id == place.id } + place)
@@ -50,16 +57,19 @@ internal class FavoritePlaceDocumentCodec(
     },
 ) {
     fun encode(places: List<FavoritePlace>): String = json.encodeToString(
-        StoredFavoritePlaces(places = places.map(StoredFavoritePlace::fromDomain)),
+        StoredFavoritePlaces(schemaVersion = 2, places = places.map(StoredFavoritePlace::fromDomain)),
     )
 
     fun decode(value: String?): List<FavoritePlace> {
         if (value.isNullOrBlank()) return emptyList()
         return try {
+            val document = json.decodeFromString<StoredFavoritePlaces>(value)
             validateAndSort(
-                json.decodeFromString<StoredFavoritePlaces>(value)
-                    .places
-                    .map(StoredFavoritePlace::toDomain),
+                document.places.map(StoredFavoritePlace::toDomain).map { place ->
+                    // Version 1 did not record where a coordinate came from. Parking always uses the GPS.
+                    if (document.schemaVersion == 1 && !place.isParking) place.copy(originUnverified = true)
+                    else place
+                },
             )
         } catch (_: SerializationException) {
             emptyList()
@@ -75,7 +85,7 @@ private data class StoredFavoritePlaces(
     val places: List<StoredFavoritePlace>,
 ) {
     init {
-        require(schemaVersion == 1) { "unsupported favorite-place schema" }
+        require(schemaVersion in 1..2) { "unsupported favorite-place schema" }
     }
 }
 
@@ -83,21 +93,31 @@ private data class StoredFavoritePlaces(
 private data class StoredFavoritePlace(
     val id: String,
     val name: String,
-    val latitude: Double,
-    val longitude: Double,
+    val latitude: Double?,
+    val longitude: Double?,
+    val providerPlaceId: String? = null,
+    val fetchedAtEpochMillis: Long? = null,
+    val originUnverified: Boolean = false,
 ) {
     fun toDomain(): FavoritePlace = FavoritePlace(
         id = id,
         name = name,
-        location = Coordinate(latitude, longitude),
+        location = if (latitude != null && longitude != null) Coordinate(latitude, longitude) else null,
+        providerLocation = if (providerPlaceId != null && fetchedAtEpochMillis != null) {
+            ProviderLocation(providerPlaceId, fetchedAtEpochMillis)
+        } else null,
+        originUnverified = originUnverified,
     )
 
     companion object {
         fun fromDomain(place: FavoritePlace): StoredFavoritePlace = StoredFavoritePlace(
             id = place.id,
             name = place.name,
-            latitude = place.location.latitude,
-            longitude = place.location.longitude,
+            latitude = place.location?.latitude,
+            longitude = place.location?.longitude,
+            providerPlaceId = place.providerLocation?.placeId,
+            fetchedAtEpochMillis = place.providerLocation?.fetchedAtEpochMillis,
+            originUnverified = place.originUnverified,
         )
     }
 }

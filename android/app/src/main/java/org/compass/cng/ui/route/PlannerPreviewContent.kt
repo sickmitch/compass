@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -171,6 +172,8 @@ internal fun IntermediateStopPreviewContent(
     directRoute: RoutePreview,
     candidateRoute: RouteWithIntermediateStops,
     highlightedStop: Coordinate,
+    nameInput: String,
+    onNameChanged: (String) -> Unit,
     onChoose: () -> Unit,
     onChange: () -> Unit,
 ) {
@@ -200,6 +203,14 @@ internal fun IntermediateStopPreviewContent(
                     CompassStat("Deviazione", "+${formatDistance(addedDistanceMeters)}"),
                     CompassStat("Tempo", formatAddedDuration(addedDurationSeconds)),
                 ),
+            )
+            OutlinedTextField(
+                value = nameInput,
+                onValueChange = onNameChanged,
+                label = { Text("Nome della tappa (facoltativo)") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         CompassSheetActions {
