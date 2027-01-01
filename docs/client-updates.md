@@ -36,11 +36,24 @@ that differs from the checked-out source.
 ## Publish a stable release
 
 Keep the repository and release assets public. Restrict version tags to release managers.
-Require approval and trusted tags for the protected `android-release` environment.
+Restrict the `android-signing` and `android-release` environments to `v*` tags.
+
+Increase versionName and versionCode together in `android/app/build.gradle.kts` and merge the
+change into `main`. [`android-tag.yml`](../.github/workflows/android-tag.yml) then waits for the
+Security Gates of that commit, creates the annotated tag and dispatches `android-release.yml`
+on it with `source=build`, which compiles, signs, verifies and publishes the APK. A version that
+is already tagged starts nothing. A version or versionCode that does not increase fails before
+the tag exists. If a run stops before the dispatch, rerun it. If publication fails after the
+dispatch, rerun the failed jobs of `android-release.yml`. To start the automation by hand, run
+`gh workflow run android-tag.yml --ref main`.
+
+### Publish by hand
+
+Use this path only for external signing or when the automation is unavailable.
 From the repository root use Git, authenticated GitHub CLI, JDK 17 and Android Build Tools
 36.0.0 with ANDROID_HOME set. Set `tag` to the new annotated tag in vX.Y.Z format.
 
-Increase versionName and versionCode together in `android/app/build.gradle.kts`, run the Android unit tests, lint and release assembly, merge and tag the reviewed source. Choose one publication mode:
+Run the Android unit tests, lint and release assembly on the release commit. For external signing push its tag before the version change reaches `main`, otherwise the automation tags and publishes it first. Choose one publication mode:
 
 - **External signing.** Compile the unsigned production variant using the same API, OIDC, map settings and redirect as the installed app. Sign with the established release identity using Android Build Tools. Keep the keystore and passwords on the signing workstation. Set `tag` to the pushed tag, put the signed APK in the working directory under the canonical filename, then run:
 
@@ -51,7 +64,7 @@ Increase versionName and versionCode together in `android/app/build.gradle.kts`,
   gh workflow run android-release.yml --ref "$tag" -f source=external-draft
   ```
 
-- **CI build and signing.** Set repository variables `COMPASS_API_BASE_URL` (HTTPS, trailing slash), `COMPASS_OIDC_ISSUER` and `COMPASS_OIDC_CLIENT_ID` to the production values. The optional secret `COMPASS_PLACES_UI_KIT_KEY` enables [Places UI Kit](android.md#places-ui-kit-key). The workflow uses the app’s default map styles. Deployments with custom Gradle settings must pass their existing values in the build job or use external signing. Restrict the `android-signing` environment to trusted release tags and reviewers. Configure its secrets `KEYSTORE_B64`, `STORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` for the established signing key. Run `gh workflow run android-release.yml --ref "$tag" -f source=build`. Compilation, signing and publication run in separate jobs. Only the publisher can write release contents.
+- **CI build and signing.** Set repository variables `COMPASS_API_BASE_URL` (HTTPS, trailing slash), `COMPASS_OIDC_ISSUER` and `COMPASS_OIDC_CLIENT_ID` to the production values. The optional secret `COMPASS_PLACES_UI_KIT_KEY` enables [Places UI Kit](android.md#places-ui-kit-key). The workflow uses the app’s default map styles. Deployments with custom Gradle settings must pass their existing values in the build job or use external signing. Restrict the `android-signing` environment to trusted release tags. Configure its secrets `KEYSTORE_B64`, `STORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` for the established signing key. Run `gh workflow run android-release.yml --ref "$tag" -f source=build`. Compilation, signing and publication run in separate jobs. Only the publisher can write release contents.
 
 After publication verify the public release without credentials from the matching source tag.
 

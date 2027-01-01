@@ -33,6 +33,7 @@ BACKEND_PATHS = (
     ":(exclude)scripts/publish-host-branch.sh",
     ":(exclude)scripts/require-backend-security-gates.sh",
     ":(exclude)scripts/publish-android-release.sh",
+    ":(exclude)scripts/tag-android-release.sh",
     ":(exclude)scripts/verify-release-apk.sh",
 )
 

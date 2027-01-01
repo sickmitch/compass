@@ -74,6 +74,7 @@ def test_preparation_and_publication_validation_in_git(tmp_path, monkeypatch):
     scripts.mkdir()
     (scripts / "require-backend-security-gates.sh").touch()
     (scripts / "publish-android-release.sh").touch()
+    (scripts / "tag-android-release.sh").touch()
     release.git("add", "scripts")
     release.git("commit", "-m", "Adjust release gates")
     with pytest.raises(ValueError, match="No backend changes"):
