@@ -1,0 +1,19 @@
+# Temporary exception approved by the operator on 2027-01-01, for the Valkey and HAProxy images only.
+# security.yml stops using it on 2027-01-31. Remove both when Alpine 3.25 publishes the fixed packages.
+# The rules stop matching by themselves as soon as Grype knows a fixed version.
+#
+# CVE-2026-157324: only BusyBox httpd is affected, and these images do not contain that applet.
+# CVE-2026-120664: needs TLS certificate verification, and both services run without TLS.
+ignore:
+  - vulnerability: CVE-2026-157324
+    fix-state: unknown
+    package: {type: apk}
+  - vulnerability: CVE-2026-157324
+    fix-state: not-fixed
+    package: {type: apk}
+  - vulnerability: CVE-2026-120664
+    fix-state: unknown
+    package: {type: apk}
+  - vulnerability: CVE-2026-120664
+    fix-state: not-fixed
+    package: {type: apk}
