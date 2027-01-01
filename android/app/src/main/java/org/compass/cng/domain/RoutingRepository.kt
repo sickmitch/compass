@@ -68,6 +68,10 @@ interface RoutingRepository {
         "destination resolution is unavailable",
     )
 
+    /** Current place ID and coordinate of a stored Google place, or null when Google no longer has it. */
+    suspend fun locatePlace(placeId: String): Pair<String, Coordinate>? =
+        throw UnsupportedOperationException("place location is unavailable")
+
     suspend fun searchPlaces(
         query: String,
         limit: Int = 8,

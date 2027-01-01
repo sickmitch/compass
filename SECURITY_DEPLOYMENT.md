@@ -218,7 +218,7 @@ The following paths come from the routers registered by `src/compass/api/main.py
 | Account | POST | `/routes`, `/routes/with-intermediate-stop`, `/routes/with-intermediate-stops`, `/routes/with-cng-stop`, `/routes/with-cng-itinerary` (routing, some also use PostGIS) |
 | Account | POST | `/cng/corridor-candidates`, `/cng/detour-candidates`, `/cng/ranked-candidates`, `/cng/predictive-candidates` (spatial pruning, routing, matrices, ranking) |
 | Account | GET | `/cng/stations/{mimit_station_id}` (shared station inventory) |
-| Account | POST | `/destinations/suggest`, `/destinations/resolve`, `/places/search-along-route`, `/places/search-along-route/resolve` (search sessions, billable provider calls, route evaluations) |
+| Account | POST | `/destinations/suggest`, `/destinations/resolve`, `/destinations/locate`, `/places/search-along-route`, `/places/search-along-route/resolve` (search sessions, billable provider calls, route evaluations) |
 | Account | GET | `/places/search` (configured geocoder), `/offline-routing/packages`, `/offline-routing/packages/{filename}` (manifest and large files) |
 | Account | GET | `/enforcement`, `/enforcement/association`, `/enforcement/map-package` (shared road-control inventory) |
 | Account | POST | `/enforcement/road-context`, `/enforcement/approach` (GPS trace, Valhalla and PostGIS) |

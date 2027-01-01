@@ -19,6 +19,7 @@ from compass.search.destination_domain import (
     DestinationSuggestion,
     DestinationSuggestRequest,
     DestinationUnresolvableError,
+    NavigationTarget,
     NormalizedAddress,
     ResolvedDestinationSelection,
     StaleDestinationSelectionError,
@@ -435,6 +436,11 @@ class _Provider:
             ),
         )
 
+    async def locate(self, provider_ref):
+        if provider_ref != "id":
+            raise DestinationNotFoundError("gone")
+        return NavigationTarget(Coordinate(45.44, 10.99), provider_ref)
+
     async def resolve(self, provider_ref, *, language, provider_session_token):
         self.resolve_calls.append((provider_ref, provider_session_token))
         await self.release_resolve.wait()
@@ -606,6 +612,66 @@ def test_destination_api_keeps_selection_text_separate_from_map_target() -> None
     }
     assert "formatted_address" not in body["navigation_target"]
     assert metrics.json()["tomtom_destination_calls"] == 0
+
+
+def test_google_locate_reads_only_id_and_coordinate_and_accepts_a_replaced_id() -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200, json={"id": "new-id", "location": {"latitude": 45.44, "longitude": 10.99}}
+        )
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = GooglePlacesNewDestinationProvider(
+                base_url="https://places.example/v1",
+                api_key="test-key",
+                timeout_seconds=1,
+                client=client,
+            )
+            return await provider.locate("old/id")
+
+    target = asyncio.run(run())
+
+    assert requests[0].headers["X-Goog-FieldMask"] == "id,location"
+    assert requests[0].url.raw_path.endswith(b"/places/old%2Fid")
+    assert target.coordinate == Coordinate(45.44, 10.99)
+    assert target.provider_ref == "new-id"
+
+
+def test_destination_api_locates_a_stored_place_without_a_search_session() -> None:
+    service = DestinationSearchService(providers=(_Provider(),))
+
+    async def override_service():
+        return service
+
+    async def run():
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            return [
+                await client.post(
+                    "/api/v1/destinations/locate",
+                    json={"provider": "google_places_new", "provider_ref": ref},
+                )
+                for ref in ("id", "gone")
+            ]
+
+    app.dependency_overrides[get_destination_search_service] = override_service
+    try:
+        located, missing = asyncio.run(run())
+    finally:
+        app.dependency_overrides.clear()
+
+    assert located.status_code == 200
+    assert located.json() == {
+        "provider": "google_places_new",
+        "provider_ref": "id",
+        "location": {"latitude": 45.44, "longitude": 10.99},
+    }
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "place_not_found"
 
 
 def test_destination_api_maps_stale_and_malformed_sessions() -> None:

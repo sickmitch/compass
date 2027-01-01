@@ -76,6 +76,17 @@ selection from MapLibre: only coordinates, Place ID and a neutral Compass label 
 navigation models. The operator must verify the Cloud billing-account address and set
 `GOOGLE_PLACES_CONTRACT_REGIME=eea`; an unverified or non-EEA profile cannot enable this boundary.
 
+Google allows storing a Place ID without a time limit and coordinates for at most 30 consecutive days.
+Android applies this to everything it saves:
+
+- A favorite chosen from a search stores the user's own name, the Place ID and the date of the
+  coordinates. After 29 days the app deletes the coordinates, also when it is not opened, and asks the
+  server for new ones when the favorite is used. Parking and points picked on the map do not expire.
+- Favorites saved before this rule have an unknown origin. The app asks once whether each came from a search.
+- A saved route is deleted 29 days after it was saved.
+- An ordinary stop chosen from a search is called "Tappa intermedia" on the map, during navigation and
+  in the saved route, unless the user types a name.
+
 - Autocomplete (New): <https://developers.google.com/maps/documentation/places/web-service/place-autocomplete>
 - Place Details (New): <https://developers.google.com/maps/documentation/places/web-service/place-details>
 - Places policy: <https://developers.google.com/maps/documentation/places/web-service/policies>

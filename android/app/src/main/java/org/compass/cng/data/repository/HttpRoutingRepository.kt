@@ -248,6 +248,14 @@ class HttpRoutingRepository(
         )
     }
 
+    override suspend fun locatePlace(placeId: String): Pair<String, Coordinate>? = mapFailures {
+        try {
+            apiClient.locatePlace(placeId)
+        } catch (error: ApiClientException.Http) {
+            if (error.code == "place_not_found") null else throw error
+        }
+    }
+
     override suspend fun searchPlaces(query: String, limit: Int): PlaceSearchResults {
         return try {
             val live = mapFailures {

@@ -330,7 +330,7 @@ internal fun DestinationSearchContent(
                         }
                         Text(
                             result.attribution,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

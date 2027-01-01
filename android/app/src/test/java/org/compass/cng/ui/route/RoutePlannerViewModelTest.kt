@@ -722,8 +722,8 @@ class RoutePlannerViewModelTest {
             viewModel.selectFavoritePlace(expected.id)
             advanceTimeBy(1000); runCurrent()
             assertEquals(expected.name, viewModel.uiState.value.destinationDisplayName)
-            assertEquals(expected.location.latitude, viewModel.uiState.value.destinationLatitudeInput.toDouble(), 0.000001)
-            assertEquals(expected.location.longitude, viewModel.uiState.value.destinationLongitudeInput.toDouble(), 0.000001)
+            assertEquals(requireNotNull(expected.location).latitude, viewModel.uiState.value.destinationLatitudeInput.toDouble(), 0.000001)
+            assertEquals(requireNotNull(expected.location).longitude, viewModel.uiState.value.destinationLongitudeInput.toDouble(), 0.000001)
             assertEquals(RouteLocationMethod.FAVORITES, viewModel.uiState.value.destinationLocationMethod)
             assertEquals(PlannerStage.CONFIGURE_ROUTE, viewModel.uiState.value.stage)
             assertEquals(0, repository.destinationSuggestCalls)
@@ -1751,6 +1751,82 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
+    fun favoriteFromASearchExpiresAndIsReadAgainFromItsPlaceId() = runTest {
+        val now = java.time.Instant.parse("2027-01-01T08:00:00Z")
+        val suggestion = destinationSuggestion()
+        val resolved = resolvedDestination(suggestion)
+        val moved = Coordinate(45.4650, 9.1920)
+        val repository = FakeRoutingRepository(baseResult = Result.success(sampleRoute()))
+        val favorites = InMemoryFavoritePlaceRepository()
+        fun planner(instant: java.time.Instant) = RoutePlannerViewModel(
+            routingRepository = repository,
+            clock = java.time.Clock.fixed(instant, java.time.ZoneOffset.UTC),
+            favoritePlaceRepository = favorites,
+            serverConnectionRepository = configuredServerRepository(),
+            startInFollowMode = true,
+        )
+        val saving = planner(now)
+        saving.openRouteConfiguration()
+        saving.openPlaceSearch(RouteEndpoint.DESTINATION)
+        saving.updatePlaceSearchQuery("Duomo di Milano")
+        val session = requireNotNull(saving.uiState.value.destinationSearchSessionId)
+        val revision = saving.uiState.value.destinationSearchRevision + 1
+        repository.destinationSuggestionsResult =
+            Result.success(DestinationSuggestions(session, revision, listOf(suggestion)))
+        repository.resolvedDestinationResult =
+            Result.success(resolved.copy(sessionId = session, revision = revision))
+        saving.searchDestinations()
+        saving.selectDestinationSuggestion(suggestion)
+        saving.openFavoritePlaces(RouteEndpoint.DESTINATION)
+        saving.updateFavoritePlaceName("Duomo")
+        saving.saveFavoritePlace()
+        val saved = favorites.load().single()
+        assertEquals("place-a", saved.providerLocation?.placeId)
+        assertFalse(saved.originUnverified)
+
+        val later = planner(now.plus(java.time.Duration.ofDays(30)))
+        later.openRouteConfiguration()
+        later.openFavoritePlaces(RouteEndpoint.DESTINATION)
+        later.selectFavoritePlace(saved.id)
+        assertEquals(FAVORITE_WITHOUT_LOCATION, later.uiState.value.favoritePlaceMessage)
+        assertEquals(PlannerStage.FAVORITE_PLACES, later.uiState.value.stage)
+
+        repository.locatedPlace = "place-b" to moved
+        later.selectFavoritePlace(saved.id)
+        assertEquals(PlannerStage.CONFIGURE_ROUTE, later.uiState.value.stage)
+        assertEquals("45.465000", later.uiState.value.destinationLatitudeInput)
+        assertEquals(moved, favorites.load().single().location)
+        assertEquals("place-b", favorites.load().single().providerLocation?.placeId)
+    }
+
+    @Test
+    fun olderFavoriteAsksItsOriginOnceAndForgetsOnlySearchedCoordinates() = runTest {
+        val home = FavoritePlace("home", "Casa", Coordinate(45.4, 10.9), originUnverified = true)
+        for (fromSearch in listOf(false, true)) {
+            val favorites = InMemoryFavoritePlaceRepository(listOf(home))
+            val viewModel = RoutePlannerViewModel(
+                routingRepository = FakeRoutingRepository(Result.success(sampleRoute())),
+                favoritePlaceRepository = favorites,
+                startInFollowMode = true,
+            )
+            viewModel.openRouteConfiguration()
+            viewModel.openFavoritePlaces(RouteEndpoint.DESTINATION)
+            viewModel.selectFavoritePlace("home")
+            assertEquals(home, viewModel.uiState.value.favoriteOriginQuestion)
+
+            viewModel.answerFavoriteOrigin(fromSearch)
+
+            assertNull(viewModel.uiState.value.favoriteOriginQuestion)
+            assertFalse(favorites.load().single().originUnverified)
+            assertEquals(home.location.takeUnless { fromSearch }, favorites.load().single().location)
+            assertEquals(
+                if (fromSearch) PlannerStage.FAVORITE_PLACES else PlannerStage.CONFIGURE_ROUTE,
+                viewModel.uiState.value.stage,
+            )
+        }
+    }
+
+    @Test
     fun favoriteRepositorySurvivesPlannerRecreation() = runTest {
         val favoriteRepository = InMemoryFavoritePlaceRepository(
             listOf(FavoritePlace("home", "Casa", Coordinate(45.4384, 10.9916))),
@@ -1880,7 +1956,14 @@ class RoutePlannerViewModelTest {
     }
 
     @Test
-    fun searchedIntermediateStopIsPreviewedOnMapBeforeExplicitChoice() = runTest {
+    fun searchedIntermediateStopIsPreviewedOnMapBeforeExplicitChoice() =
+        addAlongRouteStop(ownName = "", expectedName = "Tappa intermedia")
+
+    @Test
+    fun intermediateStopKeepsTheNameChosenByTheUser() =
+        addAlongRouteStop(ownName = " Officina ", expectedName = "Officina")
+
+    private fun addAlongRouteStop(ownName: String, expectedName: String) = runTest {
         val direct = sampleRoute(distanceMeters = 100_000.0)
         val suggestion = destinationSuggestion()
         val resolved = resolvedDestination(suggestion)
@@ -1944,12 +2027,14 @@ class RoutePlannerViewModelTest {
         assertEquals("Non selezionata", preview.intermediateStopDisplayName)
         assertTrue(preview.destinationSuggestions.isEmpty())
 
+        if (ownName.isNotEmpty()) viewModel.updateIntermediateStopName(ownName)
         viewModel.chooseIntermediateStop()
 
         val chosen = viewModel.uiState.value
         assertEquals(PlannerStage.INTERMEDIATE_STOPS, chosen.stage)
         assertEquals(listOf(stop), chosen.plannedIntermediateStops.map { it.location })
-        assertEquals(suggestion.title, chosen.plannedIntermediateStops.single().privateDisplayName)
+        // Google names must not reach the map: the stop is neutral unless the user names it.
+        assertEquals(expectedName, chosen.plannedIntermediateStops.single().privateDisplayName)
         assertEquals(via.asMultiple(), chosen.intermediateStopsRoute)
         assertEquals(direct, chosen.baseRoute)
         assertFalse(chosen.routeInputsDirty)
@@ -3807,6 +3892,10 @@ class RoutePlannerViewModelTest {
             suggestion: DestinationSuggestion,
             currentRoute: org.compass.cng.domain.model.AlongRouteContext,
         ): ResolvedDestination = alongRouteResolvedResult.getOrThrow()
+
+        var locatedPlace: Pair<String, Coordinate>? = null
+
+        override suspend fun locatePlace(placeId: String): Pair<String, Coordinate>? = locatedPlace
 
         override suspend fun resolveDestination(
             sessionId: String,
