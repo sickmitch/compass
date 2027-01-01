@@ -1,0 +1,8 @@
+# These rules also protect the docker-host branch, where this folder is the whole repository.
+.env
+.env.*
+!.env.example
+/offline_assets/
+/compass-offline-publish-token
+/compose.override.yaml
+/compose.override.yml

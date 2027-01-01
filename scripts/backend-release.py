@@ -26,9 +26,11 @@ BACKEND_PATHS = (
     "src", "migrations", "alembic.ini", "compose.yaml", "compose.services.yaml",
     "Dockerfile", "config", "deploy", "docker_host", "pyproject.toml", "scripts", "tools",
     ":(exclude)docker_host/README.md",
+    ":(exclude)docker_host/.gitignore",
     # Distribution and gate tooling does not change the running backend.
     ":(exclude)scripts/backend-release.py",
     ":(exclude)scripts/publish-backend-release.sh",
+    ":(exclude)scripts/publish-host-branch.sh",
     ":(exclude)scripts/require-backend-security-gates.sh",
     ":(exclude)scripts/publish-android-release.sh",
     ":(exclude)scripts/verify-release-apk.sh",

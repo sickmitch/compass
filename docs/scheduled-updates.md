@@ -62,7 +62,7 @@ After deploying the matching scheduler image and Compose configuration, validate
 the stop and restart in a maintenance window:
 
 ```bash
-cd ~/docker/compass-host/docker_host
+cd ~/docker/docker_host
 time docker compose --profile routing stop scheduled-updates
 docker inspect --format '{{.State.ExitCode}}' compass-scheduled-updates
 docker ps --filter 'name=compass-scheduled-job-' --filter 'name=compass-map-check-'
@@ -297,7 +297,7 @@ After switching to the release, from the [host folder](../docker_host/README.md)
 `.env`, the database and an initial working Valhalla graph already present:
 
 ```bash
-cd ~/docker/compass-host/docker_host
+cd ~/docker/docker_host
 docker compose --profile routing config --quiet
 docker compose --profile routing pull api scheduled-updates
 docker compose --profile routing up -d

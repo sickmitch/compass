@@ -126,7 +126,7 @@ The scheduler has no network and uses its Unix socket for local Compose jobs. It
 3. On the existing production DB, already reported at revision 0006, check revision against repository head. If they differ, review the migration and backup before applying it. Schedule recreation outside active ETL/build jobs. Keep DB and router running.
 
 ```sh
-cd ~/docker/compass-host/docker_host
+cd ~/docker/docker_host
 dc() { docker compose --env-file .env -f compose.yaml --profile routing "$@"; }
 dc config -q && dc pull api scheduled-updates
 dc --profile jobs run --rm --no-deps migrate alembic heads
