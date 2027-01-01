@@ -111,8 +111,8 @@ android {
         applicationId = "com.dromav.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 155
-        versionName = "0.44.0"
+        versionCode = 156
+        versionName = "0.45.0"
 
         manifestPlaceholders["appAuthRedirectScheme"] = "com.dromav.app.oauth"
         buildConfigField("String", "COMPASS_OIDC_ISSUER", dromavOidcIssuer.asBuildConfigString())
