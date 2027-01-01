@@ -35,11 +35,15 @@ after the first migration. Keep the previous images and release metadata for rol
   and deletion of `main`.
 - The **Compass release tag integrity** ruleset prevents updates and deletions of existing
   numeric Android and backend release tags. The Android signing and publication environments
-  accept `v*` tags. The **backend-release** environment accepts only the `main` branch
-  and requires approval by a configured reviewer.
+  accept `v*` tags. The **backend-release** environment accepts only the `main` branch.
+  Publication needs no reviewer: merging a new version into `main` is the decision to
+  release it. The workflow refuses to publish if the environment loses its branch rule.
+  A reviewer configured in the environment still makes each publication wait.
 - **Allow GitHub Actions to create and approve pull requests** lets the preparation job
   open a PR. GitHub can require approval to **run the checks** on a PR opened by
-  `GITHUB_TOKEN`. Review the version, changelog and OpenAPI diff before enabling auto-merge.
+  `GITHUB_TOKEN`. To avoid that wait, push the prepared commit to a branch of your own, open
+  the PR from it and close the generated one. Review the version, changelog and OpenAPI diff
+  before enabling auto-merge.
 - The protected publication job needs write access to the two Dromav GHCR packages.
   Keep the packages public for anonymous pulls or use a separate read-only registry
   credential on the deployment host. Production deployment is a separate operator action.
@@ -60,12 +64,12 @@ verification automatically. The verifier waits for a successful Security Gates r
 the exact `main` commit. A failed gate or one older than 24 hours blocks the release
 and links to that run for retry.
 
-Approve the waiting `backend-release` job after verification. Publication reconfirms
-the gate, scans the exact API and scheduler images, publishes their versioned tags to
-GHCR and records both digests on GitHub Releases. Backend releases are excluded from
-GitHub's Latest selection, which the Android updater uses. Publication keeps using the
-verified revision if `main` advances. A retry can reuse images carrying the same version
-and revision. Review the registry and tag state before recovery from a conflict.
+Publication starts on its own after verification. It reconfirms the gate, scans the exact
+API and scheduler images, publishes their versioned tags to GHCR and records both digests
+on GitHub Releases. Backend releases are excluded from GitHub's Latest selection, which
+the Android updater uses. Publication keeps using the verified revision if `main`
+advances. A retry can reuse images carrying the same version and revision. Review the
+registry and tag state before recovery from a conflict.
 
 If publication needs a fresh dispatch and `main` is still the intended revision, pass
 its exact version. For an older approved revision, rerun its original release workflow

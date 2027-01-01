@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wait for Security Gates on the exact main commit selected for release.
+# Wait for Security Gates on the exact main commit selected for a backend or Android release.
 set -euo pipefail
 
 workflow="repos/${GITHUB_REPOSITORY:?}/actions/workflows/security.yml/runs"
