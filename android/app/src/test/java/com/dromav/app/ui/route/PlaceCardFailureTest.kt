@@ -1,11 +1,12 @@
 package com.dromav.app.ui.route
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaceCardFailureTest {
     @Test
-    fun reportsTheReasonWithoutTheMessageOfGoogle() {
+    fun reportsTheReason() {
         val reasons = mapOf(
             "PERMISSION_DENIED: Requests from this Android client application com.dromav.app are blocked." to
                 "rpc=permission_denied reason=android_app_blocked",
@@ -19,10 +20,29 @@ class PlaceCardFailureTest {
         reasons.forEach { (message, reason) ->
             assertEquals(
                 "class=RuntimeException status=none $reason",
-                placeCardFailure(RuntimeException("failed", IllegalStateException(message)).let {
-                    RuntimeException(it)
-                }),
+                placeCardFailure(RuntimeException("failed", IllegalStateException(message)))
+                    .substringBefore(" google="),
             )
         }
+    }
+
+    @Test
+    fun keepsTheTextOfGoogleWithoutPrivateDetails() {
+        val failure = placeCardFailure(
+            RuntimeException(
+                "9011: Consumer api_key:AIzaSyExample-not_a_real_key of project 123456789012 is denied.\n" +
+                    "See https://console.example/apis?project=123456789012 for places/ChIJN1t_tDeuEmsRUsoyG83frY4",
+            ),
+        )
+        assertEquals(
+            "google=\"9011: Consumer api_key:# of project # is denied. See # for places/#\"",
+            failure.substring(failure.indexOf("google=")),
+        )
+    }
+
+    @Test
+    fun fitsInOneLogEvent() {
+        val failure = placeCardFailure(RuntimeException("RESOURCE_EXHAUSTED quota " + "long text ".repeat(60)))
+        assertTrue(failure.length <= 256)
     }
 }

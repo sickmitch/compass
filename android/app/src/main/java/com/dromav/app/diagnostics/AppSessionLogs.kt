@@ -44,7 +44,10 @@ internal class AppSessionLogs(
         }
     }
 
-    /** Callers use fixed labels, counters, durations and exception classes only. */
+    /**
+     * Callers use fixed labels, counters, durations and exception classes only. The one exception is the
+     * error text of Google for a place card, which the caller strips of keys, links and identifiers.
+     */
     fun record(event: String) {
         pending.trySend("${Instant.now()} ${event.take(256).replace('\n', ' ').replace('\r', ' ')}")
     }
