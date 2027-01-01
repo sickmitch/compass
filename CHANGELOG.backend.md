@@ -7,6 +7,8 @@ fourth transition index ([ADR 0035](docs/adr/0035-transition-release-index.md)).
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-01
+
 ### Added
 
 - `POST /api/v1/destinations/locate` returns the current coordinates of a known Place ID, without name or
