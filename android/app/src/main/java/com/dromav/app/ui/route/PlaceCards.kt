@@ -2,10 +2,7 @@ package com.dromav.app.ui.route
 
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -19,9 +16,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -31,7 +26,6 @@ import androidx.lifecycle.withStarted
 import com.dromav.app.DromavApplication
 import com.dromav.app.R
 import com.dromav.app.domain.model.DestinationSuggestion
-import com.dromav.app.ui.theme.DromavButton
 import com.dromav.app.ui.theme.DromavOutlinedButton
 import com.google.android.gms.common.api.ApiException
 import com.google.android.libraries.places.api.model.Place
@@ -43,9 +37,6 @@ import kotlinx.coroutines.launch
 
 /** Google bills every card that loads, so the rest wait for the user's request. */
 private const val PLACE_CARD_STEP = 5
-
-/** Leaves the card at least 180 dp, the least that Google recommends, next to the button. */
-private val BUTTON_BESIDE_CARD_MIN_WIDTH = 290.dp
 
 /**
  * Results in the order of the server. Google's component shows name and address; distance and added time
@@ -65,17 +56,26 @@ internal fun PlaceCards(
         results.take(visible).forEachIndexed { index, result ->
             key(result.id) {
                 Surface(
+                    onClick = { onSelect(result) },
+                    enabled = enabled,
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        contentDescription = "Scegli il risultato ${index + 1}"
+                    },
                 ) {
-                    PlaceCardResult(
-                        placeId = result.providerRef,
-                        details = resultDetails(result, target).joinToString(" · "),
-                        position = index + 1,
-                        enabled = enabled,
-                        onSelect = { onSelect(result) },
-                    )
+                    Column {
+                        // Google's view leaves taps to this Surface, except on its information icon.
+                        PlaceCard(result.providerRef)
+                        val details = resultDetails(result, target)
+                        if (details.isNotEmpty()) {
+                            Text(
+                                details.joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -89,48 +89,6 @@ internal fun PlaceCards(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Carica altri risultati")
-            }
-        }
-    }
-}
-
-/** The button sits beside the card, or below it where the card would become too narrow for Google's component. */
-@Composable
-private fun PlaceCardResult(
-    placeId: String,
-    details: String,
-    position: Int,
-    enabled: Boolean,
-    onSelect: () -> Unit,
-) {
-    val selectButton: @Composable () -> Unit = {
-        DromavButton(
-            onClick = onSelect,
-            enabled = enabled,
-            modifier = Modifier.semantics { contentDescription = "Scegli il risultato $position" },
-        ) {
-            Text("Scegli")
-        }
-    }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-        val beside = maxWidth >= BUTTON_BESIDE_CARD_MIN_WIDTH * LocalDensity.current.fontScale
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // Same place in both layouts: a card that moves would load, and be billed, again.
-                Box(modifier = Modifier.weight(1f)) { PlaceCard(placeId) }
-                if (beside) selectButton()
-            }
-            if (details.isNotEmpty() || !beside) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(details, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    if (!beside) selectButton()
-                }
             }
         }
     }
