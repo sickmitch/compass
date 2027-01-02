@@ -103,7 +103,8 @@ Without `COMPASS_PLACES_UI_KIT_KEY` the app shows search results as text. With i
 3. Under **Application restrictions** choose **Android apps** and add package `com.dromav.app` with the SHA-1 of the
    signing certificate. `apksigner verify --print-certs <published APK>` prints it. With Play App Signing, add also the
    certificate shown in Play Console.
-4. Under **API restrictions** allow only **Places UI Kit**. Set a daily quota for that API.
+4. Under **API restrictions** allow only **Places UI Kit**. Set a daily quota for that API. Cards are
+   billed as Places UI Kit Pro, with 5,000 free cards a month.
 5. Save the key as the repository secret `COMPASS_PLACES_UI_KIT_KEY`. The release workflow passes it to the build.
    Never commit it.
 
