@@ -2,6 +2,8 @@ package com.dromav.app.ui.route
 
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -32,13 +35,17 @@ import com.dromav.app.ui.theme.DromavButton
 import com.dromav.app.ui.theme.DromavOutlinedButton
 import com.google.android.gms.common.api.ApiException
 import com.google.android.libraries.places.api.model.Place
-import com.google.android.libraries.places.widget.PlaceDetailsCompactFragment
+import com.google.android.libraries.places.widget.AdvancedPlaceDetailsCompactFragment
 import com.google.android.libraries.places.widget.PlaceLoadListener
 import com.google.android.libraries.places.widget.model.Orientation
+import com.google.android.libraries.places.widget.model.PlaceActionProvider
 import kotlinx.coroutines.launch
 
 /** Google bills every card that loads, so the rest wait for the user's request. */
 private const val PLACE_CARD_STEP = 5
+
+/** Leaves the card at least 180 dp, the least that Google recommends, next to the button. */
+private val BUTTON_BESIDE_CARD_MIN_WIDTH = 290.dp
 
 /**
  * Results in the order of the server. Google's component shows name and address; distance and added time
@@ -62,31 +69,13 @@ internal fun PlaceCards(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PlaceCard(result.providerRef)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                resultDetails(result, target).joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            DromavButton(
-                                onClick = { onSelect(result) },
-                                enabled = enabled,
-                                modifier = Modifier.semantics {
-                                    contentDescription = "Scegli il risultato ${index + 1}"
-                                },
-                            ) {
-                                Text("Scegli")
-                            }
-                        }
-                    }
+                    PlaceCardResult(
+                        placeId = result.providerRef,
+                        details = resultDetails(result, target).joinToString(" · "),
+                        position = index + 1,
+                        enabled = enabled,
+                        onSelect = { onSelect(result) },
+                    )
                 }
             }
         }
@@ -105,23 +94,73 @@ internal fun PlaceCards(
     }
 }
 
+/** The button sits beside the card, or below it where the card would become too narrow for Google's component. */
+@Composable
+private fun PlaceCardResult(
+    placeId: String,
+    details: String,
+    position: Int,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+) {
+    val selectButton: @Composable () -> Unit = {
+        DromavButton(
+            onClick = onSelect,
+            enabled = enabled,
+            modifier = Modifier.semantics { contentDescription = "Scegli il risultato $position" },
+        ) {
+            Text("Scegli")
+        }
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+        val beside = maxWidth >= BUTTON_BESIDE_CARD_MIN_WIDTH * LocalDensity.current.fontScale
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Same place in both layouts: a card that moves would load, and be billed, again.
+                Box(modifier = Modifier.weight(1f)) { PlaceCard(placeId) }
+                if (beside) selectButton()
+            }
+            if (details.isNotEmpty() || !beside) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(details, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    if (!beside) selectButton()
+                }
+            }
+        }
+    }
+}
+
+/** The inherited empty lists remove Google's "Open in Google Maps" button; without a provider it is shown. */
+private object NoPlaceActions : PlaceActionProvider {
+    override fun addPlaceActionsChangedListener(listener: PlaceActionProvider.OnChangedListener) = Unit
+
+    override fun removePlaceActionsChangedListener(listener: PlaceActionProvider.OnChangedListener) = Unit
+}
+
 @Composable
 private fun PlaceCard(placeId: String) {
     val arguments = remember {
-        PlaceDetailsCompactFragment.newInstance(
+        AdvancedPlaceDetailsCompactFragment.newInstance(
             listOf(
-                PlaceDetailsCompactFragment.Content.ADDRESS,
-                PlaceDetailsCompactFragment.Content.TYPE,
-                PlaceDetailsCompactFragment.Content.OPEN_NOW_STATUS,
+                AdvancedPlaceDetailsCompactFragment.Content.ADDRESS,
+                AdvancedPlaceDetailsCompactFragment.Content.TYPE,
+                AdvancedPlaceDetailsCompactFragment.Content.OPEN_NOW_STATUS,
             ),
             Orientation.HORIZONTAL,
             R.style.Theme_Dromav_PlaceCard,
         ).requireArguments()
     }
-    AndroidFragment<PlaceDetailsCompactFragment>(
+    AndroidFragment<AdvancedPlaceDetailsCompactFragment>(
         modifier = Modifier.fillMaxWidth().widthIn(max = 500.dp),
         arguments = arguments,
     ) { fragment ->
+        fragment.setPlaceActionProvider(NoPlaceActions)
         val diagnostics = (fragment.requireContext().applicationContext as? DromavApplication)?.container?.diagnostics
         fragment.setPlaceLoadListener(object : PlaceLoadListener {
             override fun onSuccess(place: Place) = Unit

@@ -17,10 +17,15 @@ show names next to any map. Search along the route showed names and addresses re
 - **Google data that Compass reads is limited to Place IDs and coordinates.** With `place_names: false` the two search
   endpoints ask Google for nothing else, and resolving a result reads only its location. Valhalla still computes the
   added time and the server still orders the results.
-- **The app shows every result with one `PlaceDetailsCompactFragment`.** One card per place keeps the server's order.
+- **The app shows every result with one `AdvancedPlaceDetailsCompactFragment`.** One card per place keeps the server's order.
   Distance, added time and the button stay outside the card, because they are not Google content.
   `AdvancedPlaceListFragment` was rejected: its actions accept only fixed texts, so it cannot show the added time.
-  The Compose card was rejected because it costs five times as much.
+- **The card has no "Open in Google Maps" button** (since 0.45.4). `PlaceDetailsCompactFragment`, used until 0.45.3,
+  has no option to remove it, and the service terms forbid altering Google's attribution, links to terms and notices.
+  The advanced card supports an empty list of actions. It is billed as
+  [Places UI Kit Pro](https://developers.google.com/maps/billing-and-pricing/pricing): 5,000 free cards a month and
+  then $5 per 1,000, instead of 10,000 and $1. The operator accepted this on 2027-01-02. The "Google Maps"
+  attribution and its information icon stay unchanged.
 - **Cards load five at a time**, since Google bills each card that loads.
 - **The app never learns the name.** A start or destination is labelled with the words the user typed, a stop with
   "Tappa intermedia" or the user's own name for it.
