@@ -7,5 +7,7 @@
         <item name="placesColorOnSurfaceVariant">#BFC9C2</item>
         <item name="placesColorPrimary">#91F0BC</item>
         <item name="placesColorOutlineDecorative">#303531</item>
+        <!-- Same as the large shape of Theme.kt, which surrounds the card. -->
+        <item name="placesCornerRadius">28dp</item>
     </style>
 </resources>

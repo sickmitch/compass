@@ -18,7 +18,8 @@ show names next to any map. Search along the route showed names and addresses re
   endpoints ask Google for nothing else, and resolving a result reads only its location. Valhalla still computes the
   added time and the server still orders the results.
 - **The app shows every result with one `AdvancedPlaceDetailsCompactFragment`.** One card per place keeps the server's order.
-  Distance, added time and the button stay outside the card, because they are not Google content.
+  Distance and added time stay outside the card, because they are not Google content. A tap on the card selects the
+  result.
   `AdvancedPlaceListFragment` was rejected: its actions accept only fixed texts, so it cannot show the added time.
 - **The card has no "Open in Google Maps" button** (since 0.45.4). `PlaceDetailsCompactFragment`, used until 0.45.3,
   has no option to remove it, and the service terms forbid altering Google's attribution, links to terms and notices.
